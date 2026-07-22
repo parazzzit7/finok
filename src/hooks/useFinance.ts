@@ -7,14 +7,15 @@ import { accountBalance } from "@/lib/money";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
+const SYNC_ENABLED = process.env.NEXT_PUBLIC_SYNC_ENABLED === "true";
 
-type SyncStatus = "connecting" | "synced" | "offline";
+type SyncStatus = "connecting" | "synced" | "offline" | "local";
 type SyncDocument = { state: FinanceState; updatedAt: number };
 
 export function useFinance() {
   const [state, setState] = useState<FinanceState>(seedState);
   const [ready, setReady] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(SYNC_ENABLED ? "connecting" : "local");
   const updatedAt = useRef(0);
   const skipNextUpload = useRef(false);
   const pendingUpload = useRef(false);
@@ -25,6 +26,13 @@ export function useFinance() {
     let cancelled = false;
     const localState = localStorage.getItem(STORAGE_KEY);
     const localUpdatedAt = Number(localStorage.getItem(UPDATED_AT_KEY) ?? 0);
+
+    if (!SYNC_ENABLED) {
+      if (localState) setState(normalizeState(JSON.parse(localState)));
+      updatedAt.current = localUpdatedAt;
+      setReady(true);
+      return;
+    }
 
     fetch("/api/sync", { cache: "no-store" })
       .then(response => response.ok ? response.json() as Promise<SyncDocument | null> : Promise.reject())
@@ -53,6 +61,7 @@ export function useFinance() {
   useEffect(() => {
     if (!ready) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (!SYNC_ENABLED) return;
     if (skipNextUpload.current) {
       skipNextUpload.current = false;
       return;
@@ -81,7 +90,7 @@ export function useFinance() {
   }, [state, ready]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !SYNC_ENABLED) return;
     const pull = async () => {
       try {
         const response = await fetch("/api/sync", { cache: "no-store" });

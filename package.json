@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "NEXT_PUBLIC_SYNC_ENABLED=true next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",

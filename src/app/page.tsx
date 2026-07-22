@@ -144,9 +144,9 @@ export default function Home() {
             <span className="eyebrow">Личные финансы</span>
             <h1>{title}</h1>
           </div>
-          <span className={`sync-status ${finance.syncStatus}`} title={finance.syncStatus === "synced" ? "Данные синхронизированы" : "Изменения сохранятся при восстановлении связи"}>
+          <span className={`sync-status ${finance.syncStatus}`} title={finance.syncStatus === "local" ? "Данные хранятся на этом устройстве" : finance.syncStatus === "synced" ? "Данные синхронизированы" : "Изменения сохранятся при восстановлении связи"}>
             {finance.syncStatus === "offline" ? <CloudOff size={16} /> : <Cloud size={16} />}
-            {finance.syncStatus === "connecting" ? "Подключение…" : finance.syncStatus === "synced" ? "Синхронизировано" : "Офлайн"}
+            {finance.syncStatus === "local" ? "На устройстве" : finance.syncStatus === "connecting" ? "Подключение…" : finance.syncStatus === "synced" ? "Синхронизировано" : "Офлайн"}
           </span>
           {tab !== "chat" && tab !== "accounts" && tab !== "forecasts" && (
             <button
