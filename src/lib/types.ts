@@ -1,0 +1,118 @@
+export type TransactionType = "income" | "expense" | "transfer" | "investment";
+export type AccountType = "cash" | "debit" | "credit" | "savings" | "deposit" | "investment";
+export type ForecastRepeat = "once" | "weekly" | "monthly" | "yearly";
+export type FinancialProductType = "loan" | "deposit";
+export type InterestFrequency = "daily" | "monthly" | "yearly";
+export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
+export type InvestmentAssetStatus = "open" | "sold";
+
+export type Account = {
+  id: string;
+  name: string;
+  type: AccountType;
+  currency: string;
+  initialBalance: number;
+  icon: string;
+};
+
+export type Category = {
+  id: string;
+  name: string;
+  type: "income" | "expense";
+  parentId?: string;
+  icon: string;
+};
+
+export type Transaction = {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  baseAmount?: number;
+  accountId: string;
+  destinationAccountId?: string;
+  categoryId?: string;
+  title?: string;
+  date: string;
+  comment?: string;
+  transferExchangeRate?: number;
+  parts?: OperationPart[];
+  revisions?: TransactionRevision[];
+};
+
+export type TransactionRevision = {
+  id: string;
+  date: string;
+  snapshot: Omit<Transaction, "revisions">;
+};
+
+export type OperationPart = {
+  id: string;
+  operationGroupId?: string;
+  accountId: string;
+  currency: string;
+  amount: number;
+  exchangeRate: number;
+  baseAmount: number;
+  direction: "in" | "out";
+};
+
+export type Budget = {
+  id: string;
+  categoryId: string;
+  limit: number;
+  month: string;
+};
+
+export type Forecast = {
+  id: string;
+  type: "income" | "expense";
+  repeat: ForecastRepeat;
+  amount: number;
+  accountId: string;
+  categoryId?: string;
+  startDate: string;
+  endDate?: string;
+  comment?: string;
+};
+
+export type FinancialProduct = {
+  id: string;
+  type: FinancialProductType;
+  name: string;
+  principal: number;
+  currency: string;
+  annualRate: number;
+  interestFrequency: InterestFrequency;
+  startDate: string;
+  endDate?: string;
+  comment?: string;
+};
+
+export type InvestmentAsset = {
+  id: string;
+  assetType: PortfolioAssetType;
+  name: string;
+  purchaseAmount: number;
+  purchaseCommission: number;
+  purchaseAccountId: string;
+  quantity?: number;
+  saleAmount?: number;
+  saleCommission?: number;
+  saleAccountId?: string;
+  currency: string;
+  purchaseDate: string;
+  saleDate?: string;
+  status: InvestmentAssetStatus;
+  comment?: string;
+  saleComment?: string;
+};
+
+export type FinanceState = {
+  accounts: Account[];
+  categories: Category[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  forecasts: Forecast[];
+  products: FinancialProduct[];
+  portfolio: InvestmentAsset[];
+};

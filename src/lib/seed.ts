@@ -1,0 +1,63 @@
+import { FinanceState } from "./types";
+
+const month = new Date().toISOString().slice(0, 7);
+const today = new Date().toISOString().slice(0, 10);
+
+export const seedState: FinanceState = {
+  accounts: [
+    { id: "cash", name: "Наличные", type: "cash", currency: "RUB", initialBalance: 12000, icon: "💵" },
+    { id: "card", name: "Основная карта", type: "debit", currency: "RUB", initialBalance: 68000, icon: "💳" }
+  ],
+  categories: [
+    { id: "salary", name: "Зарплата", type: "income", icon: "💼" },
+    { id: "food", name: "Еда", type: "expense", icon: "🍔" },
+    { id: "transport", name: "Транспорт", type: "expense", icon: "🚕" },
+    { id: "home", name: "Дом", type: "expense", icon: "🏠" },
+    { id: "fun", name: "Развлечения", type: "expense", icon: "🎮" }
+  ],
+  transactions: [
+    {
+      id: "seed-1",
+      type: "income",
+      amount: 45000,
+      accountId: "card",
+      categoryId: "salary",
+      date: today,
+      comment: "Аванс"
+    },
+    {
+      id: "seed-2",
+      type: "expense",
+      amount: 1250,
+      accountId: "card",
+      categoryId: "food",
+      date: today,
+      comment: "Продукты"
+    }
+  ],
+  budgets: [{ id: "budget-food", categoryId: "food", limit: 18000, month }],
+  forecasts: [
+    {
+      id: "forecast-salary",
+      type: "income",
+      repeat: "monthly",
+      amount: 90000,
+      accountId: "card",
+      categoryId: "salary",
+      startDate: `${month}-25`,
+      comment: "Зарплата"
+    },
+    {
+      id: "forecast-rent",
+      type: "expense",
+      repeat: "monthly",
+      amount: 32000,
+      accountId: "card",
+      categoryId: "home",
+      startDate: `${month}-05`,
+      comment: "Аренда"
+    }
+  ],
+  products: [],
+  portfolio: []
+};

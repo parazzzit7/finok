@@ -1,0 +1,338 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { seedState } from "@/lib/seed";
+import { Account, AccountType, Budget, Category, FinanceState, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { accountBalance } from "@/lib/money";
+
+const STORAGE_KEY = "finok-state-v1";
+const UPDATED_AT_KEY = "finok-updated-at-v1";
+
+type SyncStatus = "connecting" | "synced" | "offline";
+type SyncDocument = { state: FinanceState; updatedAt: number };
+
+export function useFinance() {
+  const [state, setState] = useState<FinanceState>(seedState);
+  const [ready, setReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
+  const updatedAt = useRef(0);
+  const skipNextUpload = useRef(false);
+  const pendingUpload = useRef(false);
+  const currentState = useRef(state);
+  currentState.current = state;
+
+  useEffect(() => {
+    let cancelled = false;
+    const localState = localStorage.getItem(STORAGE_KEY);
+    const localUpdatedAt = Number(localStorage.getItem(UPDATED_AT_KEY) ?? 0);
+
+    fetch("/api/sync", { cache: "no-store" })
+      .then(response => response.ok ? response.json() as Promise<SyncDocument | null> : Promise.reject())
+      .then(remote => {
+        if (cancelled) return;
+        if (remote && remote.updatedAt >= localUpdatedAt) {
+          updatedAt.current = remote.updatedAt;
+          setState(normalizeState(remote.state));
+        } else if (localState) {
+          updatedAt.current = localUpdatedAt;
+          setState(normalizeState(JSON.parse(localState)));
+        }
+        setSyncStatus("synced");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (localState) setState(normalizeState(JSON.parse(localState)));
+        updatedAt.current = localUpdatedAt;
+        setSyncStatus("offline");
+      })
+      .finally(() => { if (!cancelled) setReady(true); });
+
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (skipNextUpload.current) {
+      skipNextUpload.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      const timestamp = Date.now();
+      updatedAt.current = timestamp;
+      pendingUpload.current = true;
+      localStorage.setItem(UPDATED_AT_KEY, String(timestamp));
+      try {
+        const response = await fetch("/api/sync", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state, updatedAt: timestamp })
+        });
+        if (!response.ok) throw new Error();
+        pendingUpload.current = false;
+        setSyncStatus("synced");
+      } catch {
+        setSyncStatus("offline");
+      }
+    }, 400);
+
+    return () => window.clearTimeout(timer);
+  }, [state, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const pull = async () => {
+      try {
+        const response = await fetch("/api/sync", { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const remote = await response.json() as SyncDocument | null;
+        if (pendingUpload.current) {
+          const upload = await fetch("/api/sync", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ state: currentState.current, updatedAt: updatedAt.current })
+          });
+          if (!upload.ok) throw new Error();
+          pendingUpload.current = false;
+          setSyncStatus("synced");
+          return;
+        }
+        if (remote && remote.updatedAt > updatedAt.current) {
+          updatedAt.current = remote.updatedAt;
+          localStorage.setItem(UPDATED_AT_KEY, String(remote.updatedAt));
+          skipNextUpload.current = true;
+          setState(normalizeState(remote.state));
+        }
+        setSyncStatus("synced");
+      } catch {
+        setSyncStatus("offline");
+      }
+    };
+    const interval = window.setInterval(pull, 5000);
+    const onVisibility = () => { if (document.visibilityState === "visible") void pull(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [ready]);
+
+  const balances = useMemo(
+    () => Object.fromEntries(state.accounts.map(a => [a.id, accountBalance(a, state.transactions, state.portfolio)])),
+    [state.accounts, state.transactions, state.portfolio]
+  );
+
+  const addTransaction = (tx: Omit<Transaction, "id">) => {
+    const id = crypto.randomUUID();
+    setState(s => ({ ...s, transactions: [normalizeTransaction({ ...tx, id }, s.accounts), ...s.transactions] }));
+    return id;
+  };
+
+  const deleteTransaction = (id: string) =>
+    setState(s => ({ ...s, transactions: s.transactions.filter(t => t.id !== id) }));
+
+  const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) =>
+    setState(s => ({
+      ...s,
+      transactions: s.transactions.map(oldTx => {
+        if (oldTx.id !== id) return oldTx;
+        const { revisions: _revisions, ...snapshot } = oldTx;
+        return normalizeTransaction({
+          ...tx,
+          id,
+          revisions: [
+            ...(oldTx.revisions ?? []),
+            { id: crypto.randomUUID(), date: new Date().toISOString(), snapshot }
+          ]
+        }, s.accounts);
+      })
+    }));
+
+  const addAccount = (account: Omit<Account, "id">) =>
+    setState(s => ({ ...s, accounts: [...s.accounts, { ...account, id: crypto.randomUUID() }] }));
+
+  const addCategory = (category: Omit<Category, "id">) =>
+    setState(s => ({ ...s, categories: [...s.categories, { ...category, id: crypto.randomUUID() }] }));
+
+  const addForecast = (forecast: Omit<Forecast, "id">) =>
+    setState(s => ({ ...s, forecasts: [{ ...forecast, id: crypto.randomUUID() }, ...s.forecasts] }));
+
+  const deleteForecast = (id: string) =>
+    setState(s => ({ ...s, forecasts: s.forecasts.filter(forecast => forecast.id !== id) }));
+
+  const addProduct = (product: Omit<FinancialProduct, "id">) =>
+    setState(s => ({ ...s, products: [{ ...product, id: crypto.randomUUID() }, ...s.products] }));
+
+  const deleteProduct = (id: string) =>
+    setState(s => ({ ...s, products: s.products.filter(product => product.id !== id) }));
+
+  const addInvestmentAsset = (asset: Omit<InvestmentAsset, "id" | "status">) => {
+    const id = crypto.randomUUID();
+    setState(s => ({ ...s, portfolio: [{ ...asset, id, status: "open" }, ...s.portfolio] }));
+    return id;
+  };
+
+  const sellInvestmentAsset = (id: string, sale: {
+    saleAmount: number;
+    saleCommission: number;
+    saleAccountId: string;
+    saleDate: string;
+    saleComment?: string;
+  }) =>
+    setState(s => ({
+      ...s,
+      portfolio: s.portfolio.map(asset => asset.id === id ? { ...asset, ...sale, status: "sold" } : asset)
+    }));
+
+  const deleteInvestmentAsset = (id: string) =>
+    setState(s => ({ ...s, portfolio: s.portfolio.filter(asset => asset.id !== id) }));
+
+  const upsertBudget = (budget: Omit<Budget, "id">) =>
+    setState(s => {
+      const old = s.budgets.find(b => b.categoryId === budget.categoryId && b.month === budget.month);
+      return {
+        ...s,
+        budgets: old
+          ? s.budgets.map(b => b.id === old.id ? { ...budget, id: old.id } : b)
+          : [...s.budgets, { ...budget, id: crypto.randomUUID() }]
+      };
+    });
+
+  const exportCsv = () => {
+    const rows = [
+      ["Дата", "Тип", "Сумма", "Счёт", "Категория", "Комментарий"],
+      ...state.transactions.map(tx => [
+        tx.date,
+        tx.type,
+        String(tx.baseAmount ?? tx.amount),
+        state.accounts.find(a => a.id === tx.accountId)?.name ?? "",
+        state.categories.find(c => c.id === tx.categoryId)?.name ?? "",
+        tx.comment ?? ""
+      ])
+    ];
+    const csv = rows.map(row => row.map(v => `"${v.replaceAll('"', '""')}"`).join(";")).join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `finok-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return {
+    state,
+    ready,
+    syncStatus,
+    balances,
+    addTransaction,
+    deleteTransaction,
+    updateTransaction,
+    addAccount,
+    addCategory,
+    addForecast,
+    deleteForecast,
+    addProduct,
+    deleteProduct,
+    addInvestmentAsset,
+    sellInvestmentAsset,
+    deleteInvestmentAsset,
+    upsertBudget,
+    exportCsv
+  };
+}
+
+function normalizeState(state: Partial<FinanceState>): FinanceState {
+  const accounts = (state.accounts ?? seedState.accounts).map(account => ({
+    ...account,
+    type: account.type ?? accountTypeFromIcon(account.icon)
+  }));
+
+  return {
+    accounts,
+    categories: state.categories ?? seedState.categories,
+    transactions: (state.transactions ?? []).map(tx => normalizeTransaction(tx, accounts)),
+    budgets: state.budgets ?? [],
+    forecasts: state.forecasts ?? [],
+    products: state.products ?? [],
+    portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset)
+  };
+}
+
+function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction {
+  if (tx.parts?.length) {
+    return {
+      ...tx,
+      baseAmount: tx.baseAmount ?? tx.parts
+        .filter(part => tx.type !== "transfer" || part.direction === "out")
+        .reduce((sum, part) => sum + Math.abs(part.baseAmount), 0),
+      parts: tx.parts.map(part => ({
+        ...part,
+        operationGroupId: part.operationGroupId ?? tx.id
+      }))
+    };
+  }
+
+  return {
+    ...tx,
+    baseAmount: tx.baseAmount ?? tx.amount,
+    parts: [
+      {
+        id: `${tx.id}-part-1`,
+        operationGroupId: tx.id,
+        accountId: tx.accountId,
+        currency: accounts.find(account => account.id === tx.accountId)?.currency ?? "RUB",
+        amount: tx.amount,
+        exchangeRate: 1,
+        baseAmount: tx.amount,
+        direction: tx.type === "income" ? "in" : "out"
+      },
+      ...(tx.type === "transfer" && tx.destinationAccountId
+        ? [{
+            id: `${tx.id}-part-2`,
+            operationGroupId: tx.id,
+            accountId: tx.destinationAccountId,
+            currency: accounts.find(account => account.id === tx.destinationAccountId)?.currency ?? "RUB",
+            amount: tx.amount,
+            exchangeRate: 1,
+            baseAmount: tx.amount,
+            direction: "in" as const
+          }]
+        : [])
+    ]
+  };
+}
+
+function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
+  amount?: number;
+  commission?: number;
+  date?: string;
+}): InvestmentAsset {
+  return {
+    id: asset.id ?? crypto.randomUUID(),
+    assetType: asset.assetType ?? "stock",
+    name: asset.name ?? "Актив",
+    purchaseAmount: asset.purchaseAmount ?? asset.amount ?? 0,
+    purchaseCommission: asset.purchaseCommission ?? asset.commission ?? 0,
+    purchaseAccountId: asset.purchaseAccountId ?? seedState.accounts[0].id,
+    quantity: asset.quantity,
+    saleAmount: asset.saleAmount,
+    saleCommission: asset.saleCommission,
+    saleAccountId: asset.saleAccountId,
+    currency: asset.currency ?? "RUB",
+    purchaseDate: asset.purchaseDate ?? asset.date ?? new Date().toISOString().slice(0, 10),
+    saleDate: asset.saleDate,
+    status: asset.status ?? "open",
+    comment: asset.comment,
+    saleComment: asset.saleComment
+  };
+}
+
+function accountTypeFromIcon(icon: string): AccountType {
+  if (icon === "💵") return "cash";
+  if (icon === "💰") return "savings";
+  if (icon === "🏦") return "deposit";
+  if (icon === "📈") return "investment";
+  return "debit";
+}

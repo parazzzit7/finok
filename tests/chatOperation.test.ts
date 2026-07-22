@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseChatOperationMessage } from "../src/services/chatOperationParser";
+import { mergePendingOperation } from "../src/services/pendingOperationService";
+import { commitPendingOperation } from "../src/services/operationCommitService";
+import { ChatContext, PendingOperation } from "../src/types/operations";
+
+const context: ChatContext = {
+  accounts: [
+    { id: "cash", name: "Наличные", type: "cash", currency: "RUB", initialBalance: 0, icon: "cash" },
+    { id: "card", name: "Основная карта", type: "debit", currency: "RUB", initialBalance: 0, icon: "card" }
+  ],
+  categories: [
+    { id: "food", name: "Еда", type: "expense", icon: "food" },
+    { id: "salary", name: "Зарплата", type: "income", icon: "salary" }
+  ],
+  knownAssets: [],
+  currentDate: new Date(2026, 6, 23, 12),
+  timeZone: "Europe/Moscow"
+};
+
+function applyMessage(text: string, pending: PendingOperation | null = null) {
+  return mergePendingOperation(pending, parseChatOperationMessage(text, pending, context));
+}
+
+test("scenario 1: crypto purchase asks only account, then confirms", () => {
+  const first = applyMessage("Купил криптовалюту TON за 150 руб. 5 июля");
+  assert.equal(first.fields.assetSymbol, "TON");
+  assert.equal(first.fields.totalAmount, 150);
+  assert.equal(first.fields.paymentCurrency, "RUB");
+  assert.equal(first.fields.operationDate, "2026-07-05");
+  assert.deepEqual(first.missingFields, ["accountId"]);
+
+  const second = applyMessage("С основной карты", first);
+  assert.equal(second.fields.accountId, "card");
+  assert.equal(second.fields.assetSymbol, "TON");
+  assert.equal(second.fields.operationDate, "2026-07-05");
+  assert.equal(second.status, "awaiting_confirmation");
+});
+
+test("scenario 2: expense keeps amount/category and asks account/date", () => {
+  const first = applyMessage("Потратил 500 рублей на еду");
+  assert.equal(first.fields.amount, 500);
+  assert.equal(first.fields.categoryId, "food");
+  assert.deepEqual(first.missingFields.sort(), ["accountId", "operationDate"].sort());
+
+  const second = applyMessage("С карты, сегодня", first);
+  assert.equal(second.fields.accountId, "card");
+  assert.equal(second.fields.operationDate, "2026-07-23");
+  assert.equal(second.status, "awaiting_confirmation");
+});
+
+test("scenario 3: bitcoin purchase is recognized in one message", () => {
+  const operation = applyMessage("Купил биткоин на 10 000 рублей с Тинькофф вчера");
+  assert.equal(operation.fields.assetSymbol, "BTC");
+  assert.equal(operation.fields.totalAmount, 10000);
+  assert.equal(operation.fields.accountId, "card");
+  assert.equal(operation.fields.operationDate, "2026-07-22");
+  assert.equal(operation.status, "awaiting_confirmation");
+});
+
+test("scenario 4: amount is not lost while currency/account/date are added later", () => {
+  const first = applyMessage("Купил TON за 150");
+  assert.equal(first.fields.assetSymbol, "TON");
+  assert.equal(first.fields.totalAmount, 150);
+  assert.deepEqual(first.missingFields.sort(), ["accountId", "operationDate", "paymentCurrency"].sort());
+
+  const second = applyMessage("Рубли, основная карта, 5 июля", first);
+  assert.equal(second.fields.totalAmount, 150);
+  assert.equal(second.fields.paymentCurrency, "RUB");
+  assert.equal(second.fields.accountId, "card");
+  assert.equal(second.fields.operationDate, "2026-07-05");
+  assert.equal(second.status, "awaiting_confirmation");
+});
+
+test("scenario 5: correction changes only date", () => {
+  const filled = applyMessage("С основной карты", applyMessage("Купил криптовалюту TON за 150 руб. 5 июля"));
+  const corrected = applyMessage("Нет, дата 6 июля", filled);
+  assert.equal(corrected.fields.assetSymbol, "TON");
+  assert.equal(corrected.fields.totalAmount, 150);
+  assert.equal(corrected.fields.accountId, "card");
+  assert.equal(corrected.fields.operationDate, "2026-07-06");
+});
+
+test("scenario 6: cancellation marks pending operation as cancelled", () => {
+  const pending = applyMessage("Купил TON за 150");
+  const parsed = parseChatOperationMessage("Отмена", pending, context);
+  const cancelled = mergePendingOperation(pending, parsed);
+  assert.equal(cancelled.status, "cancelled");
+});
+
+test("scenario 7: repeated confirmation is idempotent", () => {
+  const operation = applyMessage("Купил биткоин на 10 000 рублей с Тинькофф вчера");
+  const transactions: unknown[] = [];
+  const assets: unknown[] = [];
+  const actions = {
+    addTransaction: (tx: unknown) => {
+      transactions.push(tx);
+      return `tx-${transactions.length}`;
+    },
+    addInvestmentAsset: (asset: unknown) => {
+      assets.push(asset);
+      return `asset-${assets.length}`;
+    }
+  };
+
+  const first = commitPendingOperation(operation, actions);
+  const second = commitPendingOperation(first.operation, actions);
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  assert.equal(transactions.length, 1);
+  assert.equal(assets.length, 1);
+});
+

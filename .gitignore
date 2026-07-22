@@ -1,0 +1,9 @@
+node_modules
+.next
+out
+.test-build
+.tools
+*.tsbuildinfo
+.env*.local
+.DS_Store
+.data

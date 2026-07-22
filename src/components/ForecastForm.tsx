@@ -1,0 +1,134 @@
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+import { Account, Category, ForecastRepeat } from "@/lib/types";
+
+type Props = {
+  accounts: Account[];
+  categories: Category[];
+  onSubmit: (forecast: {
+    type: "income" | "expense";
+    repeat: ForecastRepeat;
+    amount: number;
+    accountId: string;
+    categoryId?: string;
+    startDate: string;
+    endDate?: string;
+    comment?: string;
+  }) => void;
+  onClose: () => void;
+};
+
+const REPEATS: Array<{ value: ForecastRepeat; label: string }> = [
+  { value: "once", label: "Разово" },
+  { value: "weekly", label: "Каждую неделю" },
+  { value: "monthly", label: "Каждый месяц" },
+  { value: "yearly", label: "Каждый год" }
+];
+
+export const repeatLabel = (repeat: ForecastRepeat) =>
+  REPEATS.find(item => item.value === repeat)?.label ?? "Разово";
+
+export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props) {
+  const [type, setType] = useState<"income" | "expense">("expense");
+  const [repeat, setRepeat] = useState<ForecastRepeat>("once");
+  const [amount, setAmount] = useState("");
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState("");
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState("");
+  const [comment, setComment] = useState("");
+
+  const filteredCategories = useMemo(
+    () => categories.filter(category => category.type === type),
+    [categories, type]
+  );
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const numericAmount = Number(amount.replace(",", "."));
+
+    if (!numericAmount || numericAmount <= 0 || !accountId || !startDate) return;
+    if (endDate && endDate < startDate) return;
+
+    onSubmit({
+      type,
+      repeat,
+      amount: numericAmount,
+      accountId,
+      categoryId: categoryId || filteredCategories[0]?.id,
+      startDate,
+      endDate: repeat === "once" ? undefined : endDate || undefined,
+      comment: comment.trim() || undefined
+    });
+    onClose();
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>Новый прогноз</h2>
+          <button type="button" className="icon-button" onClick={onClose}>×</button>
+        </div>
+
+        <div className="segmented two">
+          {(["expense", "income"] as const).map(value => (
+            <button
+              type="button"
+              className={type === value ? "active" : ""}
+              onClick={() => setType(value)}
+              key={value}
+            >
+              {value === "expense" ? "Расход" : "Доход"}
+            </button>
+          ))}
+        </div>
+
+        <label>Повтор
+          <select value={repeat} onChange={e => setRepeat(e.target.value as ForecastRepeat)}>
+            {REPEATS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+        </label>
+
+        <label>Сумма
+          <input autoFocus inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0,00" />
+        </label>
+
+        <div className="form-grid">
+          <label>Счёт
+            <select value={accountId} onChange={e => setAccountId(e.target.value)}>
+              {accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}
+            </select>
+          </label>
+          <label>Категория
+            <select value={categoryId} onChange={e => setCategoryId(e.target.value)}>
+              <option value="">Выберите категорию</option>
+              {filteredCategories.map(category => <option key={category.id} value={category.id}>{category.icon} {category.name}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <div className="form-grid">
+          <label>Дата старта
+            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
+          </label>
+          <label>Дата окончания
+            <input
+              type="date"
+              value={endDate}
+              onChange={e => setEndDate(e.target.value)}
+              disabled={repeat === "once"}
+            />
+          </label>
+        </div>
+
+        <label>Комментарий
+          <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
+        </label>
+
+        <button className="primary" type="submit">Сохранить прогноз</button>
+      </form>
+    </div>
+  );
+}

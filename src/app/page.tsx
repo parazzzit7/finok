@@ -1,0 +1,2101 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff } from "lucide-react";
+import { useFinance } from "@/hooks/useFinance";
+import { formatMoney, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
+import { TransactionForm } from "@/components/TransactionForm";
+import { Analytics } from "@/components/Analytics";
+import { AccountForm, ACCOUNT_TYPES } from "@/components/AccountForm";
+import { ForecastForm, repeatLabel } from "@/components/ForecastForm";
+import { ProductForm, interestFrequencyLabel, productTypeLabel } from "@/components/ProductForm";
+import { PortfolioPurchaseForm, portfolioAssetIcon, portfolioAssetTypeLabel } from "@/components/PortfolioPurchaseForm";
+import { PortfolioSaleForm } from "@/components/PortfolioSaleForm";
+import { Account, Category, FinancialProduct, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
+import { PendingOperation } from "@/types/operations";
+import { parseChatOperationMessage } from "@/services/chatOperationParser";
+import { mergePendingOperation } from "@/services/pendingOperationService";
+import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
+import { commitPendingOperation } from "@/services/operationCommitService";
+
+export default function Home() {
+  const finance = useFinance();
+  const [showTransactionForm, setShowTransactionForm] = useState(false);
+  const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
+  const [selectedTransactionAccountId, setSelectedTransactionAccountId] = useState<string | null>(null);
+  const [editingTransactionId, setEditingTransactionId] = useState<string | null>(null);
+  const [showAccountForm, setShowAccountForm] = useState(false);
+  const [showForecastForm, setShowForecastForm] = useState(false);
+  const [showProductForm, setShowProductForm] = useState(false);
+  const [showPortfolioForm, setShowPortfolioForm] = useState(false);
+  const [sellingAssetId, setSellingAssetId] = useState<string | null>(null);
+  const [showOverviewFilters, setShowOverviewFilters] = useState(false);
+  const [showTransactionFilters, setShowTransactionFilters] = useState(false);
+  const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts" | "budgets">("overview");
+  const month = new Date().toISOString().slice(0, 7);
+  const today = new Date().toISOString().slice(0, 10);
+  const [overviewFrom, setOverviewFrom] = useState(`${month}-01`);
+  const [overviewTo, setOverviewTo] = useState(today);
+  const [overviewAccountId, setOverviewAccountId] = useState("all");
+  const [overviewCategoryId, setOverviewCategoryId] = useState("all");
+  const [transactionFrom, setTransactionFrom] = useState("");
+  const [transactionTo, setTransactionTo] = useState("");
+  const [transactionAccountId, setTransactionAccountId] = useState("all");
+  const [transactionCategoryId, setTransactionCategoryId] = useState("all");
+  const [transactionType, setTransactionType] = useState("all");
+  const [transactionMinAmount, setTransactionMinAmount] = useState("");
+  const [transactionMaxAmount, setTransactionMaxAmount] = useState("");
+  const sellingAsset = sellingAssetId ? finance.state.portfolio.find(asset => asset.id === sellingAssetId) : undefined;
+  const selectedTransaction = selectedTransactionId ? finance.state.transactions.find(tx => tx.id === selectedTransactionId) : undefined;
+  const editingTransaction = editingTransactionId ? finance.state.transactions.find(tx => tx.id === editingTransactionId) : undefined;
+
+  const monthTransactions = useMemo(
+    () => finance.state.transactions.filter(t => t.date.startsWith(month)),
+    [finance.state.transactions, month]
+  );
+
+  const overviewTransactions = useMemo(
+    () => finance.state.transactions.filter(tx => {
+      const matchesPeriod = (!overviewFrom || tx.date >= overviewFrom) && (!overviewTo || tx.date <= overviewTo);
+      const matchesAccount = overviewAccountId === "all" || transactionHasAccountEntry(tx, overviewAccountId);
+      const matchesCategory = overviewCategoryId === "all" || tx.categoryId === overviewCategoryId;
+      return matchesPeriod && matchesAccount && matchesCategory;
+    }),
+    [finance.state.transactions, overviewFrom, overviewTo, overviewAccountId, overviewCategoryId]
+  );
+
+  const overviewAccounts = useMemo(
+    () => overviewAccountId === "all"
+      ? finance.state.accounts
+      : finance.state.accounts.filter(account => account.id === overviewAccountId),
+    [finance.state.accounts, overviewAccountId]
+  );
+
+  const filteredTransactions = useMemo(
+    () => finance.state.transactions.filter(tx => {
+      const minAmount = parseOptionalAmount(transactionMinAmount);
+      const maxAmount = parseOptionalAmount(transactionMaxAmount);
+      const matchesPeriod = (!transactionFrom || tx.date >= transactionFrom) && (!transactionTo || tx.date <= transactionTo);
+      const matchesAccount = transactionAccountId === "all" || transactionHasAccountEntry(tx, transactionAccountId);
+      const matchesCategory = transactionCategoryId === "all" || tx.categoryId === transactionCategoryId;
+      const matchesType = transactionType === "all" || tx.type === transactionType;
+      const amount = transactionScopedBaseAmount(tx, transactionAccountId);
+      const matchesAmount = (minAmount === undefined || amount >= minAmount) && (maxAmount === undefined || amount <= maxAmount);
+
+      return matchesPeriod && matchesAccount && matchesCategory && matchesType && matchesAmount;
+    }),
+    [
+      finance.state.transactions,
+      transactionFrom,
+      transactionTo,
+      transactionAccountId,
+      transactionCategoryId,
+      transactionType,
+      transactionMinAmount,
+      transactionMaxAmount
+    ]
+  );
+
+  const income = overviewTransactions
+    .filter(t => t.type === "income")
+    .reduce((sum, t) => sum + transactionScopedBaseAmount(t, overviewAccountId), 0);
+
+  const expense = overviewTransactions
+    .filter(t => t.type === "expense")
+    .reduce((sum, t) => sum + transactionScopedBaseAmount(t, overviewAccountId), 0);
+
+  const totalBalance = overviewAccounts.reduce(
+    (sum, account) => sum + (finance.balances[account.id] ?? 0),
+    0
+  );
+
+  const title = tab === "overview"
+    ? "Обзор"
+    : tab === "accounts"
+      ? "Счета"
+      : tab === "transactions"
+        ? "Операции"
+        : tab === "chat"
+          ? "Чат"
+          : tab === "forecasts"
+            ? "Прогнозы"
+            : "Бюджеты";
+
+  if (!finance.ready) return <main className="loading">Загрузка…</main>;
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><WalletCards size={27} /> FinOK</div>
+        <nav>
+          <button className={tab === "overview" ? "active" : ""} onClick={() => setTab("overview")}>Обзор</button>
+          <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}>Счета</button>
+          <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}>Операции</button>
+          <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Чат</button>
+          <button className={tab === "forecasts" ? "active" : ""} onClick={() => setTab("forecasts")}>Прогнозы</button>
+          <button className={tab === "budgets" ? "active" : ""} onClick={() => setTab("budgets")}>Бюджеты</button>
+        </nav>
+        <button className="export" onClick={finance.exportCsv}><Download size={17} /> Экспорт CSV</button>
+      </aside>
+
+      <section className="content">
+        <header>
+          <div>
+            <span className="eyebrow">Личные финансы</span>
+            <h1>{title}</h1>
+          </div>
+          <span className={`sync-status ${finance.syncStatus}`} title={finance.syncStatus === "synced" ? "Данные синхронизированы" : "Изменения сохранятся при восстановлении связи"}>
+            {finance.syncStatus === "offline" ? <CloudOff size={16} /> : <Cloud size={16} />}
+            {finance.syncStatus === "connecting" ? "Подключение…" : finance.syncStatus === "synced" ? "Синхронизировано" : "Офлайн"}
+          </span>
+          {tab !== "chat" && tab !== "accounts" && tab !== "forecasts" && (
+            <button
+              className="primary add"
+              onClick={() => setShowTransactionForm(true)}
+            >
+              <Plus size={18} /> Добавить
+            </button>
+          )}
+        </header>
+
+        {tab === "overview" && (
+          <>
+            <div className="filter-toggle-row">
+              <button
+                className={showOverviewFilters ? "small-button active" : "small-button"}
+                onClick={() => setShowOverviewFilters(value => !value)}
+              >
+                <SlidersHorizontal size={16} /> Фильтр
+              </button>
+            </div>
+
+            {showOverviewFilters && (
+              <section className="panel overview-filters">
+                <div className="panel-title">
+                  <h2>Фильтры обзора</h2>
+                  <button
+                    className="small-button"
+                    onClick={() => {
+                      setOverviewFrom(`${month}-01`);
+                      setOverviewTo(today);
+                      setOverviewAccountId("all");
+                      setOverviewCategoryId("all");
+                    }}
+                  >
+                    Сбросить
+                  </button>
+                </div>
+                <div className="filter-grid">
+                  <label>С даты
+                    <input type="date" value={overviewFrom} onChange={e => setOverviewFrom(e.target.value)} />
+                  </label>
+                  <label>По дату
+                    <input type="date" value={overviewTo} onChange={e => setOverviewTo(e.target.value)} />
+                  </label>
+                  <label>Счёт
+                    <select value={overviewAccountId} onChange={e => setOverviewAccountId(e.target.value)}>
+                      <option value="all">Все счета</option>
+                      {finance.state.accounts.map(account => (
+                        <option key={account.id} value={account.id}>{account.icon} {account.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Категория
+                    <select value={overviewCategoryId} onChange={e => setOverviewCategoryId(e.target.value)}>
+                      <option value="all">Все категории</option>
+                      {finance.state.categories.map(category => (
+                        <option key={category.id} value={category.id}>{category.icon} {category.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </section>
+            )}
+
+            <div className="summary-grid">
+              <article className="summary primary-card">
+                <span>Общий баланс</span>
+                <strong>{formatMoney(totalBalance)}</strong>
+              </article>
+              <article className="summary">
+                <span>Доходы за период</span>
+                <strong className="income">{formatMoney(income)}</strong>
+              </article>
+              <article className="summary">
+                <span>Расходы за период</span>
+                <strong className="expense">{formatMoney(expense)}</strong>
+              </article>
+            </div>
+
+            <div className="section-grid">
+              <section className="panel">
+                <div className="panel-title"><h2>Счета</h2></div>
+                <div className="accounts">
+                  {overviewAccounts.map(account => (
+                    <div className="account" key={account.id}>
+                      <span className="account-icon">{account.icon}</span>
+                      <div><strong>{account.name}</strong><small>{account.currency}</small></div>
+                      <b>{formatMoney(finance.balances[account.id] ?? 0, account.currency)}</b>
+                    </div>
+                  ))}
+                  {!overviewAccounts.length && <div className="empty">Счета не найдены.</div>}
+                </div>
+              </section>
+
+              <section className="panel">
+                <div className="panel-title"><h2>Расходы по категориям</h2><span>{overviewTransactions.length}</span></div>
+                <Analytics transactions={overviewTransactions} categories={finance.state.categories} accountId={overviewAccountId} />
+              </section>
+            </div>
+
+            <Transactions
+              finance={finance}
+              compact
+              transactions={overviewTransactions}
+              accountContextId={overviewAccountId}
+              onOpen={(id, accountId) => {
+                setSelectedTransactionId(id);
+                setSelectedTransactionAccountId(accountId ?? null);
+              }}
+            />
+          </>
+        )}
+
+        {tab === "accounts" && (
+          <Accounts
+            finance={finance}
+            onAdd={() => setShowAccountForm(true)}
+            onAddProduct={() => setShowProductForm(true)}
+            onBuyAsset={() => setShowPortfolioForm(true)}
+            onSellAsset={setSellingAssetId}
+          />
+        )}
+
+        {tab === "transactions" && (
+          <>
+            <div className="filter-toggle-row">
+              <button
+                className={showTransactionFilters ? "small-button active" : "small-button"}
+                onClick={() => setShowTransactionFilters(value => !value)}
+              >
+                <SlidersHorizontal size={16} /> Фильтр
+              </button>
+            </div>
+
+            {showTransactionFilters && (
+              <section className="panel transaction-filters">
+                <div className="panel-title">
+                  <h2>Фильтры операций</h2>
+                  <button
+                    className="small-button"
+                    onClick={() => {
+                      setTransactionFrom("");
+                      setTransactionTo("");
+                      setTransactionAccountId("all");
+                      setTransactionCategoryId("all");
+                      setTransactionType("all");
+                      setTransactionMinAmount("");
+                      setTransactionMaxAmount("");
+                    }}
+                  >
+                    Сбросить
+                  </button>
+                </div>
+                <div className="filter-grid transaction-filter-grid">
+                  <label>С даты
+                    <input type="date" value={transactionFrom} onChange={e => setTransactionFrom(e.target.value)} />
+                  </label>
+                  <label>По дату
+                    <input type="date" value={transactionTo} onChange={e => setTransactionTo(e.target.value)} />
+                  </label>
+                  <label>Счёт
+                    <select value={transactionAccountId} onChange={e => setTransactionAccountId(e.target.value)}>
+                      <option value="all">Все счета</option>
+                      {finance.state.accounts.map(account => (
+                        <option key={account.id} value={account.id}>{account.icon} {account.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Категория
+                    <select value={transactionCategoryId} onChange={e => setTransactionCategoryId(e.target.value)}>
+                      <option value="all">Все категории</option>
+                      {finance.state.categories.map(category => (
+                        <option key={category.id} value={category.id}>{category.icon} {category.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Тип
+                    <select value={transactionType} onChange={e => setTransactionType(e.target.value)}>
+                      <option value="all">Все типы</option>
+                      <option value="expense">Расход</option>
+                      <option value="income">Доход</option>
+                      <option value="transfer">Перевод</option>
+                    </select>
+                  </label>
+                  <label>Сумма от
+                    <input inputMode="decimal" value={transactionMinAmount} onChange={e => setTransactionMinAmount(e.target.value)} placeholder="0,00" />
+                  </label>
+                  <label>Сумма до
+                    <input inputMode="decimal" value={transactionMaxAmount} onChange={e => setTransactionMaxAmount(e.target.value)} placeholder="0,00" />
+                  </label>
+                </div>
+              </section>
+            )}
+
+            <Transactions
+              finance={finance}
+              transactions={filteredTransactions}
+              accountContextId={transactionAccountId}
+              onOpen={(id, accountId) => {
+                setSelectedTransactionId(id);
+                setSelectedTransactionAccountId(accountId ?? null);
+              }}
+            />
+          </>
+        )}
+
+        {tab === "chat" && <Chat finance={finance} />}
+
+        {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
+
+        {tab === "budgets" && (
+          <section className="panel">
+            <div className="panel-title"><h2>Лимиты на {month}</h2></div>
+            <div className="budgets">
+              {finance.state.categories.filter(c => c.type === "expense").map(category => {
+                const budget = finance.state.budgets.find(b => b.categoryId === category.id && b.month === month);
+                const spent = monthTransactions
+                  .filter(t => t.type === "expense" && t.categoryId === category.id)
+                  .reduce((s, t) => s + transactionBaseAmount(t), 0);
+                const limit = budget?.limit ?? 0;
+                const progress = limit ? Math.min(100, (spent / limit) * 100) : 0;
+
+                return (
+                  <div className="budget" key={category.id}>
+                    <div className="budget-head">
+                      <span>{category.icon} {category.name}</span>
+                      <span>{formatMoney(spent)} / {limit ? formatMoney(limit) : "лимит не задан"}</span>
+                    </div>
+                    <div className="progress"><i style={{ width: `${progress}%` }} /></div>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Установить лимит"
+                      defaultValue={limit || ""}
+                      onBlur={e => {
+                        const value = Number(e.target.value);
+                        if (value >= 0) finance.upsertBudget({ categoryId: category.id, month, limit: value });
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </section>
+
+      {showTransactionForm && (
+        <TransactionForm
+          accounts={finance.state.accounts}
+          categories={finance.state.categories}
+          onSubmit={finance.addTransaction}
+          onClose={() => setShowTransactionForm(false)}
+        />
+      )}
+
+      {selectedTransaction && (
+        <TransactionDetails
+          finance={finance}
+          transaction={selectedTransaction}
+          currentAccountId={selectedTransactionAccountId ?? undefined}
+          onClose={() => {
+            setSelectedTransactionId(null);
+            setSelectedTransactionAccountId(null);
+          }}
+          onEdit={() => {
+            setEditingTransactionId(selectedTransaction.id);
+            setSelectedTransactionId(null);
+            setSelectedTransactionAccountId(null);
+          }}
+          onDelete={() => {
+            if (!confirm("Удалить операцию? Это отменит её влияние на связанные счета.")) return;
+            finance.deleteTransaction(selectedTransaction.id);
+            setSelectedTransactionId(null);
+            setSelectedTransactionAccountId(null);
+          }}
+        />
+      )}
+
+      {editingTransaction && (
+        <TransactionForm
+          accounts={finance.state.accounts}
+          categories={finance.state.categories}
+          initialTransaction={editingTransaction}
+          onSubmit={tx => finance.updateTransaction(editingTransaction.id, tx)}
+          onClose={() => setEditingTransactionId(null)}
+        />
+      )}
+
+      {showAccountForm && (
+        <AccountForm
+          onSubmit={finance.addAccount}
+          onClose={() => setShowAccountForm(false)}
+        />
+      )}
+
+      {showForecastForm && (
+        <ForecastForm
+          accounts={finance.state.accounts}
+          categories={finance.state.categories}
+          onSubmit={finance.addForecast}
+          onClose={() => setShowForecastForm(false)}
+        />
+      )}
+
+      {showProductForm && (
+        <ProductForm
+          onSubmit={finance.addProduct}
+          onClose={() => setShowProductForm(false)}
+        />
+      )}
+
+      {showPortfolioForm && (
+        <PortfolioPurchaseForm
+          accounts={finance.state.accounts}
+          onSubmit={finance.addInvestmentAsset}
+          onClose={() => setShowPortfolioForm(false)}
+        />
+      )}
+
+      {sellingAssetId && sellingAsset && (
+        <PortfolioSaleForm
+          asset={sellingAsset}
+          accounts={finance.state.accounts}
+          onSubmit={sale => finance.sellInvestmentAsset(sellingAssetId, sale)}
+          onClose={() => setSellingAssetId(null)}
+        />
+      )}
+    </main>
+  );
+}
+
+function Accounts({
+  finance,
+  onAdd,
+  onAddProduct,
+  onBuyAsset,
+  onSellAsset
+}: {
+  finance: ReturnType<typeof useFinance>;
+  onAdd: () => void;
+  onAddProduct: () => void;
+  onBuyAsset: () => void;
+  onSellAsset: (id: string) => void;
+}) {
+  const [subTab, setSubTab] = useState<"active" | "portfolio" | "products" | "archive">("active");
+  const totalsByCurrency = finance.state.accounts.reduce<Record<string, number>>((totals, account) => {
+    totals[account.currency] = (totals[account.currency] ?? 0) + (finance.balances[account.id] ?? 0);
+    return totals;
+  }, {});
+
+  return (
+    <>
+      <div className="subtabs">
+        <button className={subTab === "active" ? "active" : ""} onClick={() => setSubTab("active")}>Счета</button>
+        <button className={subTab === "portfolio" ? "active" : ""} onClick={() => setSubTab("portfolio")}>Портфель</button>
+        <button className={subTab === "products" ? "active" : ""} onClick={() => setSubTab("products")}>Продукты</button>
+        <button className={subTab === "archive" ? "active" : ""} onClick={() => setSubTab("archive")}>Архив</button>
+      </div>
+
+      {subTab === "active" && (
+        <>
+      <div className="summary-grid accounts-summary">
+        <article className="summary primary-card">
+          <span>Всего счетов</span>
+          <strong>{finance.state.accounts.length}</strong>
+        </article>
+        {Object.entries(totalsByCurrency).slice(0, 2).map(([currency, total]) => (
+          <article className="summary" key={currency}>
+            <span>Баланс в {currency}</span>
+            <strong>{formatMoney(total, currency)}</strong>
+          </article>
+        ))}
+      </div>
+
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Все счета</h2>
+          <button className="small-button" onClick={onAdd}><Plus size={16} /> Создать</button>
+        </div>
+        <div className="account-list">
+          {finance.state.accounts.map(account => {
+            const accountType = ACCOUNT_TYPES.find(type => type.value === account.type);
+
+            return (
+              <div className="account-card" key={account.id}>
+                <div className="account-card-main">
+                  <span className="account-icon">{account.icon}</span>
+                  <div>
+                    <strong>{account.name}</strong>
+                    <small>{accountType?.label ?? "Счёт"} · {account.currency}</small>
+                  </div>
+                </div>
+                <div className="account-balance">
+                  <span>Баланс</span>
+                  <b>{formatMoney(finance.balances[account.id] ?? 0, account.currency)}</b>
+                </div>
+                <div className="account-start">
+                  <span>Начальный</span>
+                  <b>{formatMoney(account.initialBalance, account.currency)}</b>
+                </div>
+              </div>
+            );
+          })}
+          {!finance.state.accounts.length && <div className="empty">Счетов пока нет.</div>}
+        </div>
+      </section>
+        </>
+      )}
+
+      {subTab === "products" && <Products finance={finance} onAdd={onAddProduct} />}
+
+      {subTab === "portfolio" && <Portfolio finance={finance} onBuy={onBuyAsset} onSell={onSellAsset} />}
+
+      {subTab === "archive" && (
+        <section className="panel">
+          <div className="panel-title"><h2>Архив</h2><span>0</span></div>
+          <div className="empty">Архив пока пуст.</div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: () => void }) {
+  const [daysInput, setDaysInput] = useState("90");
+  const [showForecastFilters, setShowForecastFilters] = useState(false);
+  const forecastDays = clampForecastDays(daysInput);
+  const today = new Date().toISOString().slice(0, 10);
+  const horizon = addDays(today, forecastDays);
+  const occurrences = useMemo(
+    () => forecastOccurrences(finance.state.forecasts, today, horizon).sort((a, b) => a.date.localeCompare(b.date)),
+    [finance.state.forecasts, today, horizon]
+  );
+  const forecastIncome = occurrences
+    .filter(item => item.forecast.type === "income")
+    .reduce((sum, item) => sum + item.forecast.amount, 0);
+  const forecastExpense = occurrences
+    .filter(item => item.forecast.type === "expense")
+    .reduce((sum, item) => sum + item.forecast.amount, 0);
+
+  return (
+    <>
+      <div className="filter-toggle-row">
+        <button
+          className={showForecastFilters ? "small-button active" : "small-button"}
+          onClick={() => setShowForecastFilters(value => !value)}
+        >
+          <SlidersHorizontal size={16} /> Фильтр
+        </button>
+      </div>
+
+      {showForecastFilters && (
+        <section className="panel forecast-controls">
+          <div>
+            <h2>Период прогноза</h2>
+            <span>от 1 до 366 дней</span>
+          </div>
+          <label>
+            <input
+              type="number"
+              min="1"
+              max="366"
+              inputMode="numeric"
+              value={daysInput}
+              onChange={e => setDaysInput(e.target.value)}
+              onBlur={() => setDaysInput(String(forecastDays))}
+            />
+          </label>
+        </section>
+      )}
+
+      <div className="summary-grid">
+        <article className="summary primary-card">
+          <span>Итог за {forecastDays} дн.</span>
+          <strong>{formatMoney(forecastIncome - forecastExpense)}</strong>
+        </article>
+        <article className="summary">
+          <span>Будущие доходы</span>
+          <strong className="income">{formatMoney(forecastIncome)}</strong>
+        </article>
+        <article className="summary">
+          <span>Будущие расходы</span>
+          <strong className="expense">{formatMoney(forecastExpense)}</strong>
+        </article>
+      </div>
+
+      <div className="section-grid forecasts-grid">
+        <section className="panel">
+          <div className="panel-title">
+            <h2>Правила прогноза</h2>
+            <button className="small-button" onClick={onAdd}><Plus size={16} /> Создать</button>
+          </div>
+          <div className="forecast-rules">
+            {finance.state.forecasts.map(forecast => {
+              const account = finance.state.accounts.find(item => item.id === forecast.accountId);
+              const category = finance.state.categories.find(item => item.id === forecast.categoryId);
+
+              return (
+                <div className="forecast-rule" key={forecast.id}>
+                  <span className="transaction-icon">{category?.icon ?? (forecast.type === "income" ? "💰" : "🧾")}</span>
+                  <div>
+                    <strong>{forecast.comment || category?.name || "Без категории"}</strong>
+                    <small>{repeatLabel(forecast.repeat)} · с {formatDate(forecast.startDate)}{forecast.endDate ? ` до ${formatDate(forecast.endDate)}` : ""}</small>
+                    <small>{account?.name ?? "Счёт не найден"}</small>
+                  </div>
+                  <b className={forecast.type}>{forecast.type === "income" ? "+" : "−"} {formatMoney(forecast.amount, account?.currency)}</b>
+                  <button className="delete" onClick={() => finance.deleteForecast(forecast.id)} aria-label="Удалить">
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              );
+            })}
+            {!finance.state.forecasts.length && <div className="empty">Прогнозов пока нет.</div>}
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-title"><h2>Ближайшие события</h2><span>{forecastDays} дн.</span></div>
+          <div className="forecast-events">
+            {occurrences.slice(0, 12).map(item => {
+              const account = finance.state.accounts.find(accountItem => accountItem.id === item.forecast.accountId);
+              const category = finance.state.categories.find(categoryItem => categoryItem.id === item.forecast.categoryId);
+
+              return (
+                <div className="forecast-event" key={`${item.forecast.id}-${item.date}`}>
+                  <div>
+                    <strong>{formatDate(item.date)}</strong>
+                    <small>{category?.icon} {item.forecast.comment || category?.name || "Без категории"} · {account?.name}</small>
+                  </div>
+                  <b className={item.forecast.type}>{item.forecast.type === "income" ? "+" : "−"} {formatMoney(item.forecast.amount, account?.currency)}</b>
+                </div>
+              );
+            })}
+            {!occurrences.length && <div className="empty">В выбранном периоде событий нет.</div>}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: () => void }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const productStats = finance.state.products.map(product => ({
+    product,
+    current: calculateProductValue(product, today),
+    target: calculateProductValue(product, product.endDate ?? addMonths(product.startDate, 12))
+  }));
+  const depositsInterest = productStats
+    .filter(item => item.product.type === "deposit")
+    .reduce((sum, item) => sum + item.current.interest, 0);
+  const loansInterest = productStats
+    .filter(item => item.product.type === "loan")
+    .reduce((sum, item) => sum + item.current.interest, 0);
+
+  return (
+    <>
+      <div className="summary-grid">
+        <article className="summary primary-card">
+          <span>Активных продуктов</span>
+          <strong>{finance.state.products.length}</strong>
+        </article>
+        <article className="summary">
+          <span>Проценты по вкладам</span>
+          <strong className="income">{formatMoney(depositsInterest)}</strong>
+        </article>
+        <article className="summary">
+          <span>Проценты по кредитам</span>
+          <strong className="expense">{formatMoney(loansInterest)}</strong>
+        </article>
+      </div>
+
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Продукты</h2>
+          <button className="small-button" onClick={onAdd}><Plus size={16} /> Создать</button>
+        </div>
+        <div className="product-list">
+          {productStats.map(({ product, current, target }) => (
+            <div className="product-card" key={product.id}>
+              <div className="product-main">
+                <span className="account-icon">{product.type === "loan" ? "🏦" : "💰"}</span>
+                <div>
+                  <strong>{product.name}</strong>
+                  <small>{productTypeLabel(product.type)} · {product.annualRate}% · {interestFrequencyLabel(product.interestFrequency).toLowerCase()}</small>
+                  <small>с {formatDate(product.startDate)}{product.endDate ? ` до ${formatDate(product.endDate)}` : ""}</small>
+                </div>
+              </div>
+
+              <div className="product-values">
+                <div>
+                  <span>Основная сумма</span>
+                  <b>{formatMoney(product.principal, product.currency)}</b>
+                </div>
+                <div>
+                  <span>{product.type === "loan" ? "Долг сегодня" : "Сумма сегодня"}</span>
+                  <b>{formatMoney(current.total, product.currency)}</b>
+                </div>
+                <div>
+                  <span>{product.endDate ? "К окончанию" : "Через год"}</span>
+                  <b>{formatMoney(target.total, product.currency)}</b>
+                </div>
+                <div>
+                  <span>Начислено</span>
+                  <b className={product.type === "loan" ? "expense" : "income"}>
+                    {formatMoney(current.interest, product.currency)}
+                  </b>
+                </div>
+              </div>
+
+              {product.comment && <small className="product-comment">{product.comment}</small>}
+
+              <button className="delete product-delete" onClick={() => finance.deleteProduct(product.id)} aria-label="Удалить">
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
+          {!finance.state.products.length && <div className="empty">Кредитов и вкладов пока нет.</div>}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function Portfolio({
+  finance,
+  onBuy,
+  onSell
+}: {
+  finance: ReturnType<typeof useFinance>;
+  onBuy: () => void;
+  onSell: (id: string) => void;
+}) {
+  const [assetTab, setAssetTab] = useState<PortfolioAssetType>("stock");
+  const [statusTab, setStatusTab] = useState<"open" | "sold">("open");
+  const portfolioTabs: Array<{ value: PortfolioAssetType; label: string }> = [
+    { value: "stock", label: "Акции" },
+    { value: "bond", label: "Облигации" },
+    { value: "crypto", label: "Криптовалюта" },
+    { value: "currency", label: "Валюта" },
+    { value: "metal", label: "Прочее" }
+  ];
+  const typePortfolio = finance.state.portfolio.filter(asset => asset.assetType === assetTab);
+  const filteredPortfolio = typePortfolio.filter(asset => asset.status === statusTab);
+  const investmentEvents = typePortfolio
+    .flatMap(asset => [
+      { id: `${asset.id}-buy`, kind: "buy" as const, date: asset.purchaseDate, label: "Покупка актива", asset, amount: -(asset.purchaseAmount + asset.purchaseCommission) },
+      ...(asset.status === "sold" && asset.saleDate
+        ? [{ id: `${asset.id}-sell`, kind: "sell" as const, date: asset.saleDate, label: "Продажа актива", asset, amount: (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0) }]
+        : [])
+    ])
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const totalPurchase = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseAmount, 0);
+  const totalCommission = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseCommission + (asset.saleCommission ?? 0), 0);
+  const totalResult = filteredPortfolio
+    .filter(asset => asset.status === "sold")
+    .reduce((sum, asset) => sum + investmentResult(asset).profit, 0);
+
+  return (
+    <>
+      <div className="asset-tabs">
+        {portfolioTabs.map(item => (
+          <button
+            className={assetTab === item.value ? "active" : ""}
+            onClick={() => setAssetTab(item.value)}
+            key={item.value}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="summary-grid">
+        <article className="summary primary-card">
+          <span>{statusTab === "open" ? "Активов в портфеле" : "Проданных активов"}</span>
+          <strong>{filteredPortfolio.length}</strong>
+        </article>
+        <article className="summary">
+          <span>Стоимость покупки</span>
+          <strong>{formatMoney(totalPurchase)}</strong>
+        </article>
+        <article className="summary">
+          <span>{statusTab === "sold" ? "Финансовый результат" : "Комиссии"}</span>
+          <strong className={statusTab === "sold" && totalResult >= 0 ? "income" : "expense"}>
+            {formatMoney(statusTab === "sold" ? totalResult : totalCommission)}
+          </strong>
+        </article>
+      </div>
+
+      <div className="asset-tabs status-tabs">
+        <button className={statusTab === "open" ? "active" : ""} onClick={() => setStatusTab("open")}>В портфеле</button>
+        <button className={statusTab === "sold" ? "active" : ""} onClick={() => setStatusTab("sold")}>Проданные</button>
+      </div>
+
+      <div className="section-grid portfolio-grid">
+        <section className="panel">
+          <div className="panel-title">
+            <h2>{statusTab === "open" ? "В портфеле" : "Проданные"}</h2>
+            <button className="small-button" onClick={onBuy}><Plus size={16} /> Купить актив</button>
+          </div>
+          <div className="portfolio-list">
+            {filteredPortfolio.map(asset => {
+              const result = investmentResult(asset);
+              const purchaseAccount = finance.state.accounts.find(account => account.id === asset.purchaseAccountId);
+              const saleAccount = finance.state.accounts.find(account => account.id === asset.saleAccountId);
+              const debitTotal = asset.purchaseAmount + asset.purchaseCommission;
+              const creditTotal = (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
+
+              return (
+                <div className="portfolio-card" key={asset.id}>
+                  <div className="portfolio-main">
+                    <span className="account-icon">{portfolioAssetIcon(asset.assetType)}</span>
+                    <div>
+                      <strong>{asset.name}</strong>
+                      <small>{portfolioAssetTypeLabel(asset.assetType)} · {asset.status === "open" ? "В портфеле" : "Продан"}</small>
+                      {asset.status === "sold" && asset.saleDate && <small>продажа {formatDate(asset.saleDate)}</small>}
+                    </div>
+                  </div>
+                  <div className="portfolio-values">
+                    <div>
+                      <span>Стоимость покупки</span>
+                      <b>{formatMoney(asset.purchaseAmount, asset.currency)}</b>
+                    </div>
+                    <div>
+                      <span>Комиссия покупки</span>
+                      <b>{formatMoney(asset.purchaseCommission, asset.currency)}</b>
+                    </div>
+                    {asset.quantity !== undefined && (
+                      <div>
+                        <span>Количество</span>
+                        <b>{formatQuantity(asset.quantity)}</b>
+                      </div>
+                    )}
+                    <div>
+                      <span>Итого списано</span>
+                      <b>{formatMoney(debitTotal, asset.currency)}</b>
+                    </div>
+                    <div>
+                      <span>Счёт покупки</span>
+                      <b>{purchaseAccount?.name ?? "Счёт не найден"}</b>
+                    </div>
+                    <div>
+                      <span>Дата покупки</span>
+                      <b>{formatDate(asset.purchaseDate)}</b>
+                    </div>
+                    {asset.status === "sold" && (
+                      <>
+                        <div>
+                          <span>Стоимость продажи</span>
+                          <b>{formatMoney(asset.saleAmount ?? 0, asset.currency)}</b>
+                        </div>
+                        <div>
+                          <span>Комиссия продажи</span>
+                          <b>{formatMoney(asset.saleCommission ?? 0, asset.currency)}</b>
+                        </div>
+                        <div>
+                          <span>Итого поступило</span>
+                          <b>{formatMoney(creditTotal, asset.currency)}</b>
+                        </div>
+                        <div>
+                          <span>Счёт продажи</span>
+                          <b>{saleAccount?.name ?? "Счёт не найден"}</b>
+                        </div>
+                        <div>
+                          <span>Дата продажи</span>
+                          <b>{asset.saleDate ? formatDate(asset.saleDate) : "—"}</b>
+                        </div>
+                        <div>
+                          <span>{result.profit >= 0 ? "Прибыль" : "Убыток"}</span>
+                          <b className={result.profit >= 0 ? "income" : "expense"}>{formatMoney(result.profit, asset.currency)}</b>
+                        </div>
+                        <div>
+                          <span>Доходность</span>
+                          <b className={result.profit >= 0 ? "income" : "expense"}>{formatPercent(result.yieldPercent)}</b>
+                        </div>
+                      </>
+                    )}
+                    {asset.status === "open" && (
+                      <div>
+                        <span>Статус</span>
+                        <b>В портфеле</b>
+                      </div>
+                    )}
+                  </div>
+                  {asset.comment && <small className="product-comment">{asset.comment}</small>}
+                  <div className="portfolio-actions">
+                    {asset.status === "open" && <button className="small-button" onClick={() => onSell(asset.id)}>Продать</button>}
+                    <button className="delete" onClick={() => finance.deleteInvestmentAsset(asset.id)} aria-label="Удалить">
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {!filteredPortfolio.length && <div className="empty">{statusTab === "open" ? "В этом разделе пока нет активов." : "В этом разделе пока нет проданных активов."}</div>}
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-title"><h2>История операций</h2><span>{investmentEvents.length}</span></div>
+          <div className="portfolio-types">
+            {investmentEvents.map(event => {
+              const result = investmentResult(event.asset);
+              const commission = event.kind === "buy" ? event.asset.purchaseCommission : event.asset.saleCommission ?? 0;
+
+              return (
+                <div className="investment-event" key={event.id}>
+                  <div className="investment-event-head">
+                    <span>{portfolioAssetIcon(event.asset.assetType)} {event.label}</span>
+                    <b className={event.amount >= 0 ? "income" : "expense"}>{formatMoney(event.amount, event.asset.currency)}</b>
+                  </div>
+                  <div className="investment-event-values">
+                    <div>
+                      <span>Актив</span>
+                      <b>{event.asset.name}</b>
+                    </div>
+                    <div>
+                      <span>{event.kind === "buy" ? "Стоимость покупки" : "Стоимость продажи"}</span>
+                      <b>{formatMoney(event.kind === "buy" ? event.asset.purchaseAmount : event.asset.saleAmount ?? 0, event.asset.currency)}</b>
+                    </div>
+                    {event.asset.quantity !== undefined && (
+                      <div>
+                        <span>Количество</span>
+                        <b>{formatQuantity(event.asset.quantity)}</b>
+                      </div>
+                    )}
+                    <div>
+                      <span>Комиссия</span>
+                      <b>{formatMoney(commission, event.asset.currency)}</b>
+                    </div>
+                    <div>
+                      <span>{event.kind === "buy" ? "Итого списано" : "Итого поступило"}</span>
+                      <b>{formatMoney(Math.abs(event.amount), event.asset.currency)}</b>
+                    </div>
+                    {event.kind === "sell" && (
+                      <div>
+                        <span>{result.profit >= 0 ? "Прибыль" : "Убыток"}</span>
+                        <b className={result.profit >= 0 ? "income" : "expense"}>{formatMoney(result.profit, event.asset.currency)}</b>
+                      </div>
+                    )}
+                    <div>
+                      <span>Дата</span>
+                      <b>{formatDate(event.date)}</b>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {!investmentEvents.length && <div className="empty">История появится после покупки или продажи.</div>}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function investmentResult(asset: InvestmentAsset) {
+  const invested = asset.purchaseAmount + asset.purchaseCommission;
+  const returned = (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
+  const profit = asset.status === "sold" ? returned - invested : 0;
+  const yieldPercent = invested ? (profit / invested) * 100 : 0;
+
+  return { profit, yieldPercent };
+}
+
+function formatPercent(value: number) {
+  return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(value)}%`;
+}
+
+function formatQuantity(value: number) {
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 8 }).format(value);
+}
+
+function formatTransferRate(value: number) {
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 6 }).format(value);
+}
+
+function calculateProductValue(product: FinancialProduct, date: string) {
+  const days = Math.max(0, diffInDays(product.startDate, date));
+  const periods = completedInterestPeriods(days, product.interestFrequency);
+  const periodsPerYear = interestPeriodsPerYear(product.interestFrequency);
+  const ratePerPeriod = product.annualRate / 100 / periodsPerYear;
+  const total = product.principal * Math.pow(1 + ratePerPeriod, periods);
+  const interest = Math.max(0, total - product.principal);
+
+  return { total, interest, periods };
+}
+
+function completedInterestPeriods(days: number, frequency: InterestFrequency) {
+  if (frequency === "daily") return days;
+  if (frequency === "monthly") return Math.floor(days / 30);
+  return Math.floor(days / 365);
+}
+
+function interestPeriodsPerYear(frequency: InterestFrequency) {
+  if (frequency === "daily") return 365;
+  if (frequency === "monthly") return 12;
+  return 1;
+}
+
+function diffInDays(from: string, to: string) {
+  const start = parseDate(from).getTime();
+  const end = parseDate(to).getTime();
+  return Math.floor((end - start) / 86_400_000);
+}
+
+function clampForecastDays(value: string) {
+  const days = Number(value);
+  if (!Number.isFinite(days)) return 1;
+  return Math.min(366, Math.max(1, Math.trunc(days)));
+}
+
+function forecastOccurrences(forecasts: Forecast[], from: string, to: string) {
+  return forecasts.flatMap(forecast => {
+    if (forecast.repeat === "once") {
+      return forecast.startDate >= from && forecast.startDate <= to ? [{ forecast, date: forecast.startDate }] : [];
+    }
+
+    const endDate = forecast.endDate && forecast.endDate < to ? forecast.endDate : to;
+    const dates: Array<{ forecast: Forecast; date: string }> = [];
+    let date = forecast.startDate;
+    let guard = 0;
+
+    while (date <= endDate && guard < 500) {
+      if (date >= from) dates.push({ forecast, date });
+      date = addRepeatInterval(date, forecast.repeat);
+      guard += 1;
+    }
+
+    return dates;
+  });
+}
+
+function addRepeatInterval(date: string, repeat: Forecast["repeat"]) {
+  if (repeat === "weekly") return addDays(date, 7);
+  if (repeat === "monthly") return addMonths(date, 1);
+  if (repeat === "yearly") return addMonths(date, 12);
+  return date;
+}
+
+function addDays(date: string, days: number) {
+  const value = parseDate(date);
+  value.setDate(value.getDate() + days);
+  return toDateInputValue(value);
+}
+
+function addMonths(date: string, months: number) {
+  const value = parseDate(date);
+  const day = value.getDate();
+  value.setDate(1);
+  value.setMonth(value.getMonth() + months);
+  value.setDate(Math.min(day, daysInMonth(value.getFullYear(), value.getMonth())));
+  return toDateInputValue(value);
+}
+
+function parseDate(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function daysInMonth(year: number, monthIndex: number) {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+function toDateInputValue(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "short", year: "numeric" }).format(parseDate(date));
+}
+
+function parseOptionalAmount(value: string) {
+  if (!value.trim()) return undefined;
+  const amount = Number(value.replace(",", "."));
+  return Number.isFinite(amount) ? amount : undefined;
+}
+
+function transactionHasAccountEntry(tx: Transaction, accountId: string) {
+  if (tx.parts?.length) return tx.parts.some(part => part.accountId === accountId);
+  return tx.accountId === accountId || tx.destinationAccountId === accountId;
+}
+
+type ChatMessage = {
+  id: string;
+  author: "user" | "system";
+  text: string;
+  status?: "success" | "error";
+};
+
+type ChatDraft =
+  | {
+      kind: "investment_buy";
+      assetType?: PortfolioAssetType;
+      name?: string;
+      amount?: number;
+      commission?: number;
+      accountId?: string;
+      quantity?: number;
+      date?: string;
+      comment: string;
+    }
+  | {
+      kind: "currency_buy";
+      fromAmount?: number;
+      fromCurrency?: string;
+      toAmount?: number;
+      toCurrency?: string;
+      rate?: number;
+      fromAccountId?: string;
+      toAccountId?: string;
+      date?: string;
+      comment: string;
+    }
+  | {
+      kind: "transaction";
+      type: Exclude<TransactionType, "investment">;
+      amount?: number;
+      accountId?: string;
+      categoryId?: string;
+      date?: string;
+      comment: string;
+    };
+
+const CHAT_STORAGE_KEY = "finok-chat-history-v1";
+const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
+  {
+    id: "hello",
+    author: "system",
+    text: "Напишите операцию одной фразой. Например: потратил 500 руб. с банковской карты на еду 20 июля"
+  }
+];
+
+function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
+  const [message, setMessage] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [pendingOperation, setPendingOperation] = useState<PendingOperation | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CHAT_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as ChatMessage[];
+        if (Array.isArray(parsed) && parsed.length) setMessages(parsed);
+      }
+    } finally {
+      setHistoryReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (historyReady) localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages));
+  }, [messages, historyReady]);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const text = message.trim();
+    if (!text) return;
+
+    const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text };
+    const context = {
+      accounts: finance.state.accounts,
+      categories: finance.state.categories,
+      knownAssets: finance.state.portfolio,
+      currentDate: new Date(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+    };
+    const parsed = parseChatOperationMessage(text, pendingOperation, context);
+
+    if (parsed.action === "cancel_operation") {
+      const cancelled = pendingOperation ? { ...pendingOperation, status: "cancelled" as const, updatedAt: new Date().toISOString() } : null;
+      setPendingOperation(cancelled);
+      setMessages(items => [
+        ...items,
+        userMessage,
+        { id: crypto.randomUUID(), author: "system", status: "success", text: "Операция отменена. Новые записи не созданы." }
+      ]);
+      setMessage("");
+      return;
+    }
+
+    if (parsed.action === "confirm_operation") {
+      if (!pendingOperation) {
+        setMessages(items => [
+          ...items,
+          userMessage,
+          { id: crypto.randomUUID(), author: "system", status: "error", text: "Нет операции для подтверждения. Опишите операцию одним сообщением." }
+        ]);
+        setMessage("");
+        return;
+      }
+
+      const result = commitPendingOperation(pendingOperation, {
+        addTransaction: finance.addTransaction,
+        addInvestmentAsset: finance.addInvestmentAsset
+      });
+      setPendingOperation(result.operation);
+      setMessages(items => [
+        ...items,
+        userMessage,
+        { id: crypto.randomUUID(), author: "system", status: result.ok ? "success" : "error", text: result.message }
+      ]);
+      setMessage("");
+      return;
+    }
+
+    const nextOperation = mergePendingOperation(pendingOperation, parsed);
+    setPendingOperation(nextOperation);
+    setMessages(items => [
+      ...items,
+      userMessage,
+      {
+        id: crypto.randomUUID(),
+        author: "system",
+        status: nextOperation.status === "awaiting_confirmation" ? "success" : "error",
+        text: nextOperation.status === "awaiting_confirmation"
+          ? `${formatPendingOperationConfirmation(nextOperation, finance)}\n\nПодтвердить операцию?`
+          : `${formatPendingOperationSummary(nextOperation, finance)}\nНе хватает: ${formatMissingFields(nextOperation.missingFields)}.`
+      }
+    ]);
+    setMessage("");
+  }
+
+  return (
+    <section className="panel chat-panel">
+      <div className="chat-messages">
+        {messages.map(item => (
+          <div className={`chat-message ${item.author} ${item.status ?? ""}`} key={item.id}>
+            {item.text}
+          </div>
+        ))}
+      </div>
+      <form className="chat-input" onSubmit={submit}>
+        <input
+          value={message}
+          onChange={e => setMessage(e.target.value)}
+          placeholder="Потратил 500 руб. с банковской карты на еду 20 июля"
+        />
+        <button className="primary" type="submit" aria-label="Отправить">
+          <SendHorizontal size={18} />
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function parseChatDraft(text: string, accounts: Account[], categories: Category[]): ChatDraft {
+  const normalized = normalizeText(text);
+
+  if (isCurrencyBuyText(normalized)) return parseCurrencyBuyDraft(text, accounts);
+  if (isInvestmentBuyText(normalized)) return parseInvestmentBuyDraft(text, accounts);
+
+  const amount = parseChatAmount(normalized);
+  const type = parseChatTransactionType(normalized);
+  const account = findChatAccountStrict(normalized, accounts);
+  const category = type === "transfer" ? undefined : findChatCategory(normalized, categories, type);
+
+  return {
+    kind: "transaction",
+    type,
+    amount,
+    accountId: account?.id,
+    categoryId: category?.id,
+    date: parseChatDateOptional(normalized),
+    comment: text
+  };
+}
+
+function formatPendingOperationSummary(operation: PendingOperation, finance: ReturnType<typeof useFinance>) {
+  const fields = operation.fields;
+  const account = finance.state.accounts.find(item => item.id === fields.accountId);
+  const category = finance.state.categories.find(item => item.id === fields.categoryId);
+  const title = operation.operationType === "investment_buy"
+    ? `Покупка ${fields.assetSymbol ?? fields.assetName ?? "актива"}`
+    : operation.operationType === "income"
+      ? "Доход"
+      : operation.operationType === "transfer"
+        ? "Перевод"
+        : "Расход";
+
+  return [
+    `Понял как: ${title}`,
+    fields.totalAmount !== undefined ? `Сумма: ${formatMoney(fields.totalAmount, fields.paymentCurrency ?? fields.currency ?? "RUB")}` : undefined,
+    fields.amount !== undefined ? `Сумма: ${formatMoney(fields.amount, fields.currency ?? "RUB")}` : undefined,
+    account ? `Счёт: ${account.name}` : undefined,
+    category ? `Категория: ${category.name}` : undefined,
+    fields.operationDate ? `Дата: ${formatDate(fields.operationDate)}` : undefined
+  ].filter(Boolean).join("\n");
+}
+
+function formatPendingOperationConfirmation(operation: PendingOperation, finance: ReturnType<typeof useFinance>) {
+  const fields = operation.fields;
+  const account = finance.state.accounts.find(item => item.id === fields.accountId);
+  const category = finance.state.categories.find(item => item.id === fields.categoryId);
+
+  if (operation.operationType === "investment_buy") {
+    return [
+      `Покупка ${fields.assetSymbol ?? fields.assetName}`,
+      `Сумма: ${formatMoney(fields.totalAmount ?? 0, fields.paymentCurrency ?? fields.currency ?? "RUB")}`,
+      `Счёт списания: ${account?.name ?? "не указан"}`,
+      `Дата: ${fields.operationDate ? formatDate(fields.operationDate) : "не указана"}`,
+      `Комиссия: ${formatMoney(fields.feeAmount ?? 0, fields.feeCurrency ?? fields.paymentCurrency ?? fields.currency ?? "RUB")}`,
+      fields.quantity !== undefined ? `Количество: ${formatQuantity(fields.quantity)}` : undefined
+    ].filter(Boolean).join("\n");
+  }
+
+  return [
+    operation.operationType === "income" ? "Доход" : operation.operationType === "transfer" ? "Перевод" : "Расход",
+    `Сумма: ${formatMoney(fields.amount ?? 0, fields.currency ?? "RUB")}`,
+    `Счёт: ${account?.name ?? "не указан"}`,
+    category ? `Категория: ${category.name}` : undefined,
+    `Дата: ${fields.operationDate ? formatDate(fields.operationDate) : "не указана"}`,
+    fields.comment ? `Комментарий: ${fields.comment}` : undefined
+  ].filter(Boolean).join("\n");
+}
+
+function formatMissingFields(fields: string[]) {
+  return fields.map(field => MISSING_FIELD_LABELS[field] ?? field).join(", ");
+}
+
+function mergeChatDraft(draft: ChatDraft, text: string, accounts: Account[], categories: Category[]): ChatDraft {
+  const normalized = normalizeText(text);
+  const account = findChatAccountStrict(normalized, accounts);
+  const amount = parseChatAmount(normalized);
+  const date = parseChatDateOptional(normalized);
+
+  if (draft.kind === "investment_buy") {
+    return {
+      ...draft,
+      accountId: draft.accountId ?? account?.id,
+      amount: draft.amount ?? amount,
+      commission: draft.commission ?? parseChatCommission(normalized),
+      date: draft.date ?? date
+    };
+  }
+
+  if (draft.kind === "currency_buy") {
+    const currencyDraft = parseCurrencyBuyDraft(text, accounts);
+    const parsedCurrencyDraft = currencyDraft.kind === "currency_buy" ? currencyDraft : undefined;
+    return {
+      ...draft,
+      fromAccountId: draft.fromAccountId ?? account?.id ?? parsedCurrencyDraft?.fromAccountId,
+      toAccountId: draft.toAccountId ?? parsedCurrencyDraft?.toAccountId,
+      fromAmount: draft.fromAmount ?? parsedCurrencyDraft?.fromAmount,
+      toAmount: draft.toAmount ?? parsedCurrencyDraft?.toAmount,
+      rate: draft.rate ?? parsedCurrencyDraft?.rate,
+      date: draft.date ?? date
+    };
+  }
+
+  const category = findChatCategory(normalized, categories, draft.type === "transfer" ? "expense" : draft.type);
+  return {
+    ...draft,
+    amount: draft.amount ?? amount,
+    accountId: draft.accountId ?? account?.id,
+    categoryId: draft.categoryId ?? category?.id,
+    date: draft.date ?? date
+  };
+}
+
+function completeChatDraft(draft: ChatDraft, finance: ReturnType<typeof useFinance>): { ok: true; message: string; apply: () => void } | { ok: false; message: string } {
+  const missing = missingDraftFields(draft);
+  if (missing.length) return { ok: false, message: `${summarizeDraft(draft, finance)}\nНе хватает: ${missing.join(", ")}. Напишите недостающие данные одним сообщением.` };
+
+  if (draft.kind === "investment_buy") {
+    const account = finance.state.accounts.find(item => item.id === draft.accountId)!;
+    return {
+      ok: true,
+      message: `Добавил покупку актива: ${draft.name}, ${formatMoney(draft.amount!, account.currency)}, комиссия ${formatMoney(draft.commission ?? 0, account.currency)}.`,
+      apply: () => finance.addInvestmentAsset({
+        assetType: draft.assetType!,
+        name: draft.name!,
+        purchaseAmount: draft.amount!,
+        purchaseCommission: draft.commission ?? 0,
+        purchaseAccountId: draft.accountId!,
+        quantity: draft.quantity,
+        currency: account.currency,
+        purchaseDate: draft.date!,
+        comment: draft.comment
+      })
+    };
+  }
+
+  if (draft.kind === "currency_buy") {
+    const fromAccount = finance.state.accounts.find(item => item.id === draft.fromAccountId)!;
+    const toAccount = finance.state.accounts.find(item => item.id === draft.toAccountId)!;
+    const rate = draft.rate ?? draft.fromAmount! / draft.toAmount!;
+    const baseAmount = fromAccount.currency === "RUB" ? draft.fromAmount! : draft.fromAmount! * rate;
+
+    return {
+      ok: true,
+      message: `Добавил покупку валюты: списано ${formatMoney(draft.fromAmount!, fromAccount.currency)}, получено ${formatMoney(draft.toAmount!, toAccount.currency)}, курс 1 ${toAccount.currency} = ${formatTransferRate(rate)} ${fromAccount.currency}.`,
+      apply: () => finance.addTransaction({
+        type: "transfer",
+        amount: baseAmount,
+        baseAmount,
+        accountId: fromAccount.id,
+        destinationAccountId: toAccount.id,
+        title: "Покупка валюты",
+        date: draft.date!,
+        comment: draft.comment,
+        transferExchangeRate: rate,
+        parts: [
+          {
+            id: crypto.randomUUID(),
+            accountId: fromAccount.id,
+            currency: fromAccount.currency,
+            amount: draft.fromAmount!,
+            exchangeRate: fromAccount.currency === "RUB" ? 1 : rate,
+            baseAmount,
+            direction: "out"
+          },
+          {
+            id: crypto.randomUUID(),
+            accountId: toAccount.id,
+            currency: toAccount.currency,
+            amount: draft.toAmount!,
+            exchangeRate: toAccount.currency === "RUB" ? 1 : rate,
+            baseAmount,
+            direction: "in"
+          }
+        ]
+      })
+    };
+  }
+
+  const account = finance.state.accounts.find(item => item.id === draft.accountId)!;
+  const baseAmount = account.currency === "RUB" ? draft.amount! : draft.amount!;
+  const category = finance.state.categories.find(item => item.id === draft.categoryId);
+
+  return {
+    ok: true,
+    message: `Добавил ${draft.type === "income" ? "доход" : draft.type === "expense" ? "расход" : "перевод"} ${formatMoney(draft.amount!, account.currency)}${category ? `: ${category.name}` : ""}.`,
+    apply: () => finance.addTransaction({
+      type: draft.type,
+      amount: baseAmount,
+      baseAmount,
+      accountId: account.id,
+      categoryId: draft.categoryId,
+      date: draft.date!,
+      comment: draft.comment,
+      parts: [{
+        id: crypto.randomUUID(),
+        accountId: account.id,
+        currency: account.currency,
+        amount: draft.amount!,
+        exchangeRate: 1,
+        baseAmount,
+        direction: draft.type === "income" ? "in" : "out"
+      }]
+    })
+  };
+}
+
+function missingDraftFields(draft: ChatDraft) {
+  const missing: string[] = [];
+  if (draft.kind === "investment_buy") {
+    if (!draft.assetType) missing.push("тип актива");
+    if (!draft.name) missing.push("название актива");
+    if (!draft.amount) missing.push("стоимость покупки");
+    if (!draft.accountId) missing.push("счёт списания");
+    if (!draft.date) missing.push("дата покупки");
+  } else if (draft.kind === "currency_buy") {
+    if (!draft.fromAmount) missing.push("сумма списания");
+    if (!draft.toAmount) missing.push("сумма получения");
+    if (!draft.fromAccountId) missing.push("счёт списания");
+    if (!draft.toAccountId) missing.push("счёт зачисления");
+    if (!draft.date) missing.push("дата операции");
+  } else {
+    if (!draft.amount) missing.push("сумма");
+    if (!draft.accountId) missing.push("счёт");
+    if (draft.type !== "transfer" && !draft.categoryId) missing.push("категория");
+    if (!draft.date) missing.push("дата");
+  }
+  return missing;
+}
+
+function summarizeDraft(draft: ChatDraft, finance: ReturnType<typeof useFinance>) {
+  if (draft.kind === "investment_buy") {
+    const account = finance.state.accounts.find(item => item.id === draft.accountId);
+    return `Понял как покупку актива:\nАктив: ${draft.name ?? "не указан"}\nСумма: ${draft.amount ? formatMoney(draft.amount) : "не указана"}\nКомиссия: ${formatMoney(draft.commission ?? 0)}\nСчёт: ${account?.name ?? "не указан"}\nДата: ${draft.date ? formatDate(draft.date) : "не указана"}`;
+  }
+  if (draft.kind === "currency_buy") {
+    const from = finance.state.accounts.find(item => item.id === draft.fromAccountId);
+    const to = finance.state.accounts.find(item => item.id === draft.toAccountId);
+    return `Понял как покупку валюты:\nСписать: ${draft.fromAmount ?? "?"} ${draft.fromCurrency ?? ""}\nПолучить: ${draft.toAmount ?? "?"} ${draft.toCurrency ?? ""}\nСчёт списания: ${from?.name ?? "не указан"}\nСчёт зачисления: ${to?.name ?? "не указан"}`;
+  }
+  const account = finance.state.accounts.find(item => item.id === draft.accountId);
+  const category = finance.state.categories.find(item => item.id === draft.categoryId);
+  return `Понял как операцию:\nТип: ${draft.type}\nСумма: ${draft.amount ?? "не указана"}\nСчёт: ${account?.name ?? "не указан"}\nКатегория: ${category?.name ?? "не указана"}`;
+}
+
+function isInvestmentBuyText(text: string) {
+  return /(купил|купила|покупка).*(акци|облигац|крипт|биткоин|bitcoin|btc|эфир|eth|золото|серебро|металл)/.test(text);
+}
+
+function isCurrencyBuyText(text: string) {
+  return !isInvestmentBuyText(text) && /(купил|купила|покупка|обмен).*(\$|usd|доллар|€|eur|евро|юан|cny|тенге|kzt)/.test(text) && /\sза\s/.test(text);
+}
+
+function parseInvestmentBuyDraft(text: string, accounts: Account[]): ChatDraft {
+  const normalized = normalizeText(text);
+  const assetType = parseInvestmentAssetType(normalized);
+  const account = findChatAccountStrict(normalized, accounts);
+
+  return {
+    kind: "investment_buy",
+    assetType,
+    name: parseInvestmentName(normalized, assetType),
+    amount: parseChatAmount(normalized),
+    commission: parseChatCommission(normalized) ?? 0,
+    accountId: account?.id,
+    quantity: parseChatQuantity(normalized),
+    date: parseChatDateOptional(normalized),
+    comment: text
+  };
+}
+
+function parseCurrencyBuyDraft(text: string, accounts: Account[]): ChatDraft {
+  const normalized = normalizeText(text);
+  const bought = normalized.match(/(?:купил|купила|покупка|обменял|обменяла)?\s*((?:\d+(?:[,.]\d+)?)|[а-я]+)\s*(\$|usd|доллар(?:ов|а)?|€|eur|евро|cny|юан(?:ей|я)?|kzt|тенге)/);
+  const paid = normalized.match(/\sза\s+((?:\d+(?:[,.]\d+)?)|[а-я]+)\s*(руб(?:ля|лей|ль|\.?)?|₽|р|rub|\$|usd|доллар(?:ов|а)?|€|eur|евро)?/);
+  const toAmount = bought ? parseNumberLike(bought[1]) : undefined;
+  const toCurrency = bought ? normalizeCurrency(bought[2]) : undefined;
+  const fromAmount = paid ? parseNumberLike(paid[1]) : undefined;
+  const fromCurrency = normalizeCurrency(paid?.[2] ?? "RUB");
+  const fromAccount = findChatAccountStrict(normalized, accounts);
+  const toAccount = toCurrency ? findAccountByCurrency(accounts, toCurrency, fromAccount?.id) : undefined;
+
+  return {
+    kind: "currency_buy",
+    fromAmount,
+    fromCurrency,
+    toAmount,
+    toCurrency,
+    rate: fromAmount && toAmount ? fromAmount / toAmount : undefined,
+    fromAccountId: fromAccount?.id,
+    toAccountId: toAccount?.id,
+    date: parseChatDateOptional(normalized),
+    comment: text
+  };
+}
+
+function parseInvestmentAssetType(text: string): PortfolioAssetType | undefined {
+  if (/акци/.test(text)) return "stock";
+  if (/облигац/.test(text)) return "bond";
+  if (/(крипт|биткоин|bitcoin|btc|эфир|eth)/.test(text)) return "crypto";
+  if (/(валют|доллар|евро|usd|eur)/.test(text)) return "currency";
+  if (/(золото|серебро|металл)/.test(text)) return "metal";
+  return undefined;
+}
+
+function parseInvestmentName(text: string, assetType?: PortfolioAssetType) {
+  const words = assetType === "stock"
+    ? "(?:акции|акцию)"
+    : assetType === "bond"
+      ? "(?:облигации|облигацию)"
+      : assetType === "crypto"
+        ? "(?:криптовалюту|крипту|монету)"
+        : assetType === "metal"
+          ? "(?:металл|золото|серебро)"
+          : "(?:актив)";
+  const match = text.match(new RegExp(`${words}\\s+([a-zа-я0-9-]+)`, "i"));
+  if (assetType === "metal" && /(золото|серебро)/.test(text)) return text.includes("серебро") ? "Серебро" : "Золото";
+  return match?.[1] ? capitalizeWord(match[1]) : undefined;
+}
+
+function parseChatCommission(text: string) {
+  const match = text.match(/комисс\w*\s+((?:\d+(?:[,.]\d+)?)|ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать|пятнадцать|двадцать|тридцать|пятьдесят|сто)/);
+  return match ? parseNumberLike(match[1]) : undefined;
+}
+
+function parseChatQuantity(text: string) {
+  const match = text.match(/(?:за\s+)?((?:\d+(?:[,.]\d+)?)|ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать|пятнадцать|двадцать|тридцать|пятьдесят|сто)\s*(?:штук|штуки|штука|шт|акци[йюи]?)/);
+  return match ? parseNumberLike(match[1]) : undefined;
+}
+
+function parseNumberLike(value: string) {
+  const words: Record<string, number> = {
+    ноль: 0,
+    один: 1,
+    одна: 1,
+    два: 2,
+    две: 2,
+    три: 3,
+    четыре: 4,
+    пять: 5,
+    шесть: 6,
+    семь: 7,
+    восемь: 8,
+    девять: 9,
+    десять: 10,
+    одиннадцать: 11,
+    двенадцать: 12,
+    пятнадцать: 15,
+    двадцать: 20,
+    тридцать: 30,
+    пятьдесят: 50,
+    сто: 100
+  };
+  return words[value] ?? Number(value.replace(",", "."));
+}
+
+function normalizeCurrency(value: string) {
+  if (/(usd|\$|доллар)/.test(value)) return "USD";
+  if (/(eur|€|евро)/.test(value)) return "EUR";
+  if (/(cny|юан)/.test(value)) return "CNY";
+  if (/(kzt|тенге)/.test(value)) return "KZT";
+  return "RUB";
+}
+
+function findAccountByCurrency(accounts: Account[], currency: string, excludeId?: string) {
+  const matches = accounts.filter(account => account.currency === currency && account.id !== excludeId);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function findChatAccountStrict(text: string, accounts: Account[]) {
+  const byName = accounts.find(account => text.includes(normalizeText(account.name)));
+  if (byName) return byName;
+
+  if (/(наличн|кэш|cash)/.test(text)) return accounts.find(account => account.type === "cash");
+  if (/(кредитк|кредитной карт)/.test(text)) return accounts.find(account => account.type === "credit");
+  if (/(карт|банковск|дебетов)/.test(text)) return accounts.find(account => account.type === "debit" || account.name.toLowerCase().includes("карт"));
+  if (/(вклад|депозит)/.test(text)) return accounts.find(account => account.type === "deposit");
+  if (/(накоп|сбереж)/.test(text)) return accounts.find(account => account.type === "savings");
+
+  return undefined;
+}
+
+function parseChatDateOptional(text: string) {
+  if (text.includes("сегодня") || text.includes("вчера")) return parseChatDate(text);
+  if (/\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b/.test(text)) return parseChatDate(text);
+  if (/\b\d{1,2}\s+(января|январь|февраля|февраль|марта|март|апреля|апрель|мая|май|июня|июнь|июля|июль|августа|август|сентября|сентябрь|октября|октябрь|ноября|ноябрь|декабря|декабрь)\b/.test(text)) return parseChatDate(text);
+  return undefined;
+}
+
+function capitalizeWord(value: string) {
+  return value.slice(0, 1).toUpperCase() + value.slice(1);
+}
+
+type ParsedChatTransaction =
+  | {
+      ok: true;
+      message: string;
+      transaction: {
+        type: TransactionType;
+        amount: number;
+        accountId: string;
+        destinationAccountId?: string;
+        categoryId?: string;
+        date: string;
+        comment?: string;
+      };
+    }
+  | { ok: false; message: string };
+
+function parseChatTransaction(text: string, accounts: Account[], categories: Category[]): ParsedChatTransaction {
+  const normalized = normalizeText(text);
+  const amount = parseChatAmount(normalized);
+  if (!amount || amount <= 0) return { ok: false, message: "Не нашёл сумму. Попробуйте написать, например: 500 руб." };
+
+  const type = parseChatTransactionType(normalized);
+  const date = parseChatDate(normalized);
+  const account = findChatAccount(normalized, accounts);
+  if (!account) return { ok: false, message: "Не понял счёт. Укажите, например: с карты, с наличных или название счёта." };
+
+  if (type === "transfer") {
+    const destination = findChatDestinationAccount(normalized, accounts, account.id);
+    if (!destination) return { ok: false, message: "Для перевода не понял счёт назначения. Напишите: перевёл 1000 с карты на наличные." };
+
+    return {
+      ok: true,
+      message: `Добавил перевод ${formatMoney(amount, account.currency)}: ${account.name} → ${destination.name}, ${formatDate(date)}.`,
+      transaction: {
+        type,
+        amount,
+        accountId: account.id,
+        destinationAccountId: destination.id,
+        date,
+        comment: text
+      }
+    };
+  }
+
+  const category = findChatCategory(normalized, categories, type);
+  if (!category) return { ok: false, message: "Не понял категорию. Укажите, например: на еду, транспорт, дом или зарплата." };
+
+  return {
+    ok: true,
+    message: `Добавил ${type === "income" ? "доход" : "расход"} ${formatMoney(amount, account.currency)}: ${category.name}, ${account.name}, ${formatDate(date)}.`,
+    transaction: {
+      type,
+      amount,
+      accountId: account.id,
+      categoryId: category.id,
+      date,
+      comment: text
+    }
+  };
+}
+
+function normalizeText(text: string) {
+  return text
+    .toLowerCase()
+    .replaceAll("ё", "е")
+    .replace(/[!?;:()]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseChatAmount(text: string) {
+  const withCurrency = text.match(/(?:^|\s)(\d+(?:[,.]\d+)?)\s*(?:руб(?:ля|лей|ль|\.?)?|₽|р|rub)(?:\s|$)/);
+  const fallback = text.match(/(?:^|\s)(\d+(?:[,.]\d+)?)(?:\s|$)/);
+  const match = withCurrency ?? fallback;
+  return match ? Number(match[1].replace(",", ".")) : undefined;
+}
+
+function parseChatTransactionType(text: string): Exclude<TransactionType, "investment"> {
+  if (/(перевел|перевела|перевод|перекинул|перекинула)/.test(text)) return "transfer";
+  if (/(получил|получила|заработал|заработала|пришло|зачислили|доход|зарплат|аванс)/.test(text)) return "income";
+  return "expense";
+}
+
+function findChatAccount(text: string, accounts: Account[]) {
+  const byName = accounts.find(account => text.includes(normalizeText(account.name)));
+  if (byName) return byName;
+
+  if (/(наличн|кэш|cash)/.test(text)) return accounts.find(account => account.type === "cash");
+  if (/(кредитк|кредитной карт)/.test(text)) return accounts.find(account => account.type === "credit");
+  if (/(карт|банковск|дебетов)/.test(text)) return accounts.find(account => account.type === "debit" || account.name.toLowerCase().includes("карт"));
+  if (/(вклад|депозит)/.test(text)) return accounts.find(account => account.type === "deposit");
+  if (/(накоп|сбереж)/.test(text)) return accounts.find(account => account.type === "savings");
+
+  return accounts[0];
+}
+
+function findChatDestinationAccount(text: string, accounts: Account[], sourceAccountId: string) {
+  const destinationText = text.split(/\sна\s/).at(-1) ?? text;
+  return findChatAccount(destinationText, accounts.filter(account => account.id !== sourceAccountId));
+}
+
+function findChatCategory(text: string, categories: Category[], type: "income" | "expense") {
+  const availableCategories = categories.filter(category => category.type === type);
+  const byName = availableCategories.find(category => text.includes(normalizeText(category.name)));
+  if (byName) return byName;
+
+  const aliases: Record<string, string[]> = {
+    food: ["еда", "еду", "продукт", "кафе", "ресторан", "обед", "ужин"],
+    transport: ["транспорт", "такси", "метро", "автобус", "бензин"],
+    home: ["дом", "домой", "квартир", "аренд", "жкх", "коммунал"],
+    fun: ["развлеч", "кино", "игр", "театр"],
+    salary: ["зарплат", "аванс", "работ"]
+  };
+
+  return availableCategories.find(category =>
+    aliases[category.id]?.some(alias => text.includes(alias))
+  );
+}
+
+function parseChatDate(text: string) {
+  const today = new Date();
+  if (text.includes("сегодня")) return toDateInputValue(today);
+  if (text.includes("вчера")) {
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return toDateInputValue(yesterday);
+  }
+
+  const numericDate = text.match(/\b(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?\b/);
+  if (numericDate) {
+    const day = Number(numericDate[1]);
+    const month = Number(numericDate[2]);
+    const year = numericDate[3] ? normalizeYear(Number(numericDate[3])) : today.getFullYear();
+    return toDateInputValue(new Date(year, month - 1, day));
+  }
+
+  const months: Record<string, number> = {
+    января: 0,
+    январь: 0,
+    февраля: 1,
+    февраль: 1,
+    марта: 2,
+    март: 2,
+    апреля: 3,
+    апрель: 3,
+    мая: 4,
+    май: 4,
+    июня: 5,
+    июнь: 5,
+    июля: 6,
+    июль: 6,
+    августа: 7,
+    август: 7,
+    сентября: 8,
+    сентябрь: 8,
+    октября: 9,
+    октябрь: 9,
+    ноября: 10,
+    ноябрь: 10,
+    декабря: 11,
+    декабрь: 11
+  };
+  const monthNames = Object.keys(months).join("|");
+  const wordDate = text.match(new RegExp(`\\b(\\d{1,2})\\s+(${monthNames})(?:\\s+(\\d{2,4}))?\\b`));
+  if (wordDate) {
+    const day = Number(wordDate[1]);
+    const month = months[wordDate[2]];
+    const year = wordDate[3] ? normalizeYear(Number(wordDate[3])) : today.getFullYear();
+    return toDateInputValue(new Date(year, month, day));
+  }
+
+  return toDateInputValue(today);
+}
+
+function normalizeYear(year: number) {
+  return year < 100 ? 2000 + year : year;
+}
+
+function TransactionDetails({
+  finance,
+  transaction,
+  currentAccountId,
+  onClose,
+  onEdit,
+  onDelete
+}: {
+  finance: ReturnType<typeof useFinance>;
+  transaction: Transaction;
+  currentAccountId?: string;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const category = finance.state.categories.find(item => item.id === transaction.categoryId);
+  const amount = transactionBaseAmount(transaction);
+  const typeLabel = transaction.type === "income"
+    ? "Доход"
+    : transaction.type === "expense"
+      ? "Расход"
+      : transaction.type === "transfer"
+        ? "Перевод"
+        : "Инвестиционная операция";
+  const icon = transaction.type === "transfer" ? "↔️" : category?.icon ?? (transaction.type === "income" ? "💰" : "💸");
+  const title = transaction.title || (transaction.type === "transfer" ? "Перевод" : category?.name ?? "Без категории");
+  const sign = transaction.type === "income" ? "+" : transaction.type === "expense" ? "−" : "";
+  const parts = transaction.parts ?? [];
+  const transferOut = parts.find(part => part.direction === "out");
+  const transferIn = parts.find(part => part.direction === "in");
+  const isCurrencyTransfer = transaction.type === "transfer" && transferOut && transferIn && transferOut.currency !== transferIn.currency;
+  const transferRate = transaction.transferExchangeRate ?? (transferOut && transferIn?.amount ? transferOut.amount / transferIn.amount : undefined);
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <section className="modal wide-modal detail-modal" onMouseDown={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>Детали операции</h2>
+          <button type="button" className="icon-button" onClick={onClose}>×</button>
+        </div>
+
+        <div className={`detail-hero ${transaction.type}`}>
+          <span className="detail-icon">{icon}</span>
+          <div>
+            <strong>{title}</strong>
+            {category && <small>{category.name}</small>}
+            <small>{formatDate(transaction.date)} · {typeLabel}</small>
+          </div>
+          <b>{transaction.type === "transfer" ? formatMoney(amount) : `${sign} ${formatMoney(amount)}`}</b>
+        </div>
+
+        <section className="detail-section">
+          <h2>Основная информация</h2>
+          <div className="detail-grid">
+            <DetailItem label="Тип операции" value={typeLabel} />
+            <DetailItem label="Название" value={transaction.title || "Не задано"} />
+            <DetailItem label="Категория" value={category?.name ?? "Нет"} />
+            <DetailItem label="Дата" value={formatDate(transaction.date)} />
+            <DetailItem label="Комментарий" value={transaction.comment || "Нет"} wide />
+          </div>
+        </section>
+
+        <section className="detail-section">
+          <h2>Сумма</h2>
+          <div className="detail-grid">
+            <DetailItem label="Общая сумма" value={formatMoney(amount)} />
+            <DetailItem label="Базовая валюта" value="RUB" />
+            <DetailItem label="Для аналитики" value={transaction.type === "transfer" ? "Не участвует" : formatMoney(amount)} />
+          </div>
+        </section>
+
+        <section className="detail-section">
+          <h2>Движение средств</h2>
+          <div className="movement-list">
+            {parts.map(part => {
+              const account = finance.state.accounts.find(item => item.id === part.accountId);
+              const isCurrentEntry = currentAccountId === part.accountId;
+              return (
+                <div className={isCurrentEntry ? "movement-row current" : "movement-row"} key={part.id}>
+                  <span>{part.direction === "in" ? "Получено" : "Списано"}{isCurrentEntry ? " · текущая запись" : ""}</span>
+                  <strong>{account?.icon} {account?.name ?? "Счёт не найден"}</strong>
+                  <b className={part.direction === "in" ? "income" : "expense"}>
+                    {part.direction === "in" ? "+" : "−"} {formatMoney(part.amount, part.currency)}
+                  </b>
+                  <small>ID группы: {part.operationGroupId ?? transaction.id} · Курс к RUB: {formatTransferRate(part.exchangeRate)} · {formatMoney(part.baseAmount)}</small>
+                </div>
+              );
+            })}
+            {!parts.length && <div className="empty">Движение средств не найдено.</div>}
+          </div>
+          {!!parts.length && (
+            <div className="base-total">
+              <span>Связанные операции</span>
+              <strong>{parts.length} движ.</strong>
+            </div>
+          )}
+          {isCurrencyTransfer && transferRate && (
+            <div className="base-total">
+              <span>Курс перевода</span>
+              <strong>1 {transferIn.currency} = {formatTransferRate(transferRate)} {transferOut.currency}</strong>
+            </div>
+          )}
+        </section>
+
+        {!!transaction.revisions?.length && (
+          <section className="detail-section">
+            <h2>История изменений</h2>
+            <div className="revision-list">
+              {transaction.revisions.map(revision => (
+                <div className="revision-row" key={revision.id}>
+                  <strong>{formatDate(revision.date.slice(0, 10))}</strong>
+                  <small>Сохранена предыдущая версия: {revision.snapshot.title || revision.snapshot.comment || revision.snapshot.type}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <div className="detail-actions">
+          <button className="small-button" onClick={onEdit}>Редактировать</button>
+          <button className="danger-button" onClick={onDelete}>Удалить</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function DetailItem({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+  return (
+    <div className={wide ? "detail-item wide" : "detail-item"}>
+      <span>{label}</span>
+      <b>{value}</b>
+    </div>
+  );
+}
+
+function Transactions({
+  finance,
+  compact = false,
+  transactions: providedTransactions,
+  accountContextId = "all",
+  onOpen
+}: {
+  finance: ReturnType<typeof useFinance>;
+  compact?: boolean;
+  transactions?: Transaction[];
+  accountContextId?: string;
+  onOpen?: (id: string, accountId?: string) => void;
+}) {
+  const sourceTransactions = providedTransactions ?? finance.state.transactions;
+  const transactions = compact ? sourceTransactions.slice(0, 6) : sourceTransactions;
+
+  return (
+    <section className="panel transactions-panel">
+      <div className="panel-title">
+        <h2>{compact ? "Последние операции" : "Все операции"}</h2>
+        <span>{transactions.length}</span>
+      </div>
+      <div className="transactions">
+        {transactions.map(tx => {
+          const category = finance.state.categories.find(c => c.id === tx.categoryId);
+          const account = finance.state.accounts.find(a => a.id === tx.accountId);
+          const destination = finance.state.accounts.find(a => a.id === tx.destinationAccountId);
+          const sign = tx.type === "income" ? "+" : tx.type === "expense" ? "−" : "→";
+          const partsLabel = tx.parts?.length ? ` · ${tx.parts.length} ч.` : "";
+          const transferOut = tx.parts?.find(part => part.direction === "out");
+          const transferIn = tx.parts?.find(part => part.direction === "in");
+          const transferOutAccount = finance.state.accounts.find(a => a.id === transferOut?.accountId);
+          const transferInAccount = finance.state.accounts.find(a => a.id === transferIn?.accountId);
+          const isCurrencyExchange = tx.type === "transfer" && transferOut && transferIn && transferOut.currency !== transferIn.currency;
+          const scopedPart = accountContextId === "all" ? undefined : tx.parts?.find(part => part.accountId === accountContextId);
+          const displayAmount = scopedPart?.amount ?? transactionBaseAmount(tx);
+          const displayCurrency = scopedPart?.currency ?? "RUB";
+          const displaySign = scopedPart ? (scopedPart.direction === "in" ? "+" : "−") : sign;
+          const entryLabel = scopedPart ? ` · запись: ${formatMoney(scopedPart.amount, scopedPart.currency)}` : "";
+
+          if (tx.type === "transfer" && transferOut && transferIn) {
+            const rate = tx.transferExchangeRate ?? (transferIn.amount ? transferOut.amount / transferIn.amount : undefined);
+
+            return (
+              <div className="transaction transfer-transaction clickable" key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
+                <span className="transaction-icon">↔️</span>
+                <div className="transaction-main">
+                  <strong>{tx.title || (isCurrencyExchange ? "Обмен валюты" : "Перевод между счетами")}</strong>
+                  <small>{tx.date}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
+                  <div className="transfer-details">
+                    <span>Списано: {transferOutAccount?.icon} {transferOutAccount?.name} · {formatMoney(transferOut.amount, transferOut.currency)}</span>
+                    <span>Получено: {transferInAccount?.icon} {transferInAccount?.name} · {formatMoney(transferIn.amount, transferIn.currency)}</span>
+                    {isCurrencyExchange && rate && <span>Курс: 1 {transferIn.currency} = {formatTransferRate(rate)} {transferOut.currency}</span>}
+                  </div>
+                </div>
+                <b className={scopedPart?.direction === "in" ? "income" : scopedPart?.direction === "out" ? "expense" : "transfer"}>
+                  {scopedPart ? `${displaySign} ${formatMoney(displayAmount, displayCurrency)}` : "→"}
+                </b>
+                <button className="delete" onClick={e => {
+                  e.stopPropagation();
+                  finance.deleteTransaction(tx.id);
+                }} aria-label="Удалить">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            );
+          }
+
+          return (
+            <div className="transaction clickable" key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
+              <span className="transaction-icon">{tx.type === "transfer" ? "↔️" : category?.icon ?? "💰"}</span>
+              <div className="transaction-main">
+                <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : category?.name ?? "Без категории")}</strong>
+                <small>{tx.date}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
+              </div>
+              <b className={scopedPart?.direction === "in" ? "income" : scopedPart?.direction === "out" ? "expense" : tx.type}>
+                {displaySign} {formatMoney(displayAmount, displayCurrency)}
+              </b>
+              <button className="delete" onClick={e => {
+                e.stopPropagation();
+                finance.deleteTransaction(tx.id);
+              }} aria-label="Удалить">
+                <Trash2 size={16} />
+              </button>
+            </div>
+          );
+        })}
+        {!transactions.length && <div className="empty">Операций пока нет.</div>}
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,12 @@
+{
+  "name": "FinOK — личные финансы",
+  "short_name": "FinOK",
+  "description": "Учёт доходов, расходов, счетов и бюджетов",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#6d5dfc",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
