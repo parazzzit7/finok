@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff } from "lucide-react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Target } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { formatMoney, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
@@ -128,12 +128,12 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><WalletCards size={27} /> FinOK</div>
         <nav>
-          <button className={tab === "overview" ? "active" : ""} onClick={() => setTab("overview")}>Обзор</button>
-          <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}>Счета</button>
-          <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}>Операции</button>
-          <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Чат</button>
-          <button className={tab === "forecasts" ? "active" : ""} onClick={() => setTab("forecasts")}>Прогнозы</button>
-          <button className={tab === "budgets" ? "active" : ""} onClick={() => setTab("budgets")}>Бюджеты</button>
+          <button className={tab === "overview" ? "active" : ""} onClick={() => setTab("overview")}><LayoutDashboard /><span>Обзор</span></button>
+          <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}><Landmark /><span>Счета</span></button>
+          <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
+          <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle /><span>Чат</span></button>
+          <button className={tab === "forecasts" ? "active" : ""} onClick={() => setTab("forecasts")}><CalendarClock /><span>Прогноз</span></button>
+          <button className={tab === "budgets" ? "active" : ""} onClick={() => setTab("budgets")}><Target /><span>Бюджет</span></button>
         </nav>
         <button className="export" onClick={finance.exportCsv}><Download size={17} /> Экспорт CSV</button>
       </aside>
