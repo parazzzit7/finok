@@ -415,6 +415,29 @@ export function useFinance() {
     const next=normalizeState(mode==="replace"?backupToState(backup):mergeBackup(state,backup));setState(addAudit(next,"backup",backup.exportedAt,"import",undefined,{mode,exportedAt:backup.exportedAt},mode==="replace"?"Замена данных":"Объединение данных"));
   };
 
+  const clearFinancialData = async () => {
+    localStorage.removeItem(LOCAL_BACKUPS_KEY);
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter(key => key.startsWith("finok-")).map(key => caches.delete(key)));
+    }
+    setState(s => ({
+      ...s,
+      accounts: [],
+      transactions: [],
+      budgets: [],
+      forecasts: [],
+      products: [],
+      portfolio: [],
+      goals: [],
+      reserveAccountIds: [],
+      auditEvents: [],
+      adjustments: [],
+      reconciliations: [],
+      scenarios: []
+    }));
+  };
+
   return {
     state,
     ready,
@@ -469,6 +492,7 @@ export function useFinance() {
     exportCsv,
     exportBackup,
     importBackup
+    ,clearFinancialData
   };
 }
 

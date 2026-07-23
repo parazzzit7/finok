@@ -513,6 +513,10 @@ h2 { font-size: 17px; }
 .mobile-sync-card { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px; padding:14px; border-radius:14px; background:var(--surface-soft); }
 .mobile-sync-card div { display:grid; gap:3px; }.mobile-sync-card small{color:var(--muted)}
 .sync-dot { width:10px; height:10px; border-radius:50%; background:#9ca3af; }.sync-dot.synced{background:#22c55e}.sync-dot.offline{background:#ef4444}.sync-dot.connecting{background:#f59e0b}
+.danger-zone { border-color:#f2bdc7; background:#fffafb; }
+.danger-zone p { color:var(--muted); line-height:1.5; margin-bottom:14px; }
+.danger-zone h2,.danger-zone h2 svg { color:#c8324e; }
+.clear-data-button { width:100%; min-height:48px; display:flex; align-items:center; justify-content:center; gap:8px; border:0; border-radius:12px; background:var(--red); color:white; font-weight:800; }
 @media(max-width:580px),(hover:none) and (pointer:coarse){.mobile-sync-card{grid-template-columns:auto 1fr}.mobile-sync-card button{grid-column:1/-1}.sync-code-field>div{grid-template-columns:1fr}.sync-code-field button{min-height:44px}}
 .transaction-main { display: grid; gap: 4px; }
 .transaction b.income { color: var(--green); }
