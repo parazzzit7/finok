@@ -19,6 +19,8 @@ type Props = {
   accounts: Account[];
   categories: Category[];
   initialTransaction?: Transaction;
+  initialAccountId?: string;
+  initialType?: Exclude<TransactionType, "investment">;
   onSubmit: (data: {
     type: TransactionType;
     amount: number;
@@ -35,10 +37,11 @@ type Props = {
   onClose: () => void;
 };
 
-export function TransactionForm({ accounts, categories, initialTransaction, onSubmit, onClose }: Props) {
-  const firstAccount = accounts[0]?.id ?? "";
+export function TransactionForm({ accounts, categories, initialTransaction, initialAccountId, initialType: requestedType, onSubmit, onClose }: Props) {
+  const preferredAccount = accounts.find(account => account.id === initialAccountId) ?? accounts[0];
+  const firstAccount = preferredAccount?.id ?? "";
   const secondAccount = accounts[1]?.id ?? firstAccount;
-  const initialType = initialTransaction?.type === "investment" ? "expense" : initialTransaction?.type ?? "expense";
+  const initialType = initialTransaction?.type === "investment" ? "expense" : initialTransaction?.type ?? requestedType ?? "expense";
   const initialParts = initialTransaction?.parts?.map(part => ({
     id: part.id,
     accountId: part.accountId,
@@ -51,7 +54,7 @@ export function TransactionForm({ accounts, categories, initialTransaction, onSu
   const [type, setType] = useState<Exclude<TransactionType, "investment">>(initialType);
   const [parts, setParts] = useState<DraftPart[]>(
     initialParts?.filter(part => part.direction !== "in" || initialType !== "transfer") ?? [
-      { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: accounts[0]?.currency ?? "RUB", sourceRate: accounts[0]?.currency === "RUB" ? "1" : "", accountRate: accounts[0]?.currency === "RUB" ? "1" : "", direction: "out" }
+      { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: preferredAccount?.currency ?? "RUB", sourceRate: preferredAccount?.currency === "RUB" ? "1" : "", accountRate: preferredAccount?.currency === "RUB" ? "1" : "", direction: "out" }
     ]
   );
   const [destinationPart, setDestinationPart] = useState<DraftPart>(

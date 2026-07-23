@@ -46,6 +46,7 @@ function overviewModeWidgets(mode: OverviewMode) { return OVERVIEW_MODE_WIDGETS[
 export default function Home() {
   const finance = useFinance();
   const [showTransactionForm, setShowTransactionForm] = useState(false);
+  const [quickTransaction,setQuickTransaction]=useState<{accountId:string;type:"income"|"expense"|"transfer"}|null>(null);
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
   const [selectedTransactionAccountId, setSelectedTransactionAccountId] = useState<string | null>(null);
   const [editingTransactionId, setEditingTransactionId] = useState<string | null>(null);
@@ -282,6 +283,7 @@ export default function Home() {
           <Accounts
             finance={finance}
             onAdd={() => setShowAccountForm(true)}
+            onQuickTransaction={(accountId,type)=>{setQuickTransaction({accountId,type});setShowTransactionForm(true)}}
             onAddProduct={type => setShowProductForm(type)}
             onBuyAsset={() => setShowPortfolioForm(true)}
             onSellAsset={setSellingAssetId}
@@ -386,8 +388,10 @@ export default function Home() {
         <TransactionForm
           accounts={activeAccounts}
           categories={finance.state.categories}
+          initialAccountId={quickTransaction?.accountId}
+          initialType={quickTransaction?.type}
           onSubmit={finance.addTransaction}
-          onClose={() => setShowTransactionForm(false)}
+          onClose={() => {setShowTransactionForm(false);setQuickTransaction(null)}}
         />
       )}
 
@@ -489,6 +493,7 @@ function SettingsInfo({title,text}:{title:string;text:string}){return <section c
 function Accounts({
   finance,
   onAdd,
+  onQuickTransaction,
   onAddProduct,
   onBuyAsset,
   onSellAsset
@@ -496,6 +501,7 @@ function Accounts({
 }: {
   finance: ReturnType<typeof useFinance>;
   onAdd: () => void;
+  onQuickTransaction:(accountId:string,type:"income"|"expense"|"transfer")=>void;
   onAddProduct: (type: FinancialProductType) => void;
   onBuyAsset: () => void;
   onSellAsset: (id: string) => void;
@@ -503,17 +509,19 @@ function Accounts({
 }) {
   const [subTab, setSubTab] = useState<"active" | "portfolio" | "products" | "archive">("active");
   const [reconcileAccountId,setReconcileAccountId]=useState<string|null>(null);
+  const [selectedAccountId,setSelectedAccountId]=useState<string|null>(null);
+  const [accountMenuId,setAccountMenuId]=useState<string|null>(null);
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
   const archivedAccounts = finance.state.accounts.filter(account => account.archived);
   const archivedProducts = finance.state.products.filter(product => product.archived);
-  const totalsByCurrency = activeAccounts.reduce<Record<string, number>>((totals, account) => {
-    totals[account.currency] = (totals[account.currency] ?? 0) + (finance.balances[account.id] ?? 0);
-    return totals;
-  }, {});
+  const activeTotal = activeAccounts.reduce((sum,account)=>sum+(convertCurrency(finance.balances[account.id]??0,account.currency,finance.state.baseCurrency,new Date().toISOString().slice(0,10),finance.state.exchangeRates)??0),0);
+  const selectedAccount=selectedAccountId?finance.state.accounts.find(account=>account.id===selectedAccountId):undefined;
+
+  if(selectedAccount)return <AccountDetail account={selectedAccount} balance={finance.balances[selectedAccount.id]??0} transactions={finance.state.transactions.filter(transaction=>transactionHasAccountEntry(transaction,selectedAccount.id)).slice(0,5)} reconciliations={(finance.state.reconciliations??[]).filter(item=>item.accountId===selectedAccount.id)} auditEvents={(finance.state.auditEvents??[]).filter(event=>event.entityType==="account"&&event.entityId===selectedAccount.id)} onQuickTransaction={type=>onQuickTransaction(selectedAccount.id,type)} onBack={()=>setSelectedAccountId(null)} onReconcile={()=>{setSelectedAccountId(null);setReconcileAccountId(selectedAccount.id)}} onArchive={()=>{finance.archiveAccount(selectedAccount.id,true);setSelectedAccountId(null)}} onDelete={()=>{if(!confirm(`Удалить счёт «${selectedAccount.name}»?`))return;if(finance.deleteAccount(selectedAccount.id))setSelectedAccountId(null);else alert("Счёт связан с финансовой историей. Переместите его в архив.")}}/>;
 
   return (
     <>
-      <div className="subtabs">
+      <div className="subtabs accounts-main-tabs">
         <button className={subTab === "active" ? "active" : ""} onClick={() => setSubTab("active")}>Счета</button>
         <button className={subTab === "portfolio" ? "active" : ""} onClick={() => setSubTab("portfolio")}>Портфель</button>
         <button className={subTab === "products" ? "active" : ""} onClick={() => setSubTab("products")}>Продукты</button>
@@ -522,30 +530,19 @@ function Accounts({
 
       {subTab === "active" && (
         <>
-      <div className="summary-grid accounts-summary">
-        <article className="summary primary-card">
-          <span>Всего счетов</span>
-          <strong>{activeAccounts.length}</strong>
-        </article>
-        {Object.entries(totalsByCurrency).slice(0, 2).map(([currency, total]) => (
-          <article className="summary" key={currency}>
-            <span>Баланс в {currency}</span>
-            <strong>{formatMoney(total, currency)}</strong>
-          </article>
-        ))}
-      </div>
+      <section className="accounts-compact-summary"><div><span>Общий баланс</span><strong>{formatMoney(activeTotal,finance.state.baseCurrency)}</strong><small>{activeAccounts.length} {activeAccounts.length===1?"активный счёт":"активных счёта"}</small></div><button className="primary" onClick={onAdd}><Plus size={17}/> Счёт</button></section>
 
       <section className="panel">
         <div className="panel-title">
           <h2>Все счета</h2>
-          <button className="small-button" onClick={onAdd}><Plus size={16} /> Создать</button>
+          <span>{activeAccounts.length}</span>
         </div>
         <div className="account-list">
           {activeAccounts.map(account => {
             const accountType = ACCOUNT_TYPES.find(type => type.value === account.type);
 
             return (
-              <div className="account-card" key={account.id}>
+              <div className="account-card compact" key={account.id} role="button" tabIndex={0} onClick={()=>setSelectedAccountId(account.id)} onKeyDown={event=>{if(event.key==="Enter")setSelectedAccountId(account.id)}}>
                 <div className="account-card-main">
                   <span className="account-icon">{account.icon}</span>
                   <div>
@@ -553,24 +550,8 @@ function Accounts({
                     <small>{accountType?.label ?? "Счёт"} · {account.currency}</small>
                   </div>
                 </div>
-                <div className="account-balance">
-                  <span>Баланс</span>
-                  <b>{formatMoney(finance.balances[account.id] ?? 0, account.currency)}</b>
-                </div>
-                <div className="account-start">
-                  <span>Начальный</span>
-                  <b>{formatMoney(account.initialBalance, account.currency)}</b>
-                </div>
-                <div className="card-actions">
-                  <button className="small-button" onClick={()=>setReconcileAccountId(account.id)}>Сверить баланс</button>
-                  <button className="small-button" onClick={() => finance.archiveAccount(account.id, true)}>В архив</button>
-                  <button className="delete" onClick={() => {
-                    if (!confirm(`Удалить счёт «${account.name}»?`)) return;
-                    if (!finance.deleteAccount(account.id)) alert("Счёт связан с операциями, целями, прогнозами или инвестициями. Сначала переместите его в архив.");
-                  }} aria-label="Удалить"><Trash2 size={16} /></button>
-                </div>
-                <ReconciliationHistory account={account} reconciliations={(finance.state.reconciliations??[]).filter(item=>item.accountId===account.id)}/>
-                <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="account"&&event.entityId===account.id)}/>
+                <b className="compact-account-balance">{formatMoney(finance.balances[account.id] ?? 0, account.currency)}</b>
+                <div className="account-overflow"><button aria-label="Действия со счётом" onClick={event=>{event.stopPropagation();setAccountMenuId(value=>value===account.id?null:account.id)}}>•••</button>{accountMenuId===account.id&&<div className="account-menu" onClick={event=>event.stopPropagation()}><button onClick={()=>setSelectedAccountId(account.id)}>Открыть</button><button onClick={()=>{setReconcileAccountId(account.id);setAccountMenuId(null)}}>Сверить баланс</button><button onClick={()=>finance.archiveAccount(account.id,true)}>В архив</button><button className="danger" onClick={()=>{if(confirm(`Удалить счёт «${account.name}»?`)&&!finance.deleteAccount(account.id))alert("Счёт связан с финансовой историей. Переместите его в архив.")}}>Удалить</button></div>}</div>
               </div>
             );
           })}
@@ -598,6 +579,13 @@ function Accounts({
     </>
   );
 }
+
+function AccountDetail({account,balance,transactions,reconciliations,auditEvents,onQuickTransaction,onBack,onReconcile,onArchive,onDelete}:{account:Account;balance:number;transactions:Transaction[];reconciliations:AccountReconciliation[];auditEvents:AuditEvent[];onQuickTransaction:(type:"income"|"expense"|"transfer")=>void;onBack:()=>void;onReconcile:()=>void;onArchive:()=>void;onDelete:()=>void}){
+  const accountType=ACCOUNT_TYPES.find(type=>type.value===account.type);
+  useEffect(()=>{const buttons=document.querySelectorAll<HTMLButtonElement>(".account-daily-actions button");const types=["income","expense","transfer"] as const;const handlers=types.map((type,index)=>{const handler=()=>onQuickTransaction(type);buttons[index]?.addEventListener("click",handler);return handler});return()=>handlers.forEach((handler,index)=>buttons[index]?.removeEventListener("click",handler))},[onQuickTransaction]);
+  return <div className="account-detail-screen"><header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{account.icon} {account.name}</h2><small>{accountType?.label??"Счёт"} · {account.currency}</small></div></header><section className="account-detail-balance"><span>Текущий баланс</span><strong>{formatMoney(balance,account.currency)}</strong><small>Начальный баланс {formatMoney(account.initialBalance,account.currency)}</small></section><div className="account-daily-actions"><button>＋ Доход</button><button>− Расход</button><button>⇄ Перевод</button></div><section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>Пять последних движений по счёту</small></div></div><div className="account-recent-transactions">{transactions.map(transaction=><div key={transaction.id}><span>{transaction.type==="income"?"💰":transaction.type==="transfer"?"⇄":"🧾"}</span><div><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}</small></div><b className={transaction.type}>{transaction.type==="income"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></div>)}{!transactions.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section><section className="panel account-management"><div className="panel-title"><div><h2>Управление счётом</h2><small>Редкие действия и финансовая история</small></div></div><button onClick={onReconcile}>Сверить баланс</button><button onClick={onArchive}>Переместить в архив</button><ReconciliationHistory account={account} reconciliations={reconciliations}/><AuditHistory events={auditEvents}/><button className="danger" onClick={onDelete}>Удалить счёт</button></section></div>
+}
+function transactionTypeLabel(type:TransactionType){return type==="income"?"Доход":type==="expense"?"Расход":type==="transfer"?"Перевод":"Инвестиция"}
 
 function ReconciliationForm({account,balanceAt,onSubmit,onClose}:{account:Account;balanceAt:(date:string)=>number;onSubmit:(value:{date:string;actualBalance:number;comment?:string;confirmed:boolean;createAdjustment:boolean})=>void;onClose:()=>void}){
   const [date,setDate]=useState(new Date().toISOString().slice(0,10));const [actual,setActual]=useState("");const [comment,setComment]=useState("");const [confirmed,setConfirmed]=useState(true);const [createAdjustment,setCreateAdjustment]=useState(true);const calculated=balanceAt(date);const actualNumber=Number(actual);const difference=Number.isFinite(actualNumber)?actualNumber-calculated:0;
@@ -754,23 +742,11 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
     .filter(item => item.product.type === "loan" && item.product.recordStatus!=="cancelled")
     .reduce((sum, item) => sum + item.current.interest, 0);
   const filteredStats = productStats.filter(item => item.product.type === productTab);
+  const productTotal=filteredStats.filter(item=>item.product.recordStatus!=="cancelled").reduce((sum,item)=>sum+item.current.total,0);
 
   return (
     <>
-      <div className="summary-grid">
-        <article className="summary primary-card">
-          <span>{productTab === "loan" ? "Активных кредитов" : "Активных вкладов"}</span>
-          <strong>{filteredStats.filter(item=>item.product.recordStatus!=="cancelled").length}</strong>
-        </article>
-        <article className="summary">
-          <span>Проценты по вкладам</span>
-          <strong className="income">{formatMoney(depositsInterest)}</strong>
-        </article>
-        <article className="summary">
-          <span>Проценты по кредитам</span>
-          <strong className="expense">{formatMoney(loansInterest)}</strong>
-        </article>
-      </div>
+      <section className="products-kpi-card"><div><span>{productTab === "loan" ? "Кредиты" : "Вклады"}</span><strong>{filteredStats.filter(item=>item.product.recordStatus!=="cancelled").length}</strong></div><div><span>{productTab==="loan"?"Общий долг":"Сумма вкладов"}</span><strong>{formatMoney(productTotal)}</strong></div><div><span>Начисленные проценты</span><strong className={productTab==="loan"?"expense":"income"}>{formatMoney(productTab==="loan"?loansInterest:depositsInterest)}</strong></div></section>
 
       <div className="asset-tabs product-tabs">
         <button className={productTab === "loan" ? "active" : ""} onClick={() => setProductTab("loan")}>Кредиты</button>
@@ -850,8 +826,9 @@ function Portfolio({
   onPrice: (id: string) => void;
 }) {
   const [portfolioView, setPortfolioView] = useState<"overview" | "assets">("overview");
-  const [assetTab, setAssetTab] = useState<PortfolioAssetType>("stock");
+  const [assetTab, setAssetTab] = useState<PortfolioAssetType|"all">("all");
   const [statusTab, setStatusTab] = useState<"open" | "sold">("open");
+  const [showAssetFilters,setShowAssetFilters]=useState(false);
   const portfolioTabs: Array<{ value: PortfolioAssetType; label: string }> = [
     { value: "stock", label: "Акции" },
     { value: "bond", label: "Облигации" },
@@ -859,7 +836,7 @@ function Portfolio({
     { value: "currency", label: "Валюта" },
     { value: "metal", label: "Прочее" }
   ];
-  const typePortfolio = finance.state.portfolio.filter(asset => asset.assetType === assetTab);
+  const typePortfolio = finance.state.portfolio.filter(asset => assetTab==="all"||asset.assetType === assetTab);
   const filteredPortfolio = typePortfolio.filter(asset => asset.status === statusTab);
   const investmentEvents = typePortfolio
     .flatMap(asset => [
@@ -880,17 +857,7 @@ function Portfolio({
 
       {portfolioView === "overview" && <PortfolioOverview portfolio={(finance.state.showArchivedData ? finance.state.portfolio : finance.state.portfolio.filter(asset => !finance.state.accounts.find(account => account.id === asset.purchaseAccountId)?.archived && (!asset.saleAccountId || !finance.state.accounts.find(account => account.id === asset.saleAccountId)?.archived))).filter(asset=>asset.recordStatus!=="cancelled")} />}
       {portfolioView === "assets" && <>
-      <div className="asset-tabs">
-        {portfolioTabs.map(item => (
-          <button
-            className={assetTab === item.value ? "active" : ""}
-            onClick={() => setAssetTab(item.value)}
-            key={item.value}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <div className="asset-filter-bar"><div><strong>{assetTab==="all"?"Все активы":portfolioTabs.find(item=>item.value===assetTab)?.label}</strong><small>{statusTab==="open"?"В портфеле":"Проданные"}</small></div><button className="small-button" onClick={()=>setShowAssetFilters(true)}><SlidersHorizontal size={16}/> Фильтр</button></div>
 
       <div className="summary-grid">
         <article className="summary primary-card">
@@ -909,10 +876,7 @@ function Portfolio({
         </article>
       </div>
 
-      <div className="asset-tabs status-tabs">
-        <button className={statusTab === "open" ? "active" : ""} onClick={() => setStatusTab("open")}>В портфеле</button>
-        <button className={statusTab === "sold" ? "active" : ""} onClick={() => setStatusTab("sold")}>Проданные</button>
-      </div>
+      {showAssetFilters&&<div className="overview-sheet-backdrop" onMouseDown={()=>setShowAssetFilters(false)}><section className="overview-bottom-sheet asset-filter-sheet" onMouseDown={event=>event.stopPropagation()}><header><div><h2>Фильтр активов</h2><small>Тип и состояние позиции</small></div><button onClick={()=>setShowAssetFilters(false)}>×</button></header><fieldset><legend>Тип</legend><label><input type="radio" checked={assetTab==="all"} onChange={()=>setAssetTab("all")}/>Все</label>{portfolioTabs.map(item=><label key={item.value}><input type="radio" checked={assetTab===item.value} onChange={()=>setAssetTab(item.value)}/>{item.label}</label>)}</fieldset><fieldset><legend>Статус</legend><label><input type="radio" checked={statusTab==="open"} onChange={()=>setStatusTab("open")}/>В портфеле</label><label><input type="radio" checked={statusTab==="sold"} onChange={()=>setStatusTab("sold")}/>Проданные</label></fieldset><button className="primary asset-filter-apply" onClick={()=>setShowAssetFilters(false)}>Применить</button></section></div>}
 
       <div className="section-grid portfolio-grid">
         <section className="panel">
