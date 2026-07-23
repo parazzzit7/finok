@@ -130,11 +130,12 @@ export function useFinance() {
     };
   }, [ready]);
 
-  const ledgerEntries = useMemo(() => buildLedgerEntries(state), [state.accounts,state.transactions,state.portfolio,state.products]);
+  const ledgerEntries = useMemo(() => buildLedgerEntries(state), [state.accounts,state.transactions,state.portfolio,state.products,state.adjustments]);
   const balances = useMemo(
     () => Object.fromEntries(state.accounts.map(a => [a.id, accountBalanceFromLedger(a.initialBalance,a.id,ledgerEntries)])),
     [state.accounts, ledgerEntries]
   );
+  const accountBalanceAt=(accountId:string,date:string)=>{const account=state.accounts.find(item=>item.id===accountId);return account?accountBalanceFromLedger(account.initialBalance,accountId,ledgerEntries,date):0};
 
   const addTransaction = (tx: Omit<Transaction, "id">) => {
     const id = crypto.randomUUID();
@@ -170,6 +171,13 @@ export function useFinance() {
 
   const updateAccountInitialBalance = (id: string, initialBalance: number) =>
     setState(s=>{const previous=s.accounts.find(a=>a.id===id);const next=previous?{...previous,initialBalance}:undefined;return next?addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a)},"account",id,"update",previous,next,"Изменение начального баланса"):s});
+
+  const reconcileAccount = (input:{accountId:string;date:string;actualBalance:number;comment?:string;confirmed:boolean;createAdjustment:boolean}) => {
+    const account=state.accounts.find(item=>item.id===input.accountId);if(!account)return;
+    const calculatedBalance=accountBalanceFromLedger(account.initialBalance,account.id,ledgerEntries,input.date);const difference=input.actualBalance-calculatedBalance;const now=new Date().toISOString();
+    setState(s=>{let next=s;let adjustmentId:string|undefined;if(input.confirmed&&input.createAdjustment&&Math.abs(difference)>0.000001){adjustmentId=crypto.randomUUID();const exchangeRate=rateToRub(account.currency,input.date,s.exchangeRates)??1;const adjustment={id:adjustmentId,accountId:account.id,actualBalance:input.actualBalance,calculatedBalance,amount:difference,currency:account.currency,exchangeRate,baseAmount:difference*exchangeRate,date:input.date,comment:input.comment,createdAt:now};next=addAudit({...next,adjustments:[...(next.adjustments??[]),adjustment]},"adjustment",adjustment.id,"create",undefined,adjustment,"Корректировка баланса");}
+      const reconciliation={id:crypto.randomUUID(),accountId:account.id,date:input.date,actualBalance:input.actualBalance,calculatedBalance,difference,confirmed:input.confirmed,status:!input.confirmed?"not_reconciled" as const:Math.abs(difference)<=0.000001?"matched" as const:adjustmentId?"fixed" as const:"discrepancy" as const,adjustmentId,comment:input.comment,createdAt:now};return addAudit({...next,reconciliations:[reconciliation,...(next.reconciliations??[])]},"reconciliation",reconciliation.id,"create",undefined,reconciliation,"Сверка счёта");});
+  };
 
   const deleteAccount = (id: string) => {
     const linked = state.transactions.some(tx => tx.accountId === id || tx.destinationAccountId === id || tx.parts?.some(part => part.accountId === id))
@@ -338,6 +346,7 @@ export function useFinance() {
     ready,
     syncStatus,
     balances,
+    accountBalanceAt,
     ledgerEntries,
     addTransaction,
     deleteTransaction,
@@ -345,6 +354,7 @@ export function useFinance() {
     addAccount,
     archiveAccount,
     updateAccountInitialBalance,
+    reconcileAccount,
     deleteAccount,
     addCategory,
     setCategoryExpenseKind,
@@ -394,7 +404,9 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     baseCurrency: state.baseCurrency ?? "RUB",
     exchangeRates: state.exchangeRates ?? [],
     reserveAccountIds: state.reserveAccountIds ?? [],
-    auditEvents: state.auditEvents ?? []
+    auditEvents: state.auditEvents ?? [],
+    adjustments: state.adjustments ?? [],
+    reconciliations: state.reconciliations ?? []
   };
 }
 

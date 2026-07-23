@@ -1,10 +1,11 @@
 import { FinanceState, InvestmentAsset, LedgerEntry, OperationPart, Transaction } from "./types";
 
-export function buildLedgerEntries(state: Pick<FinanceState,"accounts"|"transactions"|"portfolio"|"products">): LedgerEntry[] {
+export function buildLedgerEntries(state: Pick<FinanceState,"accounts"|"transactions"|"portfolio"|"products"|"adjustments">): LedgerEntry[] {
   const accountCurrency=new Map(state.accounts.map(account=>[account.id,account.currency]));
   const productTransactions=new Map<string,{sourceType:"credit"|"deposit";sourceId:string;cancellation?:FinanceState["products"][number]["cancellation"]}>();
   for(const product of state.products){const source={sourceType:product.type==="loan"?"credit" as const:"deposit" as const,sourceId:product.id,cancellation:product.recordStatus==="cancelled"?product.cancellation:undefined};if(product.openingTransactionId)productTransactions.set(product.openingTransactionId,source);for(const event of product.events??[]){if(event.transactionId)productTransactions.set(event.transactionId,source);if(event.interestTransactionId)productTransactions.set(event.interestTransactionId,source)}}
-  return [...state.transactions.filter(transaction=>transaction.type!=="investment").flatMap(transaction=>transactionEntries(transaction,accountCurrency,productTransactions.get(transaction.id))),...state.portfolio.flatMap(asset=>investmentEntries(asset,accountCurrency))].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+  const adjustments=(state.adjustments??[]).filter(item=>item.amount!==0).map(item=>({id:`ledger:adjustment:${item.id}`,sourceType:"adjustment" as const,sourceId:item.id,accountId:item.accountId,direction:item.amount>0?"in" as const:"out" as const,amount:Math.abs(item.amount),currency:item.currency,accountAmount:Math.abs(item.amount),accountCurrency:item.currency,baseAmount:Math.abs(item.baseAmount),baseCurrency:"RUB",exchangeRate:item.exchangeRate,date:item.date}));
+  return [...state.transactions.filter(transaction=>transaction.type!=="investment").flatMap(transaction=>transactionEntries(transaction,accountCurrency,productTransactions.get(transaction.id))),...state.portfolio.flatMap(asset=>investmentEntries(asset,accountCurrency)),...adjustments].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
 
 export function accountBalanceFromLedger(initialBalance:number,accountId:string,entries:LedgerEntry[],throughDate?:string){return entries.reduce((balance,entry)=>{if(entry.accountId!==accountId||(throughDate&&entry.date>throughDate))return balance;return entry.direction==="in"?balance+entry.accountAmount:balance-entry.accountAmount},initialBalance)}

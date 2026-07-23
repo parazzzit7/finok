@@ -15,6 +15,8 @@ export type FinanceBackup = {
   categories: FinanceState["categories"];
   exchangeRates: FinanceState["exchangeRates"];
   auditEvents?: FinanceState["auditEvents"];
+  adjustments?: FinanceState["adjustments"];
+  reconciliations?: FinanceState["reconciliations"];
   settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds">;
 };
 
@@ -22,7 +24,7 @@ type ValidationResult = { ok: true; backup: FinanceBackup } | { ok: false; error
 const collections = ["accounts", "operations", "investments", "budgets", "goals", "forecasts", "products", "categories", "exchangeRates"] as const;
 
 export function createBackup(state: FinanceState): FinanceBackup {
-  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds } };
+  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations, settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds } };
 }
 
 export function validateBackup(input: unknown): ValidationResult {
@@ -44,6 +46,8 @@ export function validateBackup(input: unknown): ValidationResult {
   validateEntities(backup.categories, "categories", ["id", "name", "type"], errors);
   validateEntities(backup.exchangeRates, "exchangeRates", ["id", "currency", "date"], errors, ["rateToRub"]);
   if (backup.auditEvents !== undefined) validateEntities(backup.auditEvents, "auditEvents", ["id", "entityType", "entityId", "action", "createdAt"], errors);
+  if(backup.adjustments!==undefined)validateEntities(backup.adjustments,"adjustments",["id","accountId","currency","date","createdAt"],errors,["actualBalance","calculatedBalance","amount","exchangeRate","baseAmount"]);
+  if(backup.reconciliations!==undefined)validateEntities(backup.reconciliations,"reconciliations",["id","accountId","date","status","createdAt"],errors,["actualBalance","calculatedBalance","difference"]);
   if (!Array.isArray(backup.settings.hiddenDashboardWidgets) || typeof backup.settings.showArchivedData !== "boolean" || typeof backup.settings.baseCurrency !== "string" || !Array.isArray(backup.settings.reserveAccountIds)) errors.push("Настройки имеют некорректную структуру.");
   const accountIds = new Set(backup.accounts.map(item => item.id));
   const categoryIds = new Set(backup.categories.map(item=>item.id));
@@ -53,21 +57,23 @@ export function validateBackup(input: unknown): ValidationResult {
   backup.budgets.forEach((item,index)=>{if(!categoryIds.has(item.categoryId))errors.push(`budgets[${index}] содержит отсутствующую категорию.`)});
   backup.investments.forEach((item,index)=>{if(!accountIds.has(item.purchaseAccountId))errors.push(`investments[${index}] содержит отсутствующий счёт покупки.`);if(item.sales!==undefined){if(!Array.isArray(item.sales))errors.push(`investments[${index}].sales должен быть массивом.`);else{validateEntities(item.sales,`investments[${index}].sales`,["id","currency","commissionCurrency","accountId","date"],errors,["amount","commission","exchangeRate","commissionExchangeRate","accountExchangeRate","accountAmount","baseAmount"]);item.sales.forEach(sale=>{if(!accountIds.has(sale.accountId))errors.push(`investments[${index}].sales содержит отсутствующий счёт.`)})}}});
   backup.products.forEach((item,index)=>{if(item.accountId&&!accountIds.has(item.accountId))errors.push(`products[${index}] содержит отсутствующий связанный счёт.`);if(item.events!==undefined){if(!Array.isArray(item.events))errors.push(`products[${index}].events должен быть массивом.`);else validateEntities(item.events,`products[${index}].events`,["id","type","date"],errors,["amount","principalAmount","interestAmount"])}});
+  backup.adjustments?.forEach((item,index)=>{if(!accountIds.has(item.accountId))errors.push(`adjustments[${index}] ссылается на отсутствующий счёт.`)});
+  backup.reconciliations?.forEach((item,index)=>{if(!accountIds.has(item.accountId))errors.push(`reconciliations[${index}] ссылается на отсутствующий счёт.`)});
   return errors.length ? { ok: false, errors } : { ok: true, backup };
 }
 
 export function backupToState(backup: FinanceBackup): FinanceState {
-  return { accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], ...backup.settings };
+  return { accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], adjustments:backup.adjustments??[],reconciliations:backup.reconciliations??[], ...backup.settings };
 }
 
 export function mergeBackup(current: FinanceState, backup: FinanceBackup): FinanceState {
   const incoming=backupToState(backup);
-  return { ...current, accounts: mergeById(current.accounts,incoming.accounts), transactions: mergeById(current.transactions,incoming.transactions), portfolio: mergeById(current.portfolio,incoming.portfolio), budgets: mergeById(current.budgets,incoming.budgets), goals: mergeById(current.goals,incoming.goals), forecasts: mergeById(current.forecasts,incoming.forecasts), products: mergeById(current.products,incoming.products), categories: mergeById(current.categories,incoming.categories), exchangeRates: mergeById(current.exchangeRates,incoming.exchangeRates), auditEvents: mergeById(current.auditEvents??[],incoming.auditEvents??[]) };
+  return { ...current, accounts: mergeById(current.accounts,incoming.accounts), transactions: mergeById(current.transactions,incoming.transactions), portfolio: mergeById(current.portfolio,incoming.portfolio), budgets: mergeById(current.budgets,incoming.budgets), goals: mergeById(current.goals,incoming.goals), forecasts: mergeById(current.forecasts,incoming.forecasts), products: mergeById(current.products,incoming.products), categories: mergeById(current.categories,incoming.categories), exchangeRates: mergeById(current.exchangeRates,incoming.exchangeRates), auditEvents: mergeById(current.auditEvents??[],incoming.auditEvents??[]),adjustments:mergeById(current.adjustments??[],incoming.adjustments??[]),reconciliations:mergeById(current.reconciliations??[],incoming.reconciliations??[]) };
 }
 
 export function backupPreview(current: FinanceState, backup: FinanceBackup) {
   const state=backupToState(backup);const keys:[keyof Pick<FinanceState,"accounts"|"transactions"|"portfolio"|"budgets"|"goals"|"forecasts"|"products"|"categories"|"exchangeRates">,string][]=[["accounts","Счета"],["transactions","Операции"],["portfolio","Инвестиции"],["budgets","Бюджеты"],["goals","Цели"],["forecasts","Прогнозы"],["products","Продукты"],["categories","Категории"],["exchangeRates","Курсы"]];
-  return keys.map(([key,label])=>{const existing=new Set((current[key] as Array<{id:string}>).map(item=>item.id));const items=state[key] as Array<{id:string}>;return{key,label,count:items.length,conflicts:items.filter(item=>existing.has(item.id)).length}});
+  const result:{key:string;label:string;count:number;conflicts:number}[]=keys.map(([key,label])=>{const existing=new Set((current[key] as Array<{id:string}>).map(item=>item.id));const items=state[key] as Array<{id:string}>;return{key,label,count:items.length,conflicts:items.filter(item=>existing.has(item.id)).length}});for(const [key,label] of [["adjustments","Корректировки"],["reconciliations","Сверки"]] as const){const existing=new Set((current[key]??[]).map(item=>item.id));const items=state[key]??[];result.push({key,label,count:items.length,conflicts:items.filter(item=>existing.has(item.id)).length})}return result;
 }
 
 function mergeById<T extends {id:string}>(current:T[],incoming:T[]){const map=new Map(current.map(item=>[item.id,item]));incoming.forEach(item=>map.set(item.id,item));return Array.from(map.values())}

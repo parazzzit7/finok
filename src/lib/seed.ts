@@ -67,4 +67,6 @@ export const seedState: FinanceState = {
   exchangeRates: [],
   reserveAccountIds: [],
   auditEvents: []
+  ,adjustments: []
+  ,reconciliations: []
 };

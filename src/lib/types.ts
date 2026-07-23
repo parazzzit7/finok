@@ -44,6 +44,10 @@ export type Account = {
   archivedAt?: string;
 };
 
+export type BalanceAdjustment = { id:string; accountId:string; actualBalance:number; calculatedBalance:number; amount:number; currency:string; exchangeRate:number; baseAmount:number; date:string; comment?:string; createdAt:string };
+export type ReconciliationStatus = "not_reconciled" | "matched" | "discrepancy" | "fixed";
+export type AccountReconciliation = { id:string; accountId:string; date:string; actualBalance:number; calculatedBalance:number; difference:number; confirmed:boolean; status:ReconciliationStatus; adjustmentId?:string; comment?:string; createdAt:string };
+
 export type Category = {
   id: string;
   name: string;
@@ -222,6 +226,8 @@ export type FinanceState = {
   exchangeRates: ExchangeRate[];
   reserveAccountIds: string[];
   auditEvents?: AuditEvent[];
+  adjustments?: BalanceAdjustment[];
+  reconciliations?: AccountReconciliation[];
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "import";

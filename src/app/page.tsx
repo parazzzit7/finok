@@ -22,7 +22,7 @@ import { ProductEventForm } from "@/components/ProductEventForm";
 import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { convertCurrency } from "@/lib/currency";
-import { Account, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
+import { Account, AccountReconciliation, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { mergePendingOperation } from "@/services/pendingOperationService";
@@ -502,6 +502,7 @@ function Accounts({
   onPriceAsset: (id: string) => void;
 }) {
   const [subTab, setSubTab] = useState<"active" | "portfolio" | "products" | "archive">("active");
+  const [reconcileAccountId,setReconcileAccountId]=useState<string|null>(null);
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
   const archivedAccounts = finance.state.accounts.filter(account => account.archived);
   const archivedProducts = finance.state.products.filter(product => product.archived);
@@ -561,13 +562,14 @@ function Accounts({
                   <b>{formatMoney(account.initialBalance, account.currency)}</b>
                 </div>
                 <div className="card-actions">
-                  <button className="small-button" onClick={()=>{const value=prompt(`Начальный баланс «${account.name}»`,String(account.initialBalance));if(value!==null&&Number.isFinite(Number(value)))finance.updateAccountInitialBalance(account.id,Number(value))}}>Изменить баланс</button>
+                  <button className="small-button" onClick={()=>setReconcileAccountId(account.id)}>Сверить баланс</button>
                   <button className="small-button" onClick={() => finance.archiveAccount(account.id, true)}>В архив</button>
                   <button className="delete" onClick={() => {
                     if (!confirm(`Удалить счёт «${account.name}»?`)) return;
                     if (!finance.deleteAccount(account.id)) alert("Счёт связан с операциями, целями, прогнозами или инвестициями. Сначала переместите его в архив.");
                   }} aria-label="Удалить"><Trash2 size={16} /></button>
                 </div>
+                <ReconciliationHistory account={account} reconciliations={(finance.state.reconciliations??[]).filter(item=>item.accountId===account.id)}/>
                 <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="account"&&event.entityId===account.id)}/>
               </div>
             );
@@ -592,9 +594,18 @@ function Accounts({
           </div>
         </section>
       )}
+      {reconcileAccountId&&<ReconciliationForm account={finance.state.accounts.find(item=>item.id===reconcileAccountId)!} balanceAt={date=>finance.accountBalanceAt(reconcileAccountId,date)} onSubmit={value=>{finance.reconcileAccount({...value,accountId:reconcileAccountId});setReconcileAccountId(null)}} onClose={()=>setReconcileAccountId(null)}/>}
     </>
   );
 }
+
+function ReconciliationForm({account,balanceAt,onSubmit,onClose}:{account:Account;balanceAt:(date:string)=>number;onSubmit:(value:{date:string;actualBalance:number;comment?:string;confirmed:boolean;createAdjustment:boolean})=>void;onClose:()=>void}){
+  const [date,setDate]=useState(new Date().toISOString().slice(0,10));const [actual,setActual]=useState("");const [comment,setComment]=useState("");const [confirmed,setConfirmed]=useState(true);const [createAdjustment,setCreateAdjustment]=useState(true);const calculated=balanceAt(date);const actualNumber=Number(actual);const difference=Number.isFinite(actualNumber)?actualNumber-calculated:0;
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onMouseDown={event=>event.stopPropagation()} onSubmit={event=>{event.preventDefault();if(!actual||!Number.isFinite(actualNumber))return;onSubmit({date,actualBalance:actualNumber,comment:comment||undefined,confirmed,createAdjustment})}}><div className="modal-head"><h2>Сверка счёта</h2><button type="button" className="icon-button" onClick={onClose}>×</button></div><p>{account.icon} <b>{account.name}</b> · {account.currency}</p><label>Дата сверки<input type="date" value={date} onChange={event=>setDate(event.target.value)} required/></label><label>Фактический баланс<input inputMode="decimal" value={actual} onChange={event=>setActual(event.target.value.replace(",","."))} placeholder="0" required/></label><div className="reconciliation-preview"><span>Рассчитано <b>{formatMoney(calculated,account.currency)}</b></span><span>Разница <b className={difference===0?"income":"expense"}>{formatMoney(difference,account.currency)}</b></span></div><label>Комментарий<textarea value={comment} onChange={event=>setComment(event.target.value)} placeholder="Например, остаток из банковского приложения"/></label><label className="check-row"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>Подтверждаю сверку</label><label className="check-row"><input type="checkbox" checked={createAdjustment} disabled={!confirmed||Math.abs(difference)<0.000001} onChange={event=>setCreateAdjustment(event.target.checked)}/>Создать корректирующую запись на сумму разницы</label><div className="form-actions"><button type="button" className="small-button" onClick={onClose}>Отмена</button><button type="submit" className="primary-button">Сохранить сверку</button></div></form></div>
+}
+
+function ReconciliationHistory({account,reconciliations}:{account:Account;reconciliations:AccountReconciliation[]}){if(!reconciliations.length)return null;return <details className="reconciliation-history"><summary>Сверки ({reconciliations.length})</summary><div className="audit-list">{reconciliations.map(item=><div className="reconciliation-row" key={item.id}><span className={`reconciliation-status ${item.status}`}>{reconciliationLabel(item.status)}</span><div><strong>{item.date} · факт {formatMoney(item.actualBalance,account.currency)}</strong><small>расчёт {formatMoney(item.calculatedBalance,account.currency)} · разница {formatMoney(item.difference,account.currency)}</small>{item.comment&&<small>{item.comment}</small>}</div></div>)}</div></details>}
+function reconciliationLabel(status:string){return status==="matched"?"Совпадает":status==="discrepancy"?"Есть расхождение":status==="fixed"?"Исправлено":"Не сверено"}
 
 function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: () => void }) {
   const [daysInput, setDaysInput] = useState("90");
@@ -1227,7 +1238,7 @@ function AuditHistory({events,title="История изменений"}:{events
 }
 
 function auditActionLabel(action:AuditEvent["action"]){return({create:"Создание",update:"Изменение",archive:"Архив",restore:"Восстановление",cancel:"Отмена",import:"Импорт"})[action]}
-function auditEntityLabel(type:string){return({transaction:"Операция",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия"} as Record<string,string>)[type]??type}
+function auditEntityLabel(type:string){return({transaction:"Операция",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия",adjustment:"Корректировка",reconciliation:"Сверка счёта"} as Record<string,string>)[type]??type}
 function auditChangeSummary(event:AuditEvent){if(!event.previousValue||!event.nextValue)return"";if(typeof event.previousValue!=="object"||typeof event.nextValue!=="object")return"";const before=event.previousValue as Record<string,unknown>;const after=event.nextValue as Record<string,unknown>;const fields=Object.keys(after).filter(key=>!["revisions","parts","events","sales","cancellation"].includes(key)&&JSON.stringify(before[key])!==JSON.stringify(after[key]));return fields.slice(0,4).map(key=>`${key}: ${String(before[key]??"—")} → ${String(after[key]??"—")}`).join(" · ")}
 
 type ChatMessage = {
