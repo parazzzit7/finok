@@ -48,6 +48,12 @@ h2 { font-size: 17px; }
 .panel-title span { color: var(--muted); font-size: 13px; }
 .overview-filters { margin-bottom: 18px; }
 .overview-category-chart, .overview-budgets { margin-bottom: 18px; }
+.budget-title > label { width: 180px; }
+.budget-history { margin: 4px 0 20px; background: var(--bg); }
+.budget-history .panel-title div { display: grid; gap: 4px; }
+.budget-history .panel-title small { color: var(--muted); font-size: 12px; }
+.budget-edit { display: flex; align-items: center; gap: 10px; }
+.budget-edit span { color: var(--muted); font-size: 12px; }
 .insights-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
 .insight-panel { min-width: 0; }
 .insight-panel .panel-title div { display: grid; gap: 4px; }
@@ -286,6 +292,10 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
   .summary.primary-card strong { font-size: 26px; }
   .insights-grid { gap: 12px; margin-bottom: 12px; }
   .overview-category-chart, .overview-budgets { margin-bottom: 12px; }
+  .budget-title { align-items: flex-start; flex-direction: column; }
+  .budget-title > label { width: 100%; }
+  .budget-history { margin-left: -6px; margin-right: -6px; padding: 10px 6px; }
+  .budget-edit { align-items: flex-start; flex-direction: column; }
   .goal-form { grid-template-columns: 1fr; }
   .expense-settings label { grid-template-columns: 1fr 130px; }
   .percent-legend { grid-template-columns: 1fr; }

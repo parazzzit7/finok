@@ -3,7 +3,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Plus, Trash2 } from "lucide-react";
-import { Account, Category, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, Budget, Category, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 
 type Props = {
@@ -27,6 +27,37 @@ export function OverviewInsights(props: Props) {
       <InvestmentYieldChart portfolio={props.portfolio} />
       <GoalsChart accounts={props.accounts} balances={props.balances} goals={props.goals} onAdd={props.onAddGoal} onDelete={props.onDeleteGoal} />
     </div>
+  );
+}
+
+export function BudgetHistoryChart({ budgets, transactions, anchorMonth }: { budgets: Budget[]; transactions: Transaction[]; anchorMonth: string }) {
+  const data = useMemo(() => {
+    const [year, month] = anchorMonth.split("-").map(Number);
+    const formatter = new Intl.DateTimeFormat("ru-RU", { month: "short", year: "2-digit" });
+    return Array.from({ length: 9 }, (_, index) => {
+      const date = new Date(year, month - 1 + index - 5, 1);
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      const limit = budgets.filter(budget => budget.month === key).reduce((sum, budget) => sum + budget.limit, 0);
+      const spent = transactions.filter(tx => tx.type === "expense" && tx.date.startsWith(key)).reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
+      return { month: formatter.format(date).replace(" г.", ""), limit, spent, execution: limit ? spent / limit * 100 : 0 };
+    });
+  }, [anchorMonth, budgets, transactions]);
+
+  return (
+    <section className="panel budget-history">
+      <div className="panel-title"><div><h2>Выполнение бюджета по месяцам</h2><small>Пять месяцев до выбранного периода и три после</small></div></div>
+      <ResponsiveContainer width="100%" height={270}>
+        <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
+          <CartesianGrid stroke="#eceef3" vertical={false} />
+          <XAxis dataKey="month" tickLine={false} axisLine={false} />
+          <YAxis tickLine={false} axisLine={false} width={54} tickFormatter={compactMoney} />
+          <Tooltip formatter={(value, name, item) => [name === "execution" ? `${Number(value).toFixed(0)}%` : formatMoney(Number(value)), name === "spent" ? "Потрачено" : name === "limit" ? "Лимит" : "Выполнение"]} labelFormatter={label => String(label)} />
+          <Bar dataKey="limit" fill="#dcd7ff" radius={[7, 7, 0, 0]} />
+          <Bar dataKey="spent" fill="#6d5dfc" radius={[7, 7, 0, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+      <div className="chart-key"><span className="transfer">● Лимит</span><span className="expense">● Потрачено</span></div>
+    </section>
   );
 }
 

@@ -11,7 +11,7 @@ import { ForecastForm, repeatLabel } from "@/components/ForecastForm";
 import { ProductForm, interestFrequencyLabel, productTypeLabel } from "@/components/ProductForm";
 import { PortfolioPurchaseForm, portfolioAssetIcon, portfolioAssetTypeLabel } from "@/components/PortfolioPurchaseForm";
 import { PortfolioSaleForm } from "@/components/PortfolioSaleForm";
-import { OverviewInsights } from "@/components/OverviewInsights";
+import { BudgetHistoryChart, OverviewInsights } from "@/components/OverviewInsights";
 import { Account, Category, FinancialProduct, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
@@ -34,6 +34,7 @@ export default function Home() {
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
   const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts">("overview");
   const month = new Date().toISOString().slice(0, 7);
+  const [budgetMonth, setBudgetMonth] = useState(month);
   const today = new Date().toISOString().slice(0, 10);
   const [overviewFrom, setOverviewFrom] = useState(`${month}-01`);
   const [overviewTo, setOverviewTo] = useState(today);
@@ -50,9 +51,9 @@ export default function Home() {
   const selectedTransaction = selectedTransactionId ? finance.state.transactions.find(tx => tx.id === selectedTransactionId) : undefined;
   const editingTransaction = editingTransactionId ? finance.state.transactions.find(tx => tx.id === editingTransactionId) : undefined;
 
-  const monthTransactions = useMemo(
-    () => finance.state.transactions.filter(t => t.date.startsWith(month)),
-    [finance.state.transactions, month]
+  const budgetTransactions = useMemo(
+    () => finance.state.transactions.filter(t => t.date.startsWith(budgetMonth)),
+    [finance.state.transactions, budgetMonth]
   );
 
   const overviewTransactions = useMemo(
@@ -244,14 +245,15 @@ export default function Home() {
             />
 
             <section className="panel overview-budgets">
-              <div className="panel-title"><div><h2>Бюджет на {month}</h2><small>Лимиты расходов по категориям</small></div></div>
+              <div className="panel-title budget-title"><div><h2>Бюджет по категориям</h2><small>Лимиты можно менять для любого прошлого или будущего месяца</small></div><label>Период<input type="month" value={budgetMonth} onChange={e => { if (e.target.value) setBudgetMonth(e.target.value); }} /></label></div>
+              <BudgetHistoryChart budgets={finance.state.budgets} transactions={finance.state.transactions} anchorMonth={budgetMonth} />
               <div className="budgets">
                 {finance.state.categories.filter(c => c.type === "expense").map(category => {
-                  const budget = finance.state.budgets.find(b => b.categoryId === category.id && b.month === month);
-                  const spent = monthTransactions.filter(t => t.type === "expense" && t.categoryId === category.id).reduce((s, t) => s + transactionBaseAmount(t), 0);
+                  const budget = finance.state.budgets.find(b => b.categoryId === category.id && b.month === budgetMonth);
+                  const spent = budgetTransactions.filter(t => t.type === "expense" && t.categoryId === category.id).reduce((s, t) => s + transactionBaseAmount(t), 0);
                   const limit = budget?.limit ?? 0;
                   const progress = limit ? Math.min(100, spent / limit * 100) : 0;
-                  return <div className="budget" key={category.id}><div className="budget-head"><span>{category.icon} {category.name}</span><span>{formatMoney(spent)} / {limit ? formatMoney(limit) : "лимит не задан"}</span></div><div className="progress"><i style={{ width: `${progress}%` }} /></div><input type="number" min="0" placeholder="Установить лимит" defaultValue={limit || ""} onBlur={e => { const value = Number(e.target.value); if (value >= 0) finance.upsertBudget({ categoryId: category.id, month, limit: value }); }} /></div>;
+                  return <div className="budget" key={`${category.id}-${budgetMonth}`}><div className="budget-head"><span>{category.icon} {category.name}</span><span>{formatMoney(spent)} / {limit ? formatMoney(limit) : "лимит не задан"}</span></div><div className="progress"><i style={{ width: `${progress}%` }} /></div><div className="budget-edit"><input type="number" min="0" placeholder="Установить лимит" defaultValue={limit || ""} onBlur={e => { const value = Number(e.target.value); if (value >= 0) finance.upsertBudget({ categoryId: category.id, month: budgetMonth, limit: value }); }} /><span>{limit ? `${Math.round(spent / limit * 100)}% выполнено` : "Введите лимит"}</span></div></div>;
                 })}
               </div>
             </section>
