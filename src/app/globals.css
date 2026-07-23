@@ -12,7 +12,7 @@
 }
 
 /* Единая геометрия полноэкранных шапок на iPhone 15 Pro (393 × 852 pt). */
-@media (max-width: 430px) {
+@media (max-width: 430px), (hover: none) and (pointer: coarse) {
   .content {
     padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) calc(78px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
@@ -113,7 +113,8 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-html { -webkit-text-size-adjust: 100%; }
+html { width:100%; overflow-x:hidden; -webkit-text-size-adjust: 100%; }
+body { width:100%; overflow-x:hidden; }
 button, input, select { font: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 230px 1fr; }
@@ -478,7 +479,7 @@ h2 { font-size: 17px; }
 .health-grid { display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.health-metric{display:grid;gap:5px;padding:12px;border-radius:14px;background:var(--surface-soft)}.health-metric span,.health-metric small{color:var(--muted)}.health-summary{display:grid;gap:5px;margin-top:14px;padding:14px;border-radius:14px;background:#f2f0ff}
 .scenario-form{display:grid;grid-template-columns:1.2fr 1fr 1.5fr 1fr auto;gap:8px}.scenario-comparison{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}.scenario-comparison article{position:relative;display:grid;gap:5px;padding:14px;border-radius:16px;background:var(--surface-soft)}.scenario-comparison small{color:var(--muted)}.scenario-comparison .delete{position:absolute;right:8px;top:8px}
 .goal-form.expanded{grid-template-columns:repeat(3,1fr)}.goal-forecast{display:grid;gap:4px;margin-top:10px;padding:10px;border-radius:12px;background:var(--surface-soft)}.goal-forecast small{color:var(--muted)}
-@media(max-width:900px){.health-grid{grid-template-columns:1fr 1fr}.scenario-form,.scenario-comparison,.goal-form.expanded{grid-template-columns:1fr 1fr}}@media(max-width:580px){.health-grid,.scenario-form,.scenario-comparison,.goal-form.expanded{grid-template-columns:1fr}}
+@media(max-width:900px){.health-grid{grid-template-columns:1fr 1fr}.scenario-form,.scenario-comparison,.goal-form.expanded{grid-template-columns:1fr 1fr}}@media(max-width:580px),(hover:none) and (pointer:coarse){.health-grid,.scenario-form,.scenario-comparison,.goal-form.expanded{grid-template-columns:1fr}}
 .settings-workspace { display: grid; gap: 16px; }
 .settings-section-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px; border-radius: 16px; background: var(--surface-soft); scrollbar-width: none; }
 .settings-section-tabs button { flex: 0 0 auto; border: 0; border-radius: 12px; padding: 10px 16px; background: transparent; color: var(--muted); font-weight: 800; }
@@ -502,8 +503,8 @@ h2 { font-size: 17px; }
 .settings-screen-head small { color: var(--muted); }
 .settings-back { display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 12px; padding: 10px 13px; background: var(--panel); color: var(--text); font-weight: 800; box-shadow: 0 4px 14px rgba(31,35,48,.08); }
 .settings-section-screen > .settings-section-content { max-width: 1180px; margin: 0 auto; }
-@media(max-width:580px){.settings-section-tabs{margin-inline:-8px;border-radius:12px}.settings-section-tabs button{padding:9px 12px}.standalone-settings{padding-top:14px}}
-@media(max-width:580px){.settings-section-screen{padding-top:max(12px,env(safe-area-inset-top));padding-inline:12px}.settings-screen-head{align-items:flex-start}.settings-screen-head h1{font-size:21px}.settings-back{padding:9px 11px}}
+@media(max-width:580px),(hover:none) and (pointer:coarse){.settings-section-tabs{margin-inline:-8px;border-radius:12px}.settings-section-tabs button{padding:9px 12px}.standalone-settings{padding-top:14px}}
+@media(max-width:580px),(hover:none) and (pointer:coarse){.settings-section-screen{padding-top:max(12px,env(safe-area-inset-top));padding-inline:12px}.settings-screen-head{align-items:flex-start}.settings-screen-head h1{font-size:21px}.settings-back{padding:9px 11px}}
 .panel-title h2 { display: flex; align-items: center; gap: 8px; }
 .mobile-setting-field,.sync-code-field { display:grid; gap:8px; padding:14px 0; color:var(--text); font-weight:700; }
 .mobile-setting-field select,.sync-code-field input { width:100%; min-height:46px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--text); padding:0 12px; font:inherit; }
@@ -512,7 +513,7 @@ h2 { font-size: 17px; }
 .mobile-sync-card { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px; padding:14px; border-radius:14px; background:var(--surface-soft); }
 .mobile-sync-card div { display:grid; gap:3px; }.mobile-sync-card small{color:var(--muted)}
 .sync-dot { width:10px; height:10px; border-radius:50%; background:#9ca3af; }.sync-dot.synced{background:#22c55e}.sync-dot.offline{background:#ef4444}.sync-dot.connecting{background:#f59e0b}
-@media(max-width:580px){.mobile-sync-card{grid-template-columns:auto 1fr}.mobile-sync-card button{grid-column:1/-1}.sync-code-field>div{grid-template-columns:1fr}.sync-code-field button{min-height:44px}}
+@media(max-width:580px),(hover:none) and (pointer:coarse){.mobile-sync-card{grid-template-columns:auto 1fr}.mobile-sync-card button{grid-column:1/-1}.sync-code-field>div{grid-template-columns:1fr}.sync-code-field button{min-height:44px}}
 .transaction-main { display: grid; gap: 4px; }
 .transaction b.income { color: var(--green); }
 .transaction b.expense { color: var(--red); }
@@ -607,17 +608,17 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
   .insight-wide { grid-column: auto; }
   .goal-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 580px) {
+@media (max-width: 580px), (hover: none) and (pointer: coarse) {
   body { overscroll-behavior-y: none; -webkit-font-smoothing: antialiased; }
   .iphone-install-banner{right:10px;bottom:calc(72px + env(safe-area-inset-bottom));grid-template-columns:42px minmax(0,1fr) 32px;width:calc(100% - 20px);padding:9px}.iphone-install-banner>button:not(.install-dismiss){grid-column:2;padding:5px 8px}.iphone-install-banner .install-dismiss{grid-column:3;grid-row:1}.install-guide-sheet{max-height:calc(100dvh - env(safe-area-inset-top));overflow-y:auto;padding:22px 18px calc(18px + env(safe-area-inset-bottom))}
-  .app-shell { min-height: 100dvh; display: block; }
+  .app-shell { width:100%; max-width:100%; min-height:100dvh; display:block; overflow-x:hidden; }
   .sidebar { position: fixed; z-index: 15; inset: auto 0 0; height: auto; padding: 6px max(6px, env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); background: rgba(23, 24, 33, .96); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); overflow: hidden; border-top: 1px solid rgba(255,255,255,.08); }
   .sidebar .brand, .export { display: none; }
   .sidebar nav { width: 100%; min-width: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
   .sidebar nav button { min-width: 0; min-height: 53px; padding: 5px 1px 4px; border-radius: 10px; display: flex; flex-direction: column; justify-content: center; gap: 3px; text-align: center; font-size: 9.5px; line-height: 1; white-space: nowrap; }
   .sidebar nav button svg { width: 20px; height: 20px; }
   .sidebar nav button.active { background: rgba(109,93,252,.25); color: #fff; }
-  .content { padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(82px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .content { width:100%; max-width:100%; padding:calc(10px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) calc(82px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); overflow-x:hidden; }
   .accounts-main-tabs { top: env(safe-area-inset-top); margin: 0 -12px 12px; padding: 7px 12px; border-radius: 0; }
   .accounts-main-tabs button { flex: 0 0 auto; }
   .accounts-compact-summary { padding: 16px; }.accounts-compact-summary strong{font-size:24px}.accounts-compact-summary button{min-width:76px;padding:8px}
@@ -739,7 +740,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 }
 
 /* Последний каскад: единая шапка и плотность для iPhone 15 Pro (393 × 852 pt). */
-@media (max-width: 430px) {
+@media (max-width: 430px), (hover: none) and (pointer: coarse) {
   .content { padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) calc(78px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
   .app-header,.settings-screen-head,.account-detail-header { box-sizing:content-box;width:auto;height:var(--mobile-header-height);min-height:var(--mobile-header-height);padding-top:0;padding-bottom:0;align-items:center; }
   .app-header { position:relative;margin:0 0 10px;gap:8px; }
