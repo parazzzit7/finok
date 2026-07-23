@@ -17,6 +17,15 @@ export function PortfolioOverview({ portfolio }: { portfolio: InvestmentAsset[] 
   const allocationData = (["stock", "bond", "crypto", "currency", "metal"] as PortfolioAssetType[])
     .map(type => ({ name: portfolioAssetTypeLabel(type), value: portfolio.filter(asset => asset.status === "open" && asset.assetType === type).reduce((sum, asset) => sum + purchaseValue(asset), 0) }))
     .filter(item => item.value > 0);
+  const commissionsByMonth = Array.from(new Set(portfolio.flatMap(asset => [asset.purchaseDate.slice(0, 7), ...(asset.saleDate ? [asset.saleDate.slice(0, 7)] : [])]))).sort().map(month => {
+    const purchase = portfolio.filter(asset => asset.purchaseDate.startsWith(month)).reduce((sum, asset) => sum + asset.purchaseCommission * (asset.purchaseCommissionExchangeRate ?? 1), 0);
+    const sale = portfolio.filter(asset => asset.saleDate?.startsWith(month)).reduce((sum, asset) => sum + (asset.saleCommission ?? 0) * (asset.saleCommissionExchangeRate ?? 1), 0);
+    const volume = portfolio.filter(asset => asset.purchaseDate.startsWith(month)).reduce((sum, asset) => sum + asset.purchaseAmount * (asset.purchaseExchangeRate ?? 1), 0) + portfolio.filter(asset => asset.saleDate?.startsWith(month)).reduce((sum, asset) => sum + (asset.saleAmount ?? 0) * (asset.saleExchangeRate ?? 1), 0);
+    return { month, commission: purchase + sale, rate: volume ? (purchase + sale) / volume * 100 : 0 };
+  });
+  const totalCommission = commissionsByMonth.reduce((sum, item) => sum + item.commission, 0);
+  const totalTradeVolume = portfolio.reduce((sum, asset) => sum + asset.purchaseAmount * (asset.purchaseExchangeRate ?? 1) + (asset.saleAmount ?? 0) * (asset.saleExchangeRate ?? 1), 0);
+  const commissionByType = (["stock", "bond", "crypto", "currency", "metal"] as PortfolioAssetType[]).map(type => ({ name: portfolioAssetTypeLabel(type), value: portfolio.filter(asset => asset.assetType === type).reduce((sum, asset) => sum + asset.purchaseCommission * (asset.purchaseCommissionExchangeRate ?? 1) + (asset.saleCommission ?? 0) * (asset.saleCommissionExchangeRate ?? 1), 0) })).filter(item => item.value > 0);
 
   return <>
     <div className="summary-grid">
@@ -30,6 +39,9 @@ export function PortfolioOverview({ portfolio }: { portfolio: InvestmentAsset[] 
       </section>
       <section className="panel"><div className="panel-title"><div><h2>Структура портфеля</h2><small>Доля открытых активов по стоимости покупки</small></div></div>
         {allocationData.length ? <><div className="portfolio-chart"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={allocationData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={90}>{allocationData.map((_, index) => <Cell key={index} fill={COLORS[index % COLORS.length]} />)}</Pie><Tooltip formatter={value => formatMoney(Number(value))} /></PieChart></ResponsiveContainer></div><div className="portfolio-chart-legend">{allocationData.map((item, index) => <span key={item.name}><i style={{ background: COLORS[index % COLORS.length] }} />{item.name} · {formatMoney(item.value)}</span>)}</div></> : <div className="empty">Добавьте активы, чтобы увидеть структуру.</div>}
+      </section>
+      <section className="panel insight-wide"><div className="panel-title"><div><h2>Комиссии по инвестициям</h2><small>Комиссии покупки и продажи в RUB и их доля от оборота</small></div></div>
+        {commissionsByMonth.length ? <><div className="commission-summary"><span><small>Всего комиссий</small><b>{formatMoney(totalCommission)}</b></span><span><small>От оборота</small><b>{formatPercent(totalTradeVolume ? totalCommission / totalTradeVolume * 100 : 0)}</b></span><span><small>От результата сделок</small><b>{profit > 0 ? formatPercent(totalCommission / profit * 100) : "—"}</b></span></div><div className="portfolio-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={commissionsByMonth}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" tick={{ fontSize: 11 }} /><YAxis tickFormatter={value => new Intl.NumberFormat("ru-RU", { notation: "compact" }).format(value)} /><Tooltip formatter={value => formatMoney(Number(value))} /><Bar dataKey="commission" name="Комиссии" fill="#e85d75" radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></div><div className="portfolio-chart-legend">{commissionByType.map((item,index)=><span key={item.name}><i style={{background:COLORS[index%COLORS.length]}}/>{item.name} · {formatMoney(item.value)}</span>)}</div></> : <div className="empty">Комиссии появятся после добавления сделки.</div>}
       </section>
     </div>
   </>;

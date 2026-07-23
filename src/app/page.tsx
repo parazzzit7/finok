@@ -14,6 +14,7 @@ import { PortfolioSaleForm } from "@/components/PortfolioSaleForm";
 import { BudgetHistoryChart, OverviewInsights } from "@/components/OverviewInsights";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { PortfolioOverview } from "@/components/PortfolioOverview";
+import { AdvancedAnalytics, DepositGrowthChart, ForecastBalanceChart } from "@/components/AdvancedAnalytics";
 import { Account, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
@@ -21,7 +22,7 @@ import { mergePendingOperation } from "@/services/pendingOperationService";
 import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
 import { commitPendingOperation } from "@/services/operationCommitService";
 
-const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget"];
+const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies"];
 
 export default function Home() {
   const finance = useFinance();
@@ -257,6 +258,8 @@ export default function Home() {
               onSetExpenseKind={finance.setCategoryExpenseKind}
               visibleWidgets={visibleDashboardWidgets}
             />
+
+            <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("transactions"); }} />
 
             {visibleDashboardWidgets.includes("budget") && <section className="panel overview-budgets">
               <div className="panel-title budget-title"><div><h2>Бюджет по категориям</h2><small>Лимиты можно менять для любого прошлого или будущего месяца</small></div><label>Период<input type="month" value={budgetMonth} onChange={e => { if (e.target.value) setBudgetMonth(e.target.value); }} /></label></div>
@@ -630,6 +633,8 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
         </article>
       </div>
 
+      <ForecastBalanceChart accounts={finance.state.accounts.filter(account => !account.archived)} balances={finance.balances} forecasts={occurrences} days={forecastDays} />
+
       <div className="section-grid forecasts-grid">
         <section className="panel">
           <div className="panel-title">
@@ -722,6 +727,8 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
         <button className={productTab === "loan" ? "active" : ""} onClick={() => setProductTab("loan")}>Кредиты</button>
         <button className={productTab === "deposit" ? "active" : ""} onClick={() => setProductTab("deposit")}>Вклады</button>
       </div>
+
+      {productTab === "deposit" && <DepositGrowthChart deposits={productStats.filter(item => item.product.type === "deposit").map(item => item.product)} />}
 
       <section className="panel">
         <div className="panel-title">

@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, ChartPie, CircleDollarSign, Goal, Landmark, WalletCards } from "lucide-react";
+import { BarChart3, CalendarDays, ChartPie, CircleDollarSign, Goal, Landmark, ReceiptText, TrendingUp, WalletCards } from "lucide-react";
 import { DashboardWidgetId } from "@/lib/types";
 
 const WIDGETS: Array<{ id: DashboardWidgetId; title: string; description: string; icon: typeof ChartPie }> = [
@@ -10,6 +10,15 @@ const WIDGETS: Array<{ id: DashboardWidgetId; title: string; description: string
   { id: "investments", title: "Доходность инвестиций", description: "Результат завершённых сделок", icon: CircleDollarSign },
   { id: "goals", title: "Финансовые цели", description: "Прогресс накопления по счетам", icon: Goal },
   { id: "budget", title: "Бюджет", description: "Лимиты и выполнение по месяцам", icon: Landmark }
+  ,{ id: "savingsRate", title: "Коэффициент сбережений", description: "Доля сохранённого дохода по месяцам", icon: TrendingUp }
+  ,{ id: "budgetForecast", title: "План, факт и прогноз", description: "Ожидаемые расходы к концу месяца", icon: BarChart3 }
+  ,{ id: "budgetPace", title: "Остаток бюджета", description: "Фактическая и идеальная траектории", icon: Landmark }
+  ,{ id: "calendar", title: "Финансовый календарь", description: "Тепловая карта расходов по дням", icon: CalendarDays }
+  ,{ id: "weekday", title: "Расходы по дням недели", description: "Средний расход и число операций", icon: BarChart3 }
+  ,{ id: "categoryStats", title: "Частота и средний чек", description: "Статистика покупок по категориям", icon: ReceiptText }
+  ,{ id: "expenseChange", title: "Изменение расходов", description: "Вклад категорий относительно прошлого месяца", icon: TrendingUp }
+  ,{ id: "fixedRatio", title: "Постоянные расходы к доходу", description: "Доля обязательных расходов по месяцам", icon: WalletCards }
+  ,{ id: "anomalies", title: "Аномальные расходы", description: "Покупки выше тройной медианы категории", icon: CircleDollarSign }
 ];
 
 export function SettingsPanel({ hiddenWidgets, onChange, onShowAll, showArchivedData, onShowArchivedDataChange }: { hiddenWidgets: DashboardWidgetId[]; onChange: (widget: DashboardWidgetId, visible: boolean) => void; onShowAll: () => void; showArchivedData: boolean; onShowArchivedDataChange: (visible: boolean) => void }) {

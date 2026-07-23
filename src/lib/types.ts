@@ -6,7 +6,7 @@ export type InterestFrequency = "daily" | "monthly" | "yearly";
 export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
-export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget";
+export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies";
 
 export type Account = {
   id: string;
