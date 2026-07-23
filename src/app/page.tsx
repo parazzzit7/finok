@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { formatMoney, investmentPurchaseDebit, investmentSaleCredit, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
@@ -33,6 +33,7 @@ import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { mergePendingOperation } from "@/services/pendingOperationService";
 import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
 import { commitPendingOperation } from "@/services/operationCommitService";
+import { parseWithAi } from "@/services/aiChatService";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 const OVERVIEW_MODE_WIDGETS: Record<OverviewMode, DashboardWidgetId[]> = {
@@ -486,7 +487,7 @@ function SettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){
     {id:"forecast",label:"Прогноз",description:"Повторяющиеся события и подписки"},
     {id:"additional",label:"Дополнительные",description:"Журнал изменений"}
   ];
-  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/>} {section==="chat"&&<><SettingsInfo title="Настройки чата" text="Чат показывает распознанные поля, уверенность и запрашивает подтверждение перед созданием операций."/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClear={finance.clearFinancialData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
+  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Сложные фразы распознаёт нейросеть, голос преобразуется в редактируемый текст. При ошибке, лимите или отсутствии оплаты автоматически включается бесплатный локальный парсер. Любая операция требует подтверждения."/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClear={finance.clearFinancialData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
   return <div className="settings-workspace"><section className="panel settings-menu"><div className="panel-title"><div><h2>Настройки</h2><small>Выберите раздел</small></div></div><nav className="settings-section-list">{sections.map(item=><button onClick={()=>setSection(item.id)} key={item.id}><span><b>{item.label}</b><small>{item.description}</small></span><ChevronRight size={20}/></button>)}</nav></section><div className="standalone-settings"><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></div></div>
 }
 function SettingsInfo({title,text}:{title:string;text:string}){return <section className="panel settings-info"><div className="panel-title"><div><h2>{title}</h2><small>{text}</small></div></div></section>}
@@ -1236,6 +1237,11 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
   const setMessages = finance.setChatMessages;
   const [pendingOperation, setPendingOperation] = useState<PendingOperation | null>(null);
   const [pendingBatch,setPendingBatch]=useState<Array<{operation:PendingOperation;confidence:Record<string,number>}>>([]);
+  const [isUnderstanding,setIsUnderstanding]=useState(false);
+  const [isRecording,setIsRecording]=useState(false);
+  const [isTranscribing,setIsTranscribing]=useState(false);
+  const recorderRef=useRef<MediaRecorder|null>(null);
+  const audioChunksRef=useRef<Blob[]>([]);
 
   useEffect(() => {
     try {
@@ -1250,10 +1256,10 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     const text = message.trim();
-    if (!text) return;
+    if (!text || isUnderstanding) return;
 
     const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text, createdAt:new Date().toISOString() };
     const context = {
@@ -1263,9 +1269,23 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
       currentDate: new Date(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
     };
-    const clauses=splitChatOperations(text);
-    if(clauses.length>1){const batch=clauses.map(clause=>{const result=parseChatOperationMessage(clause,null,context);return{operation:mergePendingOperation(null,result),confidence:result.confidence}});setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Распознано связанных операций: ${batch.length}. Проверьте поля ниже и подтвердите пакет.`}]);setMessage("");return}
-    const parsed = parseChatOperationMessage(text, pendingOperation, context);
+    const localParsed = parseChatOperationMessage(text, pendingOperation, context);
+    if(localParsed.action==="confirm_operation"||localParsed.action==="cancel_operation")return handleParsedOperation(localParsed,userMessage);
+    setIsUnderstanding(true);
+    setMessage("");
+    try {
+      const ai=await parseWithAi(text,context);
+      const parsedOperations=ai.operations.map(result=>{const resolved=resolveAiNames(result,context);return pendingOperation?{...resolved,action:"update_pending_operation" as const}:resolved});
+      if(parsedOperations.length>1){const batch=parsedOperations.map(result=>({operation:mergePendingOperation(null,result),confidence:result.confidence}));setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`ИИ распознал связанных операций: ${batch.length}. Проверьте поля ниже и подтвердите пакет.`}]);return}
+      handleParsedOperation(parsedOperations[0]??localParsed,userMessage,"ai");
+    } catch {
+      const clauses=splitChatOperations(text);
+      if(clauses.length>1){const batch=clauses.map(clause=>{const result=parseChatOperationMessage(clause,null,context);return{operation:mergePendingOperation(null,result),confidence:result.confidence}});setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Облачный ИИ недоступен — локально распознано операций: ${batch.length}. Проверьте поля.`}]);return}
+      handleParsedOperation(localParsed,userMessage,"local");
+    } finally {setIsUnderstanding(false)}
+  }
+
+  function handleParsedOperation(parsed:ReturnType<typeof parseChatOperationMessage>,userMessage:ChatMessage,source?:"ai"|"local") {
 
     if (parsed.action === "cancel_operation") {
       const cancelled = pendingOperation ? { ...pendingOperation, status: "cancelled" as const, updatedAt: new Date().toISOString() } : null;
@@ -1275,7 +1295,6 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
         userMessage,
         { id: crypto.randomUUID(), author: "system", status: "success", text: "Операция отменена. Новые записи не созданы." }
       ]);
-      setMessage("");
       return;
     }
 
@@ -1286,7 +1305,6 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
           userMessage,
           { id: crypto.randomUUID(), author: "system", status: "error", text: "Нет операции для подтверждения. Опишите операцию одним сообщением." }
         ]);
-        setMessage("");
         return;
       }
 
@@ -1300,7 +1318,6 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
         userMessage,
         { id: crypto.randomUUID(), author: "system", status: result.ok ? "success" : "error", text: result.message }
       ]);
-      setMessage("");
       return;
     }
 
@@ -1314,11 +1331,23 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
         author: "system",
         status: nextOperation.status === "awaiting_confirmation" ? "success" : "error",
         text: nextOperation.status === "awaiting_confirmation"
-          ? `${formatPendingOperationConfirmation(nextOperation, finance)}\n\nПодтвердить операцию?`
-          : `${formatPendingOperationSummary(nextOperation, finance)}\nНе хватает: ${formatMissingFields(nextOperation.missingFields)}.`
+          ? `${formatPendingOperationConfirmation(nextOperation, finance)}\n\nПодтвердить операцию?${source?`\nРежим: ${source==="ai"?"нейросеть":"локальный резерв"}`:""}`
+          : `${formatPendingOperationSummary(nextOperation, finance)}\nНе хватает: ${formatMissingFields(nextOperation.missingFields)}.${source==="local"?"\nОблачный ИИ сейчас недоступен — можно дописать недостающие данные.":""}`
       }
     ]);
-    setMessage("");
+  }
+
+  async function toggleRecording(){
+    if(isRecording){recorderRef.current?.stop();return}
+    if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined"){setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Голосовая запись недоступна в этом браузере. Используйте диктовку iPhone на клавиатуре."}]);return}
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const preferred=["audio/mp4","audio/webm;codecs=opus","audio/webm"].find(type=>MediaRecorder.isTypeSupported(type));
+      const recorder=new MediaRecorder(stream,preferred?{mimeType:preferred}:undefined);audioChunksRef.current=[];recorderRef.current=recorder;
+      recorder.ondataavailable=event=>{if(event.data.size)audioChunksRef.current.push(event.data)};
+      recorder.onstop=async()=>{setIsRecording(false);stream.getTracks().forEach(track=>track.stop());const blob=new Blob(audioChunksRef.current,{type:recorder.mimeType||"audio/webm"});if(!blob.size)return;setIsTranscribing(true);try{const form=new FormData();form.append("audio",blob,recorder.mimeType.includes("mp4")?"voice.m4a":"voice.webm");const response=await fetch("/api/ai/transcribe",{method:"POST",body:form});const data=await response.json() as {ok?:boolean;text?:string;error?:string};if(!response.ok||!data.text)throw new Error(data.error);setMessage(current=>[current,data.text].filter(Boolean).join(" "))}catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось распознать запись. Можно воспользоваться кнопкой микрофона на клавиатуре iPhone."}])}finally{setIsTranscribing(false)}};
+      recorder.start();setIsRecording(true);
+    }catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Разрешите доступ к микрофону в настройках Safari и попробуйте снова."}])}
   }
 
   return (
@@ -1336,10 +1365,14 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
         <input
           value={message}
           onChange={e => setMessage(e.target.value)}
-          placeholder="Потратил 500 руб. с банковской карты на еду 20 июля"
+          placeholder={isRecording?"Идёт запись…":isTranscribing?"Распознаю голос…":"Скажите или напишите финансовую операцию"}
+          disabled={isRecording||isTranscribing||isUnderstanding}
         />
-        <button className="primary" type="submit" aria-label="Отправить">
-          <SendHorizontal size={18} />
+        <button className={`voice-button ${isRecording?"recording":""}`} type="button" onClick={toggleRecording} disabled={isTranscribing||isUnderstanding} aria-label={isRecording?"Остановить запись":"Записать голос"}>
+          {isTranscribing?<LoaderCircle className="spin" size={19}/>:isRecording?<Square size={17}/>:<Mic size={19}/>}
+        </button>
+        <button className="primary" type="submit" disabled={!message.trim()||isRecording||isTranscribing||isUnderstanding} aria-label="Отправить">
+          {isUnderstanding?<LoaderCircle className="spin" size={18}/>:<SendHorizontal size={18} />}
         </button>
       </form>
     </section>
@@ -1347,6 +1380,7 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
 }
 
 function splitChatOperations(text:string){return text.split(/\s*,\s*|\s*;\s*|\s+затем\s+|\s+потом\s+/i).map(item=>item.trim()).filter(Boolean)}
+function resolveAiNames(result:ReturnType<typeof parseChatOperationMessage>,context:{accounts:Account[];categories:Category[]}){const normalized=(value?:string)=>value?.trim().toLocaleLowerCase("ru-RU");const account=context.accounts.find(item=>normalized(item.name)===normalized(result.extractedFields.accountName));const destination=context.accounts.find(item=>normalized(item.name)===normalized(result.extractedFields.destinationAccountName));const category=context.categories.find(item=>normalized(item.name)===normalized(result.extractedFields.categoryName));return{...result,correctedFields:{...result.correctedFields,...(account?{accountId:account.id}:{}),...(destination?{destinationAccountId:destination.id}:{}),...(category?{categoryId:category.id}:{})}}}
 function chatOperationLabel(operation:PendingOperation){return operation.operationType==="income"?"Доход":operation.operationType==="expense"?"Расход":operation.operationType==="transfer"?"Перевод":operation.operationType==="investment_buy"?"Покупка актива":operation.operationType==="investment_sell"?"Продажа актива":"Финансовая операция"}
 type ChatBatchItem={operation:PendingOperation;confidence:Record<string,number>};
 function editBatchField(index:number,field:keyof PendingOperationFields,current:unknown,batch:ChatBatchItem[],setter:(items:ChatBatchItem[])=>void){const value=prompt(`Новое значение поля ${String(field)}`,String(current??""));if(value===null)return;const numeric=["amount","totalAmount","quantity","feeAmount"].includes(String(field));const corrected=numeric?Number(value.replace(",",".")):value;const operation=mergePendingOperation(batch[index].operation,{action:"update_pending_operation",intent:batch[index].operation.intent,extractedFields:{},correctedFields:{[field]:corrected},explicitlyMentionedFields:[String(field)],confidence:{[field]:1}});setter(batch.map((item,itemIndex)=>itemIndex===index?{operation,confidence:{...item.confidence,[field]:1}}:item))}

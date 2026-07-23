@@ -538,8 +538,13 @@ h2 { font-size: 17px; }
 .chat-message.system { align-self: flex-start; background: var(--bg); color: var(--text); }
 .chat-message.success { border: 1px solid rgba(0, 168, 132, .22); background: #edf9f5; }
 .chat-message.error { border: 1px solid rgba(232, 93, 117, .22); background: #fff0f3; }
-.chat-input { display: grid; grid-template-columns: 1fr 48px; gap: 10px; }
+.chat-input { display: grid; grid-template-columns: minmax(0,1fr) 46px 48px; gap: 8px; }
 .chat-input button { display: grid; place-items: center; padding: 0; }
+.voice-button { min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--accent); }
+.voice-button.recording { background:#fff0f3;color:var(--red);border-color:rgba(232,93,117,.35);animation:voice-pulse 1.2s ease-in-out infinite; }
+.spin { animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg) } }
+@keyframes voice-pulse { 50% { transform:scale(.94);opacity:.72 } }
 .delete, .icon-button { border: 0; background: transparent; color: #a1a5b1; padding: 5px; }
 .delete:hover { color: var(--red); }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(12, 13, 18, .58); display: grid; place-items: center; padding: 18px; z-index: 20; }
