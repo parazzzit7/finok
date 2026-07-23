@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, AccountType, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
 import { accountBalance } from "@/lib/money";
+import { rateToRub } from "@/lib/currency";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -222,13 +223,30 @@ export function useFinance() {
     setState(s => ({ ...s, forecasts: s.forecasts.filter(forecast => forecast.id !== id) }));
 
   const addProduct = (product: Omit<FinancialProduct, "id">) =>
-    setState(s => ({ ...s, products: [{ ...product, id: crypto.randomUUID() }, ...s.products] }));
+    setState(s => {
+      const productId = crypto.randomUUID();
+      const transactionId = crypto.randomUUID();
+      const account = s.accounts.find(item => item.id === product.accountId);
+      if (!account) return s;
+      const exchangeRate = rateToRub(account.currency, product.startDate, s.exchangeRates) ?? 1;
+      const direction = product.type === "loan" ? "in" as const : "out" as const;
+      const transaction: Transaction = { id: transactionId, type: "transfer", amount: product.principal, baseAmount: product.principal * exchangeRate, accountId: account.id, title: product.type === "loan" ? `Получение кредита: ${product.name}` : `Открытие вклада: ${product.name}`, date: product.startDate, comment: "Создано банковским продуктом", parts: [{ id: crypto.randomUUID(), operationGroupId: transactionId, accountId: account.id, currency: account.currency, amount: product.principal, inputAmount: product.principal, inputCurrency: product.currency, conversionRate: 1, exchangeRate, baseAmount: product.principal * exchangeRate, direction }] };
+      return { ...s, products: [{ ...product, id: productId, openingTransactionId: transactionId, events: [] }, ...s.products], transactions: [transaction, ...s.transactions] };
+    });
 
   const deleteProduct = (id: string) =>
-    setState(s => ({ ...s, products: s.products.filter(product => product.id !== id) }));
+    setState(s => { const product=s.products.find(item=>item.id===id);const linkedIds=new Set([product?.openingTransactionId,...(product?.events??[]).flatMap(event=>[event.transactionId,event.interestTransactionId])].filter((item):item is string=>Boolean(item)));return { ...s, products: s.products.filter(item => item.id !== id), transactions:s.transactions.filter(tx=>!linkedIds.has(tx.id)) }; });
 
   const archiveProduct = (id: string, archived: boolean) =>
     setState(s => ({ ...s, products: s.products.map(product => product.id === id ? { ...product, archived, archivedAt: archived ? new Date().toISOString() : undefined } : product) }));
+
+  const addProductEvent = (productId: string, event: Omit<FinancialProductEvent, "id" | "transactionId" | "interestTransactionId">) =>
+    setState(s => {
+      const product=s.products.find(item=>item.id===productId);const account=s.accounts.find(item=>item.id===(event.accountId??product?.accountId));if(!product)return s;
+      const created:Transaction[]=[];let transactionId:string|undefined;let interestTransactionId:string|undefined;
+      if(event.type!=="deposit_interest"&&account){const exchangeRate=rateToRub(account.currency,event.date,s.exchangeRates)??1;const principal=event.type==="deposit_contribution"?event.amount:event.principalAmount;if(principal>0){transactionId=crypto.randomUUID();created.push({id:transactionId,type:"transfer",amount:principal,baseAmount:principal*exchangeRate,accountId:account.id,title:event.type==="deposit_contribution"?`Пополнение вклада: ${product.name}`:event.type==="early_repayment"?`Досрочное погашение: ${product.name}`:`Тело платежа: ${product.name}`,date:event.date,comment:event.comment??"Создано банковским продуктом",parts:[{id:crypto.randomUUID(),operationGroupId:transactionId,accountId:account.id,currency:account.currency,amount:principal,inputAmount:principal,inputCurrency:product.currency,conversionRate:1,exchangeRate,baseAmount:principal*exchangeRate,direction:"out"}]});}if(event.interestAmount>0){interestTransactionId=crypto.randomUUID();created.push({id:interestTransactionId,type:"expense",amount:event.interestAmount,baseAmount:event.interestAmount*exchangeRate,accountId:account.id,title:`Проценты по кредиту: ${product.name}`,date:event.date,comment:event.comment??"Создано банковским продуктом",parts:[{id:crypto.randomUUID(),operationGroupId:interestTransactionId,accountId:account.id,currency:account.currency,amount:event.interestAmount,inputAmount:event.interestAmount,inputCurrency:product.currency,conversionRate:1,exchangeRate,baseAmount:event.interestAmount*exchangeRate,direction:"out"}]});}}
+      const saved={...event,id:crypto.randomUUID(),transactionId,interestTransactionId};return{...s,products:s.products.map(item=>item.id===productId?{...item,events:[...(item.events??[]),saved]}:item),transactions:[...created,...s.transactions]};
+    });
 
   const addInvestmentAsset = (asset: Omit<InvestmentAsset, "id" | "status">) => {
     const id = crypto.randomUUID();
@@ -329,6 +347,7 @@ export function useFinance() {
     addProduct,
     deleteProduct,
     archiveProduct,
+    addProductEvent,
     addInvestmentAsset,
     sellInvestmentAsset,
     updateInvestmentPrice,
@@ -350,7 +369,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     transactions: (state.transactions ?? []).map(tx => normalizeTransaction(tx, accounts)),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
-    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized" })),
+    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [] })),
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
     goals: state.goals ?? [],
     hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? [],

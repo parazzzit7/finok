@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { FinancialProductType, InterestCapitalization, InterestFrequency } from "@/lib/types";
+import { Account, FinancialProductType, InterestCapitalization, InterestFrequency } from "@/lib/types";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -19,6 +19,7 @@ export const interestFrequencyLabel = (frequency: InterestFrequency) =>
 
 type Props = {
   initialType?: FinancialProductType;
+  accounts: Account[];
   onSubmit: (product: {
     type: FinancialProductType;
     name: string;
@@ -30,15 +31,18 @@ type Props = {
     startDate: string;
     endDate?: string;
     comment?: string;
+    accountId: string;
   }) => void;
   onClose: () => void;
 };
 
-export function ProductForm({ initialType = "deposit", onSubmit, onClose }: Props) {
+export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClose }: Props) {
   const [type, setType] = useState<FinancialProductType>(initialType);
   const [name, setName] = useState("");
   const [principal, setPrincipal] = useState("");
   const [currency, setCurrency] = useState("RUB");
+  const matchingAccounts = accounts.filter(account => account.currency === currency);
+  const [accountId, setAccountId] = useState(accounts.find(account => account.currency === "RUB")?.id ?? accounts[0]?.id ?? "");
   const [annualRate, setAnnualRate] = useState("");
   const [interestFrequency, setInterestFrequency] = useState<InterestFrequency>("monthly");
   const [capitalization, setCapitalization] = useState<InterestCapitalization>("capitalized");
@@ -52,7 +56,7 @@ export function ProductForm({ initialType = "deposit", onSubmit, onClose }: Prop
     const rate = Number(annualRate.replace(",", "."));
     const trimmedName = name.trim();
 
-    if (!trimmedName || !amount || amount <= 0 || Number.isNaN(rate) || rate < 0 || !startDate) return;
+    if (!trimmedName || !amount || amount <= 0 || Number.isNaN(rate) || rate < 0 || !startDate || !accountId || !matchingAccounts.some(account => account.id === accountId)) return;
     if (endDate && endDate < startDate) return;
 
     onSubmit({
@@ -66,6 +70,7 @@ export function ProductForm({ initialType = "deposit", onSubmit, onClose }: Prop
       startDate,
       endDate: endDate || undefined,
       comment: comment.trim() || undefined
+      ,accountId
     });
     onClose();
   }
@@ -105,11 +110,15 @@ export function ProductForm({ initialType = "deposit", onSubmit, onClose }: Prop
             <input inputMode="decimal" value={principal} onChange={e => setPrincipal(e.target.value)} placeholder="0,00" />
           </label>
           <label>Валюта
-            <select value={currency} onChange={e => setCurrency(e.target.value)}>
+            <select value={currency} onChange={e => { const next=e.target.value;setCurrency(next);setAccountId(accounts.find(account=>account.currency===next)?.id??""); }}>
               {CURRENCIES.map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
         </div>
+
+        <label>{type === "loan" ? "Счёт получения кредита и оплаты" : "Счёт списания для вклада"}
+          <select value={accountId} onChange={e=>setAccountId(e.target.value)}><option value="">Выберите счёт в {currency}</option>{matchingAccounts.map(account=><option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select>
+        </label>
 
         <label>Капитализация процентов
           <select value={capitalization} onChange={e => setCapitalization(e.target.value as InterestCapitalization)}>

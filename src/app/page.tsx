@@ -18,6 +18,8 @@ import { PortfolioOverview } from "@/components/PortfolioOverview";
 import { AdvancedAnalytics, DepositGrowthChart, ForecastBalanceChart } from "@/components/AdvancedAnalytics";
 import { CurrencySettings } from "@/components/CurrencySettings";
 import { CurrencyAnalytics } from "@/components/CurrencyAnalytics";
+import { ProductEventForm } from "@/components/ProductEventForm";
+import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { convertCurrency } from "@/lib/currency";
 import { Account, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
@@ -448,6 +450,7 @@ export default function Home() {
       {showProductForm && (
         <ProductForm
           initialType={showProductForm}
+          accounts={activeAccounts}
           onSubmit={finance.addProduct}
           onClose={() => setShowProductForm(null)}
         />
@@ -704,6 +707,7 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
 
 function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: (type: FinancialProductType) => void }) {
   const [productTab, setProductTab] = useState<FinancialProductType>("loan");
+  const [productEvent, setProductEvent] = useState<{productId:string;type:"deposit_contribution"|"deposit_interest"|"loan_payment"|"early_repayment"}|null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const productStats = finance.state.products.filter(product => !product.archived).map(product => ({
     product,
@@ -741,6 +745,8 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
       </div>
 
       {productTab === "deposit" && <DepositGrowthChart deposits={productStats.filter(item => item.product.type === "deposit").map(item => item.product)} />}
+      {productTab === "deposit" && <ActualDepositChart deposits={filteredStats.map(item=>item.product)} />}
+      {productTab === "loan" && <LoanRepaymentChart loans={filteredStats.map(item=>item.product)} />}
 
       <section className="panel">
         <div className="panel-title">
@@ -783,12 +789,16 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
 
               {product.comment && <small className="product-comment">{product.comment}</small>}
 
+              {product.accountId && <div className="product-event-actions">{product.type==="deposit"?<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_contribution"})}>Пополнить</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_interest"})}>Начислить проценты</button></>:<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"loan_payment"})}>Внести платёж</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"early_repayment"})}>Погасить досрочно</button></>}</div>}
+              {(product.events??[]).length>0&&<details className="product-events"><summary>История движений ({product.events?.length})</summary>{[...(product.events??[])].sort((a,b)=>b.date.localeCompare(a.date)).map(event=><div key={event.id}><span><b>{event.type==="deposit_contribution"?"Пополнение":event.type==="deposit_interest"?"Проценты":event.type==="early_repayment"?"Досрочное погашение":"Платёж"}</b><small>{event.date}</small></span><strong>{formatMoney(event.amount,product.currency)}</strong>{event.type==="loan_payment"||event.type==="early_repayment"?<small>тело {formatMoney(event.principalAmount,product.currency)} · проценты {formatMoney(event.interestAmount,product.currency)}</small>:null}</div>)}</details>}
+
               <div className="product-card-actions"><button className="small-button" onClick={() => finance.archiveProduct(product.id, true)}>В архив</button><button className="delete" onClick={() => { if (confirm(`Удалить продукт «${product.name}»?`)) finance.deleteProduct(product.id); }} aria-label="Удалить"><Trash2 size={16} /></button></div>
             </div>
           ))}
           {!filteredStats.length && <div className="empty">{productTab === "loan" ? "Кредитов пока нет." : "Вкладов пока нет."}</div>}
         </div>
       </section>
+      {productEvent&&(()=>{const product=finance.state.products.find(item=>item.id===productEvent.productId);return product?<ProductEventForm product={product} type={productEvent.type} accounts={finance.state.accounts} onSubmit={event=>finance.addProductEvent(product.id,event)} onClose={()=>setProductEvent(null)}/>:null})()}
     </>
   );
 }
@@ -1064,6 +1074,11 @@ function formatTransferRate(value: number) {
 }
 
 function calculateProductValue(product: FinancialProduct, date: string) {
+  if (product.accountId) {
+    const events=(product.events??[]).filter(event=>event.date<=date);
+    if(product.type==="deposit"){const contributions=events.reduce((sum,event)=>sum+event.principalAmount,0);const interest=events.reduce((sum,event)=>sum+event.interestAmount,0);return{total:product.principal+contributions+interest,interest,periods:events.length};}
+    const principalPaid=events.reduce((sum,event)=>sum+event.principalAmount,0);const interest=events.reduce((sum,event)=>sum+event.interestAmount,0);return{total:Math.max(0,product.principal-principalPaid),interest,periods:events.length};
+  }
   const days = Math.max(0, diffInDays(product.startDate, date));
   const periods = completedInterestPeriods(days, product.interestFrequency);
   const periodsPerYear = interestPeriodsPerYear(product.interestFrequency);

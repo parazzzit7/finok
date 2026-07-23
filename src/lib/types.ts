@@ -109,8 +109,24 @@ export type FinancialProduct = {
   startDate: string;
   endDate?: string;
   comment?: string;
+  accountId?: string;
+  openingTransactionId?: string;
+  events?: FinancialProductEvent[];
   archived?: boolean;
   archivedAt?: string;
+};
+
+export type FinancialProductEvent = {
+  id: string;
+  type: "deposit_contribution" | "deposit_interest" | "loan_payment" | "early_repayment";
+  amount: number;
+  principalAmount: number;
+  interestAmount: number;
+  date: string;
+  accountId?: string;
+  transactionId?: string;
+  interestTransactionId?: string;
+  comment?: string;
 };
 
 export type InvestmentAsset = {
