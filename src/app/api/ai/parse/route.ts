@@ -38,7 +38,14 @@ export async function POST(request: Request) {
       if (response.ok) break;
       if (![400, 403, 404].includes(response.status)) break;
     }
-    if (!response?.ok) return NextResponse.json({ ok: false, fallback: true, error: "AI временно недоступен" }, { status: 503 });
+    if (!response?.ok) {
+      const error = response?.status === 401
+        ? "Ключ OpenAI отклонён"
+        : response?.status === 429
+          ? "Лимит или баланс OpenAI исчерпан"
+          : "AI временно недоступен";
+      return NextResponse.json({ ok: false, fallback: true, error }, { status: 503 });
+    }
     const result = await response.json() as { output_text?: string; output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
     const outputText = result.output_text ?? result.output?.flatMap(item => item.content ?? []).find(item => item.type === "output_text")?.text;
     if (!outputText) throw new Error("Пустой ответ модели");
