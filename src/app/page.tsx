@@ -13,7 +13,7 @@ import { PortfolioPurchaseForm, portfolioAssetIcon, portfolioAssetTypeLabel } fr
 import { PortfolioSaleForm } from "@/components/PortfolioSaleForm";
 import { PortfolioPriceForm } from "@/components/PortfolioPriceForm";
 import { BudgetHistoryChart, OverviewInsights } from "@/components/OverviewInsights";
-import { SettingsPanel } from "@/components/SettingsPanel";
+import { AccountSettings, OverviewSettings } from "@/components/SettingsPanel";
 import { PortfolioOverview } from "@/components/PortfolioOverview";
 import { AdvancedAnalytics, DepositGrowthChart, ForecastBalanceChart } from "@/components/AdvancedAnalytics";
 import { CurrencySettings } from "@/components/CurrencySettings";
@@ -399,7 +399,9 @@ export default function Home() {
 
         {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
 
-        {tab === "settings" && <><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
+        {tab === "settings" && (
+          <SettingsWorkspace finance={finance}/>
+        )}
 
       </section>
 
@@ -490,6 +492,10 @@ export default function Home() {
     </main>
   );
 }
+
+type SettingsSection="overview"|"accounts"|"operations"|"chat"|"forecast"|"additional";
+function SettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){const [section,setSection]=useState<SettingsSection>("overview");const sections:Array<{id:SettingsSection;label:string}>=[{id:"overview",label:"Обзор"},{id:"accounts",label:"Счета"},{id:"operations",label:"Операции"},{id:"chat",label:"Чат"},{id:"forecast",label:"Прогноз"},{id:"additional",label:"Дополнительные"}];return <div className="settings-workspace"><nav className="settings-section-tabs">{sections.map(item=><button className={section===item.id?"active":""} onClick={()=>setSection(item.id)} key={item.id}>{item.label}</button>)}</nav><div className="settings-section-content">{section==="overview"&&<OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/>} {section==="chat"&&<SettingsInfo title="Настройки чата" text="Чат показывает распознанные поля, уверенность и запрашивает подтверждение перед созданием операций. Категории назначаются правилами из раздела «Операции»."/>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="additional"&&<AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/>}</div><div className="standalone-settings"><div className="panel-title"><div><h2>Резервное копирование</h2><small>Этот блок доступен независимо от выбранного раздела настроек</small></div></div><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></div></div>}
+function SettingsInfo({title,text}:{title:string;text:string}){return <section className="panel settings-info"><div className="panel-title"><div><h2>{title}</h2><small>{text}</small></div></div></section>}
 
 function Accounts({
   finance,
