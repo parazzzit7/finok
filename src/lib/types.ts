@@ -163,6 +163,7 @@ export type FinancialProduct = {
   archivedAt?: string;
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
+  rateHistory?: Array<{date:string;annualRate:number}>;
 };
 
 export type FinancialProductEvent = {

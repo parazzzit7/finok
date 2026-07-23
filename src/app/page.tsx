@@ -23,6 +23,7 @@ import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { CategoryManager } from "@/components/CategoryManager";
 import { FinancialPlanning } from "@/components/FinancialPlanning";
+import { calculateProductValue } from "@/lib/productMath";
 import { convertCurrency } from "@/lib/currency";
 import { Account, AccountReconciliation, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
@@ -1112,36 +1113,6 @@ function formatQuantity(value: number) {
 
 function formatTransferRate(value: number) {
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 6 }).format(value);
-}
-
-function calculateProductValue(product: FinancialProduct, date: string) {
-  if (product.accountId) {
-    const events=(product.events??[]).filter(event=>event.date<=date);
-    if(product.type==="deposit"){const contributions=events.reduce((sum,event)=>sum+event.principalAmount,0);const interest=events.reduce((sum,event)=>sum+event.interestAmount,0);return{total:product.principal+contributions+interest,interest,periods:events.length};}
-    const principalPaid=events.reduce((sum,event)=>sum+event.principalAmount,0);const interest=events.reduce((sum,event)=>sum+event.interestAmount,0);return{total:Math.max(0,product.principal-principalPaid),interest,periods:events.length};
-  }
-  const days = Math.max(0, diffInDays(product.startDate, date));
-  const periods = completedInterestPeriods(days, product.interestFrequency);
-  const periodsPerYear = interestPeriodsPerYear(product.interestFrequency);
-  const ratePerPeriod = product.annualRate / 100 / periodsPerYear;
-  const total = product.capitalization === "simple"
-    ? product.principal * (1 + ratePerPeriod * periods)
-    : product.principal * Math.pow(1 + ratePerPeriod, periods);
-  const interest = Math.max(0, total - product.principal);
-
-  return { total, interest, periods };
-}
-
-function completedInterestPeriods(days: number, frequency: InterestFrequency) {
-  if (frequency === "daily") return days;
-  if (frequency === "monthly") return Math.floor(days / 30);
-  return Math.floor(days / 365);
-}
-
-function interestPeriodsPerYear(frequency: InterestFrequency) {
-  if (frequency === "daily") return 365;
-  if (frequency === "monthly") return 12;
-  return 1;
 }
 
 function diffInDays(from: string, to: string) {
