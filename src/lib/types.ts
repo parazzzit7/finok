@@ -119,7 +119,13 @@ export type Forecast = {
   startDate: string;
   endDate?: string;
   comment?: string;
+  isSubscription?: boolean;
+  subscriptionStatus?: "active" | "paused" | "cancelled";
+  previousAmount?: number;
+  occurrenceActions?: ForecastOccurrenceAction[];
 };
+
+export type ForecastOccurrenceAction = { id:string; occurrenceDate:string; action:"completed"|"skipped"|"postponed"; actualAmount?:number; actualDate?:string; transactionId?:string; createdAt:string };
 
 export type FinancialProduct = {
   id: string;

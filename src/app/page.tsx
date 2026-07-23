@@ -608,6 +608,7 @@ function ReconciliationHistory({account,reconciliations}:{account:Account;reconc
 function reconciliationLabel(status:string){return status==="matched"?"Совпадает":status==="discrepancy"?"Есть расхождение":status==="fixed"?"Исправлено":"Не сверено"}
 
 function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: () => void }) {
+  const [forecastTab,setForecastTab]=useState<"events"|"subscriptions">("events");
   const [daysInput, setDaysInput] = useState("90");
   const [showForecastFilters, setShowForecastFilters] = useState(false);
   const forecastDays = clampForecastDays(daysInput);
@@ -623,9 +624,17 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
   const forecastExpense = occurrences
     .filter(item => item.forecast.type === "expense")
     .reduce((sum, item) => sum + item.forecast.amount, 0);
+  const subscriptions=finance.state.forecasts.filter(item=>item.isSubscription&&item.type==="expense");
+  const monthlyIncome=finance.state.transactions.filter(item=>item.type==="income"&&item.recordStatus!=="cancelled"&&item.date>=addMonths(today,-3)).reduce((sum,item)=>sum+(item.baseAmount??item.amount),0)/3;
+  const subscriptionMonthlyBase=subscriptions.filter(item=>item.subscriptionStatus==="active").reduce((sum,item)=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);const monthly=forecastMonthlyAmount(item);return sum+(convertCurrency(monthly,account?.currency??"RUB","RUB",today,finance.state.exchangeRates)??0)},0);
+  const suggestions=subscriptionSuggestions(finance.state.transactions,finance.state.forecasts,today);
 
   return (
     <>
+      <div className="subtabs"><button className={forecastTab==="events"?"active":""} onClick={()=>setForecastTab("events")}>События</button><button className={forecastTab==="subscriptions"?"active":""} onClick={()=>setForecastTab("subscriptions")}>Подписки</button></div>
+      {forecastTab==="subscriptions"&&<><div className="summary-grid"><article className="summary primary-card"><span>Подписки в месяц</span><strong>{formatMoney(subscriptionMonthlyBase)}</strong></article><article className="summary"><span>Стоимость в год</span><strong>{formatMoney(subscriptionMonthlyBase*12)}</strong></article><article className="summary"><span>Доля от дохода</span><strong>{monthlyIncome>0?`${(subscriptionMonthlyBase/monthlyIncome*100).toFixed(1)}%`:"—"}</strong></article></div><section className="panel"><div className="panel-title"><div><h2>Подписки и регулярные платежи</h2><small>Только активные учитываются в итогах</small></div><button className="small-button" onClick={onAdd}><Plus size={16}/>Добавить</button></div><div className="subscription-list">{subscriptions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);const next=forecastOccurrences([item],today,addMonths(today,24))[0]?.date;const monthly=forecastMonthlyAmount(item);const growth=item.previousAmount&&item.previousAmount>0?(item.amount/item.previousAmount-1)*100:undefined;return <div className="subscription-card" key={item.id}><div><strong>{item.comment||"Регулярный платёж"}</strong><small>{repeatLabel(item.repeat)} · следующее списание {next?formatDate(next):"не запланировано"}</small><small>{account?.name??"Счёт не найден"}</small></div><div><b>{formatMoney(monthly,account?.currency)} / мес.</b><small>{formatMoney(monthly*12,account?.currency)} / год{growth!==undefined?` · рост ${growth>=0?"+":""}${growth.toFixed(1)}%`:" · рост не задан"}</small><select value={item.subscriptionStatus??"active"} onChange={event=>finance.setSubscriptionStatus(item.id,event.target.value as "active"|"paused"|"cancelled")}><option value="active">Активна</option><option value="paused">Приостановлена</option><option value="cancelled">Отменена</option></select></div></div>})}{!subscriptions.length&&<div className="empty">Подписок пока нет. Отметьте регулярный расход при создании прогноза.</div>}</div></section>{suggestions.length>0&&<section className="panel"><div className="panel-title"><div><h2>Возможные подписки</h2><small>Похожие расходы повторялись минимум в трёх месяцах</small></div></div><div className="subscription-list">{suggestions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);return <div className="subscription-card" key={item.key}><div><strong>{item.title}</strong><small>{item.months} мес. · средняя сумма {formatMoney(item.amount,account?.currency)}</small></div><button className="small-button" onClick={()=>finance.addForecast({type:"expense",repeat:"monthly",amount:item.amount,accountId:item.accountId,categoryId:item.categoryId,startDate:addMonths(item.lastDate,1),comment:item.title,isSubscription:true,subscriptionStatus:"active"})}>Добавить как подписку</button></div>})}</div></section>}</>}
+
+      {forecastTab==="events"&&<>
       <div className="filter-toggle-row">
         <button
           className={showForecastFilters ? "small-button active" : "small-button"}
@@ -716,6 +725,7 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
                     <small>{category?.icon} {item.forecast.comment || category?.name || "Без категории"} · {account?.name}</small>
                   </div>
                   <b className={item.forecast.type}>{item.forecast.type === "income" ? "+" : "−"} {formatMoney(item.forecast.amount, account?.currency)}</b>
+                  {(()=>{const decision=item.forecast.occurrenceActions?.find(action=>action.occurrenceDate===item.date);if(decision?.action==="completed"||decision?.action==="skipped")return <small className={`occurrence-status ${decision.action}`}>{decision.action==="completed"?"Операция создана":"Пропущено"}</small>;const plannedDate=decision?.actualDate??item.date;return <><small className={`occurrence-status ${decision?.action??"pending"}`}>{decision?`Перенесено на ${formatDate(plannedDate)}`:"Ожидает подтверждения"}</small><div className="occurrence-actions"><button className="small-button" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,plannedDate)}>Подтвердить</button><button className="small-button" onClick={()=>{const amount=prompt("Фактическая сумма",String(item.forecast.amount));const date=prompt("Фактическая дата",plannedDate);if(amount&&date&&Number(amount)>0)finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",Number(amount),date)}}>Изменить</button><button className="small-button" onClick={()=>{const date=prompt("Перенести на дату",addDays(plannedDate,1));if(date)finance.resolveForecastOccurrence(item.forecast.id,item.date,"postponed",undefined,date)}}>Перенести</button><button className="small-button" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"skipped")}>Пропустить</button></div></>})()}
                 </div>
               );
             })}
@@ -723,6 +733,7 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
           </div>
         </section>
       </div>
+      </>}
     </>
   );
 }
@@ -1142,7 +1153,7 @@ function clampForecastDays(value: string) {
 }
 
 function forecastOccurrences(forecasts: Forecast[], from: string, to: string) {
-  return forecasts.flatMap(forecast => {
+  return forecasts.filter(forecast=>forecast.subscriptionStatus!=="paused"&&forecast.subscriptionStatus!=="cancelled").flatMap(forecast => {
     if (forecast.repeat === "once") {
       return forecast.startDate >= from && forecast.startDate <= to ? [{ forecast, date: forecast.startDate }] : [];
     }
@@ -1161,6 +1172,9 @@ function forecastOccurrences(forecasts: Forecast[], from: string, to: string) {
     return dates;
   });
 }
+
+function forecastMonthlyAmount(forecast:Forecast){if(forecast.repeat==="weekly")return forecast.amount*52/12;if(forecast.repeat==="yearly")return forecast.amount/12;return forecast.amount}
+function subscriptionSuggestions(transactions:Transaction[],forecasts:Forecast[],today:string){const from=addMonths(today,-6);const groups=new Map<string,{key:string;title:string;accountId:string;categoryId?:string;amounts:number[];months:Set<string>;lastDate:string}>();for(const tx of transactions){if(tx.type!=="expense"||tx.recordStatus==="cancelled"||tx.date<from)continue;const title=(tx.title||tx.comment||tx.categoryId||"").trim();if(!title)continue;const key=`${tx.accountId}:${tx.categoryId??""}:${title.toLocaleLowerCase("ru-RU")}`;const group=groups.get(key)??{key,title,accountId:tx.accountId,categoryId:tx.categoryId,amounts:[],months:new Set<string>(),lastDate:tx.date};group.amounts.push(tx.amount);group.months.add(tx.date.slice(0,7));if(tx.date>group.lastDate)group.lastDate=tx.date;groups.set(key,group)}const existing=new Set(forecasts.filter(item=>item.isSubscription).map(item=>(item.comment??"").toLocaleLowerCase("ru-RU")));return [...groups.values()].filter(item=>item.months.size>=3&&!existing.has(item.title.toLocaleLowerCase("ru-RU"))).map(item=>({...item,months:item.months.size,amount:item.amounts.reduce((sum,value)=>sum+value,0)/item.amounts.length})).slice(0,5)}
 
 function addRepeatInterval(date: string, repeat: Forecast["repeat"]) {
   if (repeat === "weekly") return addDays(date, 7);

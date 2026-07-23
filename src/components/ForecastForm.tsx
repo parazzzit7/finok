@@ -15,6 +15,9 @@ type Props = {
     startDate: string;
     endDate?: string;
     comment?: string;
+    isSubscription?: boolean;
+    subscriptionStatus?: "active";
+    previousAmount?: number;
   }) => void;
   onClose: () => void;
 };
@@ -38,6 +41,8 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
+  const [isSubscription,setIsSubscription]=useState(false);
+  const [previousAmount,setPreviousAmount]=useState("");
 
   const filteredCategories = useMemo(
     () => categories.filter(category => category.type === type),
@@ -60,6 +65,9 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
       startDate,
       endDate: repeat === "once" ? undefined : endDate || undefined,
       comment: comment.trim() || undefined
+      ,isSubscription:type==="expense"&&repeat!=="once"&&isSubscription
+      ,subscriptionStatus:type==="expense"&&repeat!=="once"&&isSubscription?"active":undefined
+      ,previousAmount:previousAmount&&Number(previousAmount)>0?Number(previousAmount):undefined
     });
     onClose();
   }
@@ -126,6 +134,8 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
         <label>Комментарий
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
         </label>
+
+        {type==="expense"&&repeat!=="once"&&<><label className="check-row"><input type="checkbox" checked={isSubscription} onChange={e=>setIsSubscription(e.target.checked)}/>Это подписка или регулярный платёж</label>{isSubscription&&<label>Предыдущая стоимость<input inputMode="decimal" value={previousAmount} onChange={e=>setPreviousAmount(e.target.value.replace(",","."))} placeholder="Для расчёта роста цены"/></label>}</>}
 
         <button className="primary" type="submit">Сохранить прогноз</button>
       </form>
