@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, Budget, Category, FinanceState, FinancialGoal, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, AccountType, Budget, Category, DashboardWidgetId, FinanceState, FinancialGoal, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
 import { accountBalance } from "@/lib/money";
 
 const STORAGE_KEY = "finok-state-v1";
@@ -173,6 +173,17 @@ export function useFinance() {
   const deleteGoal = (id: string) =>
     setState(s => ({ ...s, goals: s.goals.filter(goal => goal.id !== id) }));
 
+  const setDashboardWidgetVisible = (widget: DashboardWidgetId, visible: boolean) =>
+    setState(s => ({
+      ...s,
+      hiddenDashboardWidgets: visible
+        ? s.hiddenDashboardWidgets.filter(item => item !== widget)
+        : Array.from(new Set([...s.hiddenDashboardWidgets, widget]))
+    }));
+
+  const showAllDashboardWidgets = () =>
+    setState(s => ({ ...s, hiddenDashboardWidgets: [] }));
+
   const addForecast = (forecast: Omit<Forecast, "id">) =>
     setState(s => ({ ...s, forecasts: [{ ...forecast, id: crypto.randomUUID() }, ...s.forecasts] }));
 
@@ -259,6 +270,8 @@ export function useFinance() {
     setCategoryExpenseKind,
     addGoal,
     deleteGoal,
+    setDashboardWidgetVisible,
+    showAllDashboardWidgets,
     addForecast,
     deleteForecast,
     addProduct,
@@ -285,7 +298,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     forecasts: state.forecasts ?? [],
     products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized" })),
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
-    goals: state.goals ?? []
+    goals: state.goals ?? [],
+    hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? []
   };
 }
 

@@ -3,7 +3,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Plus, Trash2 } from "lucide-react";
-import { Account, Budget, Category, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, Budget, Category, DashboardWidgetId, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 
 type Props = {
@@ -17,15 +17,18 @@ type Props = {
   onAddGoal: (goal: Omit<FinancialGoal, "id">) => void;
   onDeleteGoal: (id: string) => void;
   onSetExpenseKind: (id: string, kind: "fixed" | "variable") => void;
+  visibleWidgets: DashboardWidgetId[];
 };
 
 export function OverviewInsights(props: Props) {
+  const visible = new Set(props.visibleWidgets);
+  if (!["cashflow", "expenseKinds", "investments", "goals"].some(widget => visible.has(widget as DashboardWidgetId))) return null;
   return (
     <div className="insights-grid">
-      <CashFlowChart transactions={props.transactions} />
-      <ExpenseKindChart categories={props.categories} transactions={props.periodTransactions} onSetKind={props.onSetExpenseKind} />
-      <InvestmentYieldChart portfolio={props.portfolio} />
-      <GoalsChart accounts={props.accounts} balances={props.balances} goals={props.goals} onAdd={props.onAddGoal} onDelete={props.onDeleteGoal} />
+      {visible.has("cashflow") && <CashFlowChart transactions={props.transactions} />}
+      {visible.has("expenseKinds") && <ExpenseKindChart categories={props.categories} transactions={props.periodTransactions} onSetKind={props.onSetExpenseKind} />}
+      {visible.has("investments") && <InvestmentYieldChart portfolio={props.portfolio} />}
+      {visible.has("goals") && <GoalsChart accounts={props.accounts} balances={props.balances} goals={props.goals} onAdd={props.onAddGoal} onDelete={props.onDeleteGoal} />}
     </div>
   );
 }

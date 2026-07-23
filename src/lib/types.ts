@@ -6,6 +6,7 @@ export type InterestFrequency = "daily" | "monthly" | "yearly";
 export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
+export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget";
 
 export type Account = {
   id: string;
@@ -142,4 +143,5 @@ export type FinanceState = {
   products: FinancialProduct[];
   portfolio: InvestmentAsset[];
   goals: FinancialGoal[];
+  hiddenDashboardWidgets: DashboardWidgetId[];
 };
