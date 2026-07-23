@@ -9,6 +9,21 @@ export const formatMoney = (value: number, currency = "RUB") =>
 
 export const transactionBaseAmount = (tx: Transaction) => tx.baseAmount ?? tx.amount;
 
+export function convertViaRub(amount: number, sourceRateToRub: number, targetRateToRub: number) {
+  if (!Number.isFinite(amount) || !Number.isFinite(sourceRateToRub) || !Number.isFinite(targetRateToRub) || targetRateToRub <= 0) return 0;
+  return amount * sourceRateToRub / targetRateToRub;
+}
+
+export function investmentPurchaseDebit(asset: InvestmentAsset) {
+  if (asset.purchaseAccountAmount !== undefined) return asset.purchaseAccountAmount;
+  return asset.purchaseAmount + asset.purchaseCommission;
+}
+
+export function investmentSaleCredit(asset: InvestmentAsset) {
+  if (asset.saleAccountAmount !== undefined) return asset.saleAccountAmount;
+  return (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
+}
+
 export function transactionAccountBaseAmount(tx: Transaction, accountId: string) {
   const parts = tx.parts ?? [];
   if (parts.length) {
@@ -46,9 +61,9 @@ export function accountBalance(account: Account, transactions: Transaction[], in
   }, account.initialBalance);
 
   return investments.reduce((balance, asset) => {
-    if (asset.purchaseAccountId === account.id) balance -= asset.purchaseAmount + asset.purchaseCommission;
+    if (asset.purchaseAccountId === account.id) balance -= investmentPurchaseDebit(asset);
     if (asset.status === "sold" && asset.saleAccountId === account.id) {
-      balance += (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
+      balance += investmentSaleCredit(asset);
     }
     return balance;
   }, transactionBalance);

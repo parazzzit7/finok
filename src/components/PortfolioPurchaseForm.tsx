@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { Account, PortfolioAssetType } from "@/lib/types";
+import { convertViaRub, formatMoney } from "@/lib/money";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -26,6 +27,12 @@ type Props = {
     name: string;
     purchaseAmount: number;
     purchaseCommission: number;
+    purchaseCommissionCurrency: string;
+    purchaseExchangeRate: number;
+    purchaseCommissionExchangeRate: number;
+    purchaseAccountExchangeRate: number;
+    purchaseAccountAmount: number;
+    purchaseBaseAmount: number;
     purchaseAccountId: string;
     currency: string;
     purchaseDate: string;
@@ -41,6 +48,10 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
   const [commission, setCommission] = useState("");
   const [purchaseAccountId, setPurchaseAccountId] = useState(accounts[0]?.id ?? "");
   const [currency, setCurrency] = useState("RUB");
+  const [commissionCurrency, setCommissionCurrency] = useState("RUB");
+  const [purchaseRate, setPurchaseRate] = useState("1");
+  const [commissionRate, setCommissionRate] = useState("1");
+  const [accountRate, setAccountRate] = useState(accounts[0]?.currency === "RUB" ? "1" : "");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [comment, setComment] = useState("");
 
@@ -49,14 +60,26 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
     const numericAmount = Number(amount.replace(",", "."));
     const numericCommission = Number((commission || "0").replace(",", "."));
     const trimmedName = name.trim();
+    const numericPurchaseRate = currency === "RUB" ? 1 : Number(purchaseRate.replace(",", "."));
+    const numericCommissionRate = commissionCurrency === "RUB" ? 1 : Number(commissionRate.replace(",", "."));
+    const account = accounts.find(item => item.id === purchaseAccountId);
+    const numericAccountRate = account?.currency === "RUB" ? 1 : account?.currency === currency ? numericPurchaseRate : Number(accountRate.replace(",", "."));
 
-    if (!trimmedName || !numericAmount || numericAmount <= 0 || Number.isNaN(numericCommission) || numericCommission < 0 || !purchaseAccountId) return;
+    if (!trimmedName || !numericAmount || numericAmount <= 0 || Number.isNaN(numericCommission) || numericCommission < 0 || !purchaseAccountId || !numericPurchaseRate || !numericCommissionRate || !numericAccountRate) return;
+    const purchaseAccountAmount = convertViaRub(numericAmount, numericPurchaseRate, numericAccountRate)
+      + convertViaRub(numericCommission, numericCommissionRate, numericAccountRate);
 
     onSubmit({
       assetType,
       name: trimmedName,
       purchaseAmount: numericAmount,
       purchaseCommission: numericCommission,
+      purchaseCommissionCurrency: commissionCurrency,
+      purchaseExchangeRate: numericPurchaseRate,
+      purchaseCommissionExchangeRate: numericCommissionRate,
+      purchaseAccountExchangeRate: numericAccountRate,
+      purchaseAccountAmount,
+      purchaseBaseAmount: numericAmount * numericPurchaseRate + numericCommission * numericCommissionRate,
       purchaseAccountId,
       currency,
       purchaseDate: date,
@@ -64,6 +87,16 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
     });
     onClose();
   }
+
+  const account = accounts.find(item => item.id === purchaseAccountId);
+  const numericAmount = Number(amount.replace(",", ".")) || 0;
+  const numericCommission = Number(commission.replace(",", ".")) || 0;
+  const previewPurchaseRate = currency === "RUB" ? 1 : Number(purchaseRate.replace(",", ".")) || 0;
+  const previewAccountRate = account?.currency === "RUB" ? 1 : account?.currency === currency ? previewPurchaseRate : Number(accountRate.replace(",", ".")) || 0;
+  const previewCommissionRate = commissionCurrency === "RUB" ? 1 : Number(commissionRate.replace(",", ".")) || 0;
+  const debitPreview = previewAccountRate
+    ? convertViaRub(numericAmount, previewPurchaseRate, previewAccountRate) + convertViaRub(numericCommission, previewCommissionRate, previewAccountRate)
+    : 0;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -92,25 +125,51 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
         </label>
 
         <div className="form-grid">
-          <label>Сумма покупки
+          <label>Сумма покупки ({currency})
             <input inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0,00" />
           </label>
-          <label>Комиссия
+          <label>Комиссия ({commissionCurrency})
             <input inputMode="decimal" value={commission} onChange={e => setCommission(e.target.value)} placeholder="0,00" />
           </label>
         </div>
 
         <div className="form-grid">
           <label>Списать со счёта
-            <select value={purchaseAccountId} onChange={e => setPurchaseAccountId(e.target.value)}>
+            <select value={purchaseAccountId} onChange={e => {
+              const next = accounts.find(item => item.id === e.target.value);
+              setPurchaseAccountId(e.target.value);
+              setAccountRate(next?.currency === "RUB" ? "1" : "");
+            }}>
               {accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}
             </select>
           </label>
           <label>Валюта расчёта
-            <select value={currency} onChange={e => setCurrency(e.target.value)}>
+            <select value={currency} onChange={e => { setCurrency(e.target.value); setPurchaseRate(e.target.value === "RUB" ? "1" : ""); }}>
               {CURRENCIES.map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
+        </div>
+
+        <div className="form-grid">
+          <label>Валюта комиссии
+            <select value={commissionCurrency} onChange={e => { setCommissionCurrency(e.target.value); setCommissionRate(e.target.value === "RUB" ? "1" : ""); }}>
+              {CURRENCIES.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          {currency !== "RUB" && <label>1 {currency} в RUB
+            <input inputMode="decimal" value={purchaseRate} onChange={e => setPurchaseRate(e.target.value)} placeholder="Например, 90" />
+          </label>}
+          {commissionCurrency !== "RUB" && <label>1 {commissionCurrency} в RUB
+            <input inputMode="decimal" value={commissionRate} onChange={e => setCommissionRate(e.target.value)} placeholder="Например, 90" />
+          </label>}
+          {account?.currency !== "RUB" && account?.currency !== currency && <label>1 {account?.currency} в RUB
+            <input inputMode="decimal" value={accountRate} onChange={e => setAccountRate(e.target.value)} placeholder="Например, 90" />
+          </label>}
+        </div>
+
+        <div className="base-total">
+          <span>Будет списано со счёта</span>
+          <strong>{formatMoney(debitPreview, account?.currency ?? "RUB")}</strong>
         </div>
 
         <label>Дата покупки

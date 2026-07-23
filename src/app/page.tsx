@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Target } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
-import { formatMoney, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
+import { formatMoney, investmentPurchaseDebit, investmentSaleCredit, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
 import { Analytics } from "@/components/Analytics";
 import { AccountForm, ACCOUNT_TYPES } from "@/components/AccountForm";
@@ -795,14 +795,14 @@ function Portfolio({
   const filteredPortfolio = typePortfolio.filter(asset => asset.status === statusTab);
   const investmentEvents = typePortfolio
     .flatMap(asset => [
-      { id: `${asset.id}-buy`, kind: "buy" as const, date: asset.purchaseDate, label: "Покупка актива", asset, amount: -(asset.purchaseAmount + asset.purchaseCommission) },
+      { id: `${asset.id}-buy`, kind: "buy" as const, date: asset.purchaseDate, label: "Покупка актива", asset, amount: -(asset.purchaseBaseAmount ?? asset.purchaseAmount + asset.purchaseCommission) },
       ...(asset.status === "sold" && asset.saleDate
-        ? [{ id: `${asset.id}-sell`, kind: "sell" as const, date: asset.saleDate, label: "Продажа актива", asset, amount: (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0) }]
+        ? [{ id: `${asset.id}-sell`, kind: "sell" as const, date: asset.saleDate, label: "Продажа актива", asset, amount: asset.saleBaseAmount ?? (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0) }]
         : [])
     ])
     .sort((a, b) => b.date.localeCompare(a.date));
-  const totalPurchase = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseAmount, 0);
-  const totalCommission = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseCommission + (asset.saleCommission ?? 0), 0);
+  const totalPurchase = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseAmount * (asset.purchaseExchangeRate ?? 1), 0);
+  const totalCommission = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseCommission * (asset.purchaseCommissionExchangeRate ?? 1) + (asset.saleCommission ?? 0) * (asset.saleCommissionExchangeRate ?? 1), 0);
   const totalResult = filteredPortfolio
     .filter(asset => asset.status === "sold")
     .reduce((sum, asset) => sum + investmentResult(asset).profit, 0);
@@ -854,8 +854,8 @@ function Portfolio({
               const result = investmentResult(asset);
               const purchaseAccount = finance.state.accounts.find(account => account.id === asset.purchaseAccountId);
               const saleAccount = finance.state.accounts.find(account => account.id === asset.saleAccountId);
-              const debitTotal = asset.purchaseAmount + asset.purchaseCommission;
-              const creditTotal = (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
+              const debitTotal = investmentPurchaseDebit(asset);
+              const creditTotal = investmentSaleCredit(asset);
 
               return (
                 <div className="portfolio-card" key={asset.id}>
@@ -874,7 +874,7 @@ function Portfolio({
                     </div>
                     <div>
                       <span>Комиссия покупки</span>
-                      <b>{formatMoney(asset.purchaseCommission, asset.currency)}</b>
+                      <b>{formatMoney(asset.purchaseCommission, asset.purchaseCommissionCurrency ?? asset.currency)}</b>
                     </div>
                     {asset.quantity !== undefined && (
                       <div>
@@ -884,7 +884,7 @@ function Portfolio({
                     )}
                     <div>
                       <span>Итого списано</span>
-                      <b>{formatMoney(debitTotal, asset.currency)}</b>
+                      <b>{formatMoney(debitTotal, purchaseAccount?.currency ?? asset.currency)}</b>
                     </div>
                     <div>
                       <span>Счёт покупки</span>
@@ -898,15 +898,15 @@ function Portfolio({
                       <>
                         <div>
                           <span>Стоимость продажи</span>
-                          <b>{formatMoney(asset.saleAmount ?? 0, asset.currency)}</b>
+                          <b>{formatMoney(asset.saleAmount ?? 0, asset.saleCurrency ?? asset.currency)}</b>
                         </div>
                         <div>
                           <span>Комиссия продажи</span>
-                          <b>{formatMoney(asset.saleCommission ?? 0, asset.currency)}</b>
+                          <b>{formatMoney(asset.saleCommission ?? 0, asset.saleCommissionCurrency ?? asset.saleCurrency ?? asset.currency)}</b>
                         </div>
                         <div>
                           <span>Итого поступило</span>
-                          <b>{formatMoney(creditTotal, asset.currency)}</b>
+                          <b>{formatMoney(creditTotal, saleAccount?.currency ?? asset.saleCurrency ?? asset.currency)}</b>
                         </div>
                         <div>
                           <span>Счёт продажи</span>
@@ -918,7 +918,7 @@ function Portfolio({
                         </div>
                         <div>
                           <span>{result.profit >= 0 ? "Прибыль" : "Убыток"}</span>
-                          <b className={result.profit >= 0 ? "income" : "expense"}>{formatMoney(result.profit, asset.currency)}</b>
+                          <b className={result.profit >= 0 ? "income" : "expense"}>{formatMoney(result.profit)}</b>
                         </div>
                         <div>
                           <span>Доходность</span>
@@ -953,12 +953,15 @@ function Portfolio({
             {investmentEvents.map(event => {
               const result = investmentResult(event.asset);
               const commission = event.kind === "buy" ? event.asset.purchaseCommission : event.asset.saleCommission ?? 0;
+              const commissionCurrency = event.kind === "buy" ? event.asset.purchaseCommissionCurrency ?? event.asset.currency : event.asset.saleCommissionCurrency ?? event.asset.saleCurrency ?? event.asset.currency;
+              const eventAccount = finance.state.accounts.find(account => account.id === (event.kind === "buy" ? event.asset.purchaseAccountId : event.asset.saleAccountId));
+              const accountAmount = event.kind === "buy" ? investmentPurchaseDebit(event.asset) : investmentSaleCredit(event.asset);
 
               return (
                 <div className="investment-event" key={event.id}>
                   <div className="investment-event-head">
                     <span>{portfolioAssetIcon(event.asset.assetType)} {event.label}</span>
-                    <b className={event.amount >= 0 ? "income" : "expense"}>{formatMoney(event.amount, event.asset.currency)}</b>
+                    <b className={event.amount >= 0 ? "income" : "expense"}>{formatMoney(event.amount)}</b>
                   </div>
                   <div className="investment-event-values">
                     <div>
@@ -967,7 +970,7 @@ function Portfolio({
                     </div>
                     <div>
                       <span>{event.kind === "buy" ? "Стоимость покупки" : "Стоимость продажи"}</span>
-                      <b>{formatMoney(event.kind === "buy" ? event.asset.purchaseAmount : event.asset.saleAmount ?? 0, event.asset.currency)}</b>
+                      <b>{formatMoney(event.kind === "buy" ? event.asset.purchaseAmount : event.asset.saleAmount ?? 0, event.kind === "buy" ? event.asset.currency : event.asset.saleCurrency ?? event.asset.currency)}</b>
                     </div>
                     {event.asset.quantity !== undefined && (
                       <div>
@@ -977,16 +980,16 @@ function Portfolio({
                     )}
                     <div>
                       <span>Комиссия</span>
-                      <b>{formatMoney(commission, event.asset.currency)}</b>
+                      <b>{formatMoney(commission, commissionCurrency)}</b>
                     </div>
                     <div>
                       <span>{event.kind === "buy" ? "Итого списано" : "Итого поступило"}</span>
-                      <b>{formatMoney(Math.abs(event.amount), event.asset.currency)}</b>
+                      <b>{formatMoney(accountAmount, eventAccount?.currency ?? event.asset.currency)}</b>
                     </div>
                     {event.kind === "sell" && (
                       <div>
                         <span>{result.profit >= 0 ? "Прибыль" : "Убыток"}</span>
-                        <b className={result.profit >= 0 ? "income" : "expense"}>{formatMoney(result.profit, event.asset.currency)}</b>
+                        <b className={result.profit >= 0 ? "income" : "expense"}>{formatMoney(result.profit)}</b>
                       </div>
                     )}
                     <div>
@@ -1006,8 +1009,8 @@ function Portfolio({
 }
 
 function investmentResult(asset: InvestmentAsset) {
-  const invested = asset.purchaseAmount + asset.purchaseCommission;
-  const returned = (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
+  const invested = asset.purchaseBaseAmount ?? asset.purchaseAmount + asset.purchaseCommission;
+  const returned = asset.saleBaseAmount ?? (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
   const profit = asset.status === "sold" ? returned - invested : 0;
   const yieldPercent = invested ? (profit / invested) * 100 : 0;
 

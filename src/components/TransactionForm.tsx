@@ -9,7 +9,9 @@ type DraftPart = {
   id: string;
   accountId: string;
   amount: string;
-  exchangeRate: string;
+  currency: string;
+  sourceRate: string;
+  accountRate: string;
   direction: "in" | "out";
 };
 
@@ -40,14 +42,16 @@ export function TransactionForm({ accounts, categories, initialTransaction, onSu
   const initialParts = initialTransaction?.parts?.map(part => ({
     id: part.id,
     accountId: part.accountId,
-    amount: String(part.amount),
-    exchangeRate: String(part.exchangeRate),
+    amount: String(part.inputAmount ?? part.amount),
+    currency: part.inputCurrency ?? part.currency,
+    sourceRate: String(part.inputCurrency === "RUB" ? 1 : part.baseAmount / (part.inputAmount ?? part.amount)),
+    accountRate: String(part.exchangeRate),
     direction: part.direction
   }));
   const [type, setType] = useState<Exclude<TransactionType, "investment">>(initialType);
   const [parts, setParts] = useState<DraftPart[]>(
     initialParts?.filter(part => part.direction !== "in" || initialType !== "transfer") ?? [
-      { id: crypto.randomUUID(), accountId: firstAccount, amount: "", exchangeRate: "1", direction: "out" }
+      { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: accounts[0]?.currency ?? "RUB", sourceRate: accounts[0]?.currency === "RUB" ? "1" : "", accountRate: accounts[0]?.currency === "RUB" ? "1" : "", direction: "out" }
     ]
   );
   const [destinationPart, setDestinationPart] = useState<DraftPart>(
@@ -55,7 +59,9 @@ export function TransactionForm({ accounts, categories, initialTransaction, onSu
       id: crypto.randomUUID(),
       accountId: secondAccount,
       amount: "",
-      exchangeRate: "1",
+      currency: accounts[1]?.currency ?? "RUB",
+      sourceRate: accounts[1]?.currency === "RUB" ? "1" : "",
+      accountRate: accounts[1]?.currency === "RUB" ? "1" : "",
       direction: "in"
     }
   );
@@ -73,9 +79,15 @@ export function TransactionForm({ accounts, categories, initialTransaction, onSu
 
   const normalizedParts = useMemo(() => {
     const activeParts = type === "transfer" ? calculatedTransferParts(parts[0], destinationPart, transferRate, accounts, lastTransferInput) : parts;
-    return activeParts
+    const normalized = activeParts
       .map(part => toOperationPart(part, accounts))
       .filter((part): part is OperationPart => Boolean(part));
+    if (type !== "transfer") return normalized;
+    const rubPart = normalized.find(part => part.currency === "RUB");
+    const transferBase = rubPart?.amount ?? normalized.find(part => part.direction === "out")?.baseAmount;
+    return transferBase
+      ? normalized.map(part => ({ ...part, baseAmount: transferBase, exchangeRate: transferBase / part.amount }))
+      : normalized;
   }, [accounts, destinationPart, lastTransferInput, parts, transferRate, type]);
 
   const baseAmount = normalizedParts
@@ -87,7 +99,8 @@ export function TransactionForm({ accounts, categories, initialTransaction, onSu
   }
 
   function addPart() {
-    setParts(items => [...items, { id: crypto.randomUUID(), accountId: firstAccount, amount: "", exchangeRate: "1", direction: type === "income" ? "in" : "out" }]);
+    const account = accounts.find(item => item.id === firstAccount);
+    setParts(items => [...items, { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: account?.currency ?? "RUB", sourceRate: account?.currency === "RUB" ? "1" : "", accountRate: account?.currency === "RUB" ? "1" : "", direction: type === "income" ? "in" : "out" }]);
   }
 
   function submit(e: FormEvent) {
@@ -243,12 +256,21 @@ function PartFields({
           {accounts.map(accountItem => <option key={accountItem.id} value={accountItem.id}>{accountItem.icon} {accountItem.name}</option>)}
         </select>
       </label>
-      <label>Сумма {account?.currency ? `(${account.currency})` : ""}
+      <label>Сумма операции
         <input inputMode="decimal" value={part.amount} onChange={e => onChange({ amount: e.target.value })} placeholder="0,00" />
       </label>
-      <label>Курс к RUB
-        <input inputMode="decimal" value={part.exchangeRate} onChange={e => onChange({ exchangeRate: e.target.value })} placeholder="1" />
+      <label>Валюта суммы
+        <select value={part.currency} onChange={e => onChange({ currency: e.target.value, sourceRate: e.target.value === "RUB" ? "1" : "" })}>
+          {["RUB", "USD", "EUR", "KZT", "CNY"].map(value => <option key={value}>{value}</option>)}
+        </select>
       </label>
+      {part.currency !== "RUB" && <label>1 {part.currency} в RUB
+        <input inputMode="decimal" value={part.sourceRate} onChange={e => onChange({ sourceRate: e.target.value })} placeholder="Например, 90" />
+      </label>}
+      {account?.currency !== "RUB" && account?.currency !== part.currency && <label>1 {account?.currency} в RUB
+        <input inputMode="decimal" value={part.accountRate} onChange={e => onChange({ accountRate: e.target.value })} placeholder="Например, 90" />
+      </label>
+      }
       {canDelete && (
         <button type="button" className="delete part-delete" onClick={onDelete} aria-label="Удалить часть">
           <Trash2 size={16} />
@@ -321,17 +343,26 @@ function TransferFields({
 function toOperationPart(part: DraftPart, accounts: Account[]): OperationPart | undefined {
   const account = accounts.find(item => item.id === part.accountId);
   const amount = Number(part.amount.replace(",", "."));
-  const exchangeRate = Number((part.exchangeRate || "1").replace(",", "."));
+  const sourceRate = part.currency === "RUB" ? 1 : Number(part.sourceRate.replace(",", "."));
+  const accountRate = account?.currency === "RUB"
+    ? 1
+    : account?.currency === part.currency
+      ? sourceRate
+      : Number(part.accountRate.replace(",", "."));
 
-  if (!account || !amount || amount <= 0 || !exchangeRate || exchangeRate <= 0) return undefined;
+  if (!account || !amount || amount <= 0 || !sourceRate || sourceRate <= 0 || !accountRate || accountRate <= 0) return undefined;
+  const accountAmount = amount * sourceRate / accountRate;
 
   return {
     id: part.id,
     accountId: account.id,
     currency: account.currency,
-    amount,
-    exchangeRate,
-    baseAmount: amount * exchangeRate,
+    amount: accountAmount,
+    inputAmount: amount,
+    inputCurrency: part.currency,
+    conversionRate: sourceRate / accountRate,
+    exchangeRate: accountRate,
+    baseAmount: amount * sourceRate,
     direction: part.direction
   };
 }
@@ -354,13 +385,17 @@ function calculatedTransferParts(
     {
       ...fromPart,
       amount: fromAmount,
-      exchangeRate: fromAccount?.currency === "RUB" ? "1" : transferRate,
+      currency: fromAccount?.currency ?? "RUB",
+      sourceRate: fromAccount?.currency === "RUB" ? "1" : transferRate,
+      accountRate: fromAccount?.currency === "RUB" ? "1" : transferRate,
       direction: "out" as const
     },
     {
       ...toPart,
       amount: toAmount,
-      exchangeRate: toAccount?.currency === "RUB" ? "1" : transferRate,
+      currency: toAccount?.currency ?? "RUB",
+      sourceRate: toAccount?.currency === "RUB" ? "1" : transferRate,
+      accountRate: toAccount?.currency === "RUB" ? "1" : transferRate,
       direction: "in" as const
     }
   ];

@@ -185,6 +185,13 @@ export function useFinance() {
   const sellInvestmentAsset = (id: string, sale: {
     saleAmount: number;
     saleCommission: number;
+    saleCurrency: string;
+    saleCommissionCurrency: string;
+    saleExchangeRate: number;
+    saleCommissionExchangeRate: number;
+    saleAccountExchangeRate: number;
+    saleAccountAmount: number;
+    saleBaseAmount: number;
     saleAccountId: string;
     saleDate: string;
     saleComment?: string;
@@ -324,10 +331,23 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
     name: asset.name ?? "Актив",
     purchaseAmount: asset.purchaseAmount ?? asset.amount ?? 0,
     purchaseCommission: asset.purchaseCommission ?? asset.commission ?? 0,
+    purchaseCommissionCurrency: asset.purchaseCommissionCurrency ?? asset.currency ?? "RUB",
+    purchaseExchangeRate: asset.purchaseExchangeRate ?? 1,
+    purchaseCommissionExchangeRate: asset.purchaseCommissionExchangeRate ?? asset.purchaseExchangeRate ?? 1,
+    purchaseAccountExchangeRate: asset.purchaseAccountExchangeRate ?? 1,
+    purchaseAccountAmount: asset.purchaseAccountAmount,
+    purchaseBaseAmount: asset.purchaseBaseAmount,
     purchaseAccountId: asset.purchaseAccountId ?? seedState.accounts[0].id,
     quantity: asset.quantity,
     saleAmount: asset.saleAmount,
     saleCommission: asset.saleCommission,
+    saleCurrency: asset.saleCurrency ?? asset.currency,
+    saleCommissionCurrency: asset.saleCommissionCurrency ?? asset.saleCurrency ?? asset.currency,
+    saleExchangeRate: asset.saleExchangeRate,
+    saleCommissionExchangeRate: asset.saleCommissionExchangeRate,
+    saleAccountExchangeRate: asset.saleAccountExchangeRate,
+    saleAccountAmount: asset.saleAccountAmount,
+    saleBaseAmount: asset.saleBaseAmount,
     saleAccountId: asset.saleAccountId,
     currency: asset.currency ?? "RUB",
     purchaseDate: asset.purchaseDate ?? asset.date ?? new Date().toISOString().slice(0, 10),
