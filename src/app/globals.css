@@ -765,4 +765,19 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
   .portfolio-chart { height:220px; }
   .chart-shell { margin-inline:-8px; }
   .sidebar nav button { font-size:9px; }
+  .overview-control-title > strong { display:none; }
+  .overview-control-title { justify-content:flex-end; margin-bottom:8px; }
+  .settings-menu > .panel-title { display:none; }
+  .settings-menu { padding-top:4px; }
+  .app-header .add {
+    position:fixed;
+    z-index:17;
+    right:max(16px,env(safe-area-inset-right));
+    bottom:calc(76px + env(safe-area-inset-bottom));
+    width:54px;
+    height:54px;
+    border-radius:50%;
+    box-shadow:0 10px 28px rgba(75,58,220,.34);
+  }
+  .app-header:has(.add) .sync-status { margin-right:0; }
 }
