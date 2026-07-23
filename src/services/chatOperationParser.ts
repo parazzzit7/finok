@@ -31,6 +31,13 @@ export function parseChatOperationMessage(text: string, pending: PendingOperatio
 }
 
 function detectIntent(text: string): OperationIntent {
+  if(/(возврат|вернули|кэшбэк)/.test(text))return "refund";
+  if(/дивиденд/.test(text))return "dividend";
+  if(/купон/.test(text))return "coupon";
+  if(/(налог|ндфл)/.test(text))return "tax";
+  if(/(погасил|платеж|платёж).*(кредит)/.test(text))return "loan_repayment";
+  if(/(пополнил|пополнение).*(вклад|депозит)/.test(text))return "deposit_contribution";
+  if(/(корректировк|скорректировал)/.test(text))return "adjustment";
   if (/(купил|купила|покупка|приобрел|приобрела).*(крипт|биткоин|bitcoin|btc|эфир|ethereum|eth|ton|тон)/.test(text)) return "crypto_buy";
   if (/(продал|продала).*(крипт|биткоин|bitcoin|btc|эфир|ethereum|eth|ton|тон)/.test(text)) return "crypto_sell";
   if (/(купил|купила|покупка|приобрел|приобрела).*(акци|облигац|фонд)/.test(text)) return "investment_buy";
@@ -214,6 +221,7 @@ function extractAssetQuery(text: string, intent: OperationIntent) {
 }
 
 function extractPlainAmount(text: string) {
+  const scaled=text.match(/(?:^|\s)(\d[\d\s]*(?:[,.]\d+)?)\s*(тыс(?:яч[аиу]?)?\.?|миллион(?:а|ов)?)(?:\s|$)/);if(scaled){const value=parseNumberLike(scaled[1]);return{amount:value===undefined?undefined:value*(scaled[2].startsWith("миллион")?1_000_000:1_000),currency:detectCurrencyMention(text)}}
   const withCurrency = text.match(new RegExp(`(?:^|\\s)(\\d[\\d\\s]*(?:[,.]\\d+)?)\\s*(руб(?:ля|лей|ль|\\.?)?|₽|р|rub|\\$|usd|доллар(?:ов|а)?|€|eur|евро)(?:\\s|\\.|$)`));
   const fallback = text.match(new RegExp(`(?:^|\\s)(${NUMBER_TOKEN})(?:\\s|$)`));
   const match = withCurrency ?? fallback;

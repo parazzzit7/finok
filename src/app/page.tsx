@@ -21,9 +21,10 @@ import { CurrencyAnalytics } from "@/components/CurrencyAnalytics";
 import { ProductEventForm } from "@/components/ProductEventForm";
 import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
+import { CategoryManager } from "@/components/CategoryManager";
 import { convertCurrency } from "@/lib/currency";
 import { Account, AccountReconciliation, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
-import { PendingOperation } from "@/types/operations";
+import { PendingOperation, PendingOperationFields } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { mergePendingOperation } from "@/services/pendingOperationService";
 import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
@@ -394,7 +395,7 @@ export default function Home() {
 
         {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
 
-        {tab === "settings" && <><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
+        {tab === "settings" && <><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
 
       </section>
 
@@ -1310,6 +1311,7 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
   const [historyReady, setHistoryReady] = useState(false);
   const [pendingOperation, setPendingOperation] = useState<PendingOperation | null>(null);
+  const [pendingBatch,setPendingBatch]=useState<Array<{operation:PendingOperation;confidence:Record<string,number>}>>([]);
 
   useEffect(() => {
     try {
@@ -1340,6 +1342,8 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
       currentDate: new Date(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
     };
+    const clauses=splitChatOperations(text);
+    if(clauses.length>1){const batch=clauses.map(clause=>{const result=parseChatOperationMessage(clause,null,context);return{operation:mergePendingOperation(null,result),confidence:result.confidence}});setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Распознано связанных операций: ${batch.length}. Проверьте поля ниже и подтвердите пакет.`}]);setMessage("");return}
     const parsed = parseChatOperationMessage(text, pendingOperation, context);
 
     if (parsed.action === "cancel_operation") {
@@ -1405,6 +1409,7 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
           </div>
         ))}
       </div>
+      {pendingBatch.length>0&&<div className="chat-batch"><div className="panel-title"><div><h2>Распознанные операции</h2><small>Нажмите на поле, чтобы исправить его до сохранения</small></div><span>{pendingBatch.length}</span></div>{pendingBatch.map((item,index)=>{const fields=item.operation.fields;const account=finance.state.accounts.find(value=>value.id===fields.accountId);const category=finance.state.categories.find(value=>value.id===fields.categoryId);const confidenceValues=Object.values(item.confidence);const confidence=confidenceValues.length?Math.round(confidenceValues.reduce((sum,value)=>sum+value,0)/confidenceValues.length*100):50;return <div className="chat-operation-preview" key={item.operation.id}><div><strong>{index+1}. {chatOperationLabel(item.operation)}</strong><small>Уверенность {confidence}%</small></div><button onClick={()=>editBatchField(index,"amount",fields.amount??fields.totalAmount,pendingBatch,setPendingBatch)}>Сумма: {fields.amount??fields.totalAmount??"?"}</button><button onClick={()=>editBatchField(index,"operationDate",fields.operationDate,pendingBatch,setPendingBatch)}>Дата: {fields.operationDate??"?"}</button><button onClick={()=>editBatchChoice(index,"accountId",finance.state.accounts,pendingBatch,setPendingBatch)}>Счёт: {account?.name??"?"}</button><button onClick={()=>editBatchChoice(index,"categoryId",finance.state.categories.filter(value=>!value.archived),pendingBatch,setPendingBatch)}>Категория: {category?.name??"?"}</button><small>{item.operation.missingFields.length?`Не хватает: ${formatMissingFields(item.operation.missingFields)}`:"Готово к сохранению"}</small></div>})}<div className="form-actions"><button className="small-button" onClick={()=>setPendingBatch([])}>Отмена</button><button className="primary-button" onClick={()=>{const results=pendingBatch.map(item=>commitPendingOperation(item.operation,{addTransaction:finance.addTransaction,addInvestmentAsset:finance.addInvestmentAsset}));const successful=results.filter(item=>item.ok).length;setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:successful===results.length?"success":"error",text:`Сохранено операций: ${successful} из ${results.length}.`}]);setPendingBatch([])}}>Создать фактические операции</button></div></div>}
       <form className="chat-input" onSubmit={submit}>
         <input
           value={message}
@@ -1418,6 +1423,12 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
     </section>
   );
 }
+
+function splitChatOperations(text:string){return text.split(/\s*,\s*|\s*;\s*|\s+затем\s+|\s+потом\s+/i).map(item=>item.trim()).filter(Boolean)}
+function chatOperationLabel(operation:PendingOperation){return operation.operationType==="income"?"Доход":operation.operationType==="expense"?"Расход":operation.operationType==="transfer"?"Перевод":operation.operationType==="investment_buy"?"Покупка актива":operation.operationType==="investment_sell"?"Продажа актива":"Финансовая операция"}
+type ChatBatchItem={operation:PendingOperation;confidence:Record<string,number>};
+function editBatchField(index:number,field:keyof PendingOperationFields,current:unknown,batch:ChatBatchItem[],setter:(items:ChatBatchItem[])=>void){const value=prompt(`Новое значение поля ${String(field)}`,String(current??""));if(value===null)return;const numeric=["amount","totalAmount","quantity","feeAmount"].includes(String(field));const corrected=numeric?Number(value.replace(",",".")):value;const operation=mergePendingOperation(batch[index].operation,{action:"update_pending_operation",intent:batch[index].operation.intent,extractedFields:{},correctedFields:{[field]:corrected},explicitlyMentionedFields:[String(field)],confidence:{[field]:1}});setter(batch.map((item,itemIndex)=>itemIndex===index?{operation,confidence:{...item.confidence,[field]:1}}:item))}
+function editBatchChoice(index:number,field:"accountId"|"categoryId",items:Array<{id:string;name:string}>,batch:ChatBatchItem[],setter:(items:ChatBatchItem[])=>void){const list=items.map((item,itemIndex)=>`${itemIndex+1}. ${item.name}`).join("\n");const selected=Number(prompt(`Выберите значение:\n${list}`,"1"));const item=items[selected-1];if(!item)return;const operation=mergePendingOperation(batch[index].operation,{action:"update_pending_operation",intent:batch[index].operation.intent,extractedFields:{},correctedFields:{[field]:item.id},explicitlyMentionedFields:[field],confidence:{[field]:1}});setter(batch.map((value,itemIndex)=>itemIndex===index?{operation,confidence:{...value.confidence,[field]:1}}:value))}
 
 function parseChatDraft(text: string, accounts: Account[], categories: Category[]): ChatDraft {
   const normalized = normalizeText(text);

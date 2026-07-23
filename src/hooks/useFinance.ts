@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, AuditAction, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
@@ -139,7 +139,7 @@ export function useFinance() {
 
   const addTransaction = (tx: Omit<Transaction, "id">) => {
     const id = crypto.randomUUID();
-    setState(s => { const created=normalizeTransaction({ ...tx, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created); });
+    setState(s => { const categorized=applyCategorizationRules(tx,s);const created=normalizeTransaction({ ...categorized, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created,categorized.categoryId&&!tx.categoryId?"Категория назначена правилом":undefined); });
     return id;
   };
 
@@ -190,7 +190,15 @@ export function useFinance() {
   };
 
   const addCategory = (category: Omit<Category, "id">) =>
-    setState(s => ({ ...s, categories: [...s.categories, { ...category, id: crypto.randomUUID() }] }));
+    setState(s => {const created={...category,id:crypto.randomUUID(),order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});
+
+  const updateCategory=(id:string,patch:Partial<Omit<Category,"id">>)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,"update",previous,next):s});
+  const archiveCategory=(id:string,archived:boolean)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,archived}:undefined;return next?addAudit({...s,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,archived?"archive":"restore",previous,next):s});
+  const mergeCategory=(sourceId:string,targetId?:string)=>setState(s=>{const source=s.categories.find(item=>item.id===sourceId);if(!source)return s;const categories=s.categories.map(item=>item.id===sourceId?{...item,archived:true}:item);const transactions=s.transactions.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const forecasts=s.forecasts.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const budgets=targetId?s.budgets.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item):s.budgets.filter(item=>item.categoryId!==sourceId);return addAudit({...s,categories,transactions,forecasts,budgets},"category",sourceId,"archive",source,{...source,archived:true},targetId?"Категории объединены":"Операции перенесены в «Без категории»")});
+  const moveCategory=(id:string,direction:-1|1)=>setState(s=>{const ordered=[...s.categories].sort((a,b)=>(a.order??0)-(b.order??0));const index=ordered.findIndex(item=>item.id===id);const target=index+direction;if(index<0||target<0||target>=ordered.length)return s;[ordered[index],ordered[target]]=[ordered[target],ordered[index]];return{...s,categories:ordered.map((item,order)=>({...item,order}))}});
+
+  const upsertCategorizationRule=(rule:Omit<CategorizationRule,"id">|CategorizationRule)=>setState(s=>{const id="id" in rule?rule.id:crypto.randomUUID();const previous=(s.categorizationRules??[]).find(item=>item.id===id);const next={...rule,id};return addAudit({...s,categorizationRules:previous?(s.categorizationRules??[]).map(item=>item.id===id?next:item):[...(s.categorizationRules??[]),next]},"categorizationRule",id,previous?"update":"create",previous,next)});
+  const deleteCategorizationRule=(id:string)=>setState(s=>({...s,categorizationRules:(s.categorizationRules??[]).filter(item=>item.id!==id)}));
 
   const setCategoryExpenseKind = (id: string, expenseKind: "fixed" | "variable") =>
     setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
@@ -362,6 +370,12 @@ export function useFinance() {
     reconcileAccount,
     deleteAccount,
     addCategory,
+    updateCategory,
+    archiveCategory,
+    mergeCategory,
+    moveCategory,
+    upsertCategorizationRule,
+    deleteCategorizationRule,
     setCategoryExpenseKind,
     addGoal,
     deleteGoal,
@@ -399,7 +413,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
 
   return {
     accounts,
-    categories: state.categories ?? seedState.categories,
+    categories: (state.categories ?? seedState.categories).map((category,index)=>({...category,order:category.order??index,archived:category.archived??false})),
     transactions: (state.transactions ?? []).map(tx => normalizeTransaction(tx, accounts)),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
@@ -413,7 +427,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     reserveAccountIds: state.reserveAccountIds ?? [],
     auditEvents: state.auditEvents ?? [],
     adjustments: state.adjustments ?? [],
-    reconciliations: state.reconciliations ?? []
+    reconciliations: state.reconciliations ?? [],
+    categorizationRules: state.categorizationRules ?? []
   };
 }
 
@@ -516,6 +531,8 @@ function cancellationInfo(reason: string) {
 function addAudit(state: FinanceState, entityType: string, entityId: string, action: AuditAction, previousValue?: unknown, nextValue?: unknown, details?: string): FinanceState {
   return { ...state, auditEvents: [{ id: crypto.randomUUID(), entityType, entityId, action, previousValue, nextValue, createdAt: new Date().toISOString(), details }, ...(state.auditEvents ?? [])] };
 }
+
+function applyCategorizationRules<T extends Omit<Transaction,"id">>(transaction:T,state:FinanceState):T {const account=state.accounts.find(item=>item.id===transaction.accountId);const haystack=`${transaction.title??""} ${transaction.comment??""}`.toLocaleLowerCase("ru-RU");const amount=transaction.amount;const rule=[...(state.categorizationRules??[])].filter(item=>item.enabled).sort((a,b)=>a.priority-b.priority).find(item=>(!item.text||haystack.includes(item.text.toLocaleLowerCase("ru-RU")))&&(!item.recipient||haystack.includes(item.recipient.toLocaleLowerCase("ru-RU")))&&(item.minAmount===undefined||amount>=item.minAmount)&&(item.maxAmount===undefined||amount<=item.maxAmount)&&(!item.accountId||item.accountId===transaction.accountId)&&(!item.currency||item.currency===(transaction.parts?.[0]?.currency??account?.currency))&&(!item.transactionType||item.transactionType===transaction.type));return rule?{...transaction,categoryId:rule.categoryId}:transaction}
 
 function accountTypeFromIcon(icon: string): AccountType {
   if (icon === "💵") return "cash";

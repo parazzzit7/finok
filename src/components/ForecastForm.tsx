@@ -45,7 +45,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
   const [previousAmount,setPreviousAmount]=useState("");
 
   const filteredCategories = useMemo(
-    () => categories.filter(category => category.type === type),
+    () => categories.filter(category => category.type === type && !category.archived),
     [categories, type]
   );
 

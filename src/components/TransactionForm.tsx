@@ -73,7 +73,7 @@ export function TransactionForm({ accounts, categories, initialTransaction, onSu
   const [comment, setComment] = useState(initialTransaction?.comment ?? "");
 
   const filteredCategories = useMemo(
-    () => categories.filter(c => c.type === type),
+    () => categories.filter(c => c.type === type && !c.archived),
     [categories, type]
   );
 

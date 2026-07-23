@@ -11,7 +11,8 @@ export type OperationIntent =
   | "currency_buy"
   | "cash_deposit"
   | "cash_withdrawal"
-  | "debt";
+  | "debt"
+  | "refund" | "dividend" | "coupon" | "tax" | "loan_repayment" | "deposit_contribution" | "adjustment";
 
 export type PendingOperationStatus = "collecting_fields" | "awaiting_confirmation" | "completed" | "cancelled";
 

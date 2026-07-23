@@ -55,7 +55,12 @@ export type Category = {
   parentId?: string;
   icon: string;
   expenseKind?: "fixed" | "variable";
+  color?: string;
+  order?: number;
+  archived?: boolean;
 };
+
+export type CategorizationRule = { id:string; name:string; priority:number; enabled:boolean; categoryId:string; text?:string; recipient?:string; minAmount?:number; maxAmount?:number; accountId?:string; currency?:string; transactionType?:"income"|"expense"|"transfer" };
 
 export type FinancialGoal = {
   id: string;
@@ -234,6 +239,7 @@ export type FinanceState = {
   auditEvents?: AuditEvent[];
   adjustments?: BalanceAdjustment[];
   reconciliations?: AccountReconciliation[];
+  categorizationRules?: CategorizationRule[];
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "import";

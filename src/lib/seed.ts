@@ -69,4 +69,5 @@ export const seedState: FinanceState = {
   auditEvents: []
   ,adjustments: []
   ,reconciliations: []
+  ,categorizationRules: []
 };

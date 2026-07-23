@@ -112,3 +112,7 @@ test("scenario 7: repeated confirmation is idempotent", () => {
   assert.equal(assets.length, 1);
 });
 
+test("recognizes financial semantics and amounts expressed in thousands",()=>{
+  const dividend=parseChatOperationMessage("Получил дивиденды 80 тысяч на карту",null,context);assert.equal(dividend.intent,"dividend");assert.equal(dividend.extractedFields.amount,80000);
+  const tax=parseChatOperationMessage("Заплатил налог 5 тысяч с карты",null,context);assert.equal(tax.intent,"tax");assert.equal(tax.extractedFields.amount,5000);
+});
