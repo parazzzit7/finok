@@ -161,6 +161,23 @@ h2 { font-size: 17px; }
 .effect-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .effect-grid span { display: grid; gap: 5px; padding: 15px; background: var(--bg); border-radius: 12px; }
 .effect-grid small { color: var(--muted); }
+.backup-panel { max-width: 760px; margin-bottom: 18px; }
+.backup-panel .panel-title > div, .backup-preview .panel-title > div { display: grid; gap: 4px; }
+.backup-panel .panel-title small, .backup-preview .panel-title small { color: var(--muted); }
+.backup-actions, .backup-confirm { display: flex; flex-wrap: wrap; gap: 9px; }
+.backup-note, .backup-mode-info { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.backup-note { margin: 12px 0 0; }
+.backup-errors, .backup-preview, .backup-success { margin-top: 14px; padding: 14px; border-radius: 13px; }
+.backup-errors { display: grid; gap: 5px; color: #8d2638; background: #fff0f3; border: 1px solid #f4bdc7; font-size: 12px; }
+.backup-errors > div { display: flex; justify-content: space-between; align-items: center; }
+.backup-preview { border: 1px solid var(--line); background: var(--bg); }
+.backup-preview-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.backup-preview-grid > div { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 5px; padding: 9px; background: white; border-radius: 9px; }
+.backup-preview-grid small { grid-column: 2 / -1; color: var(--red); font-size: 10px; }
+.backup-mode-info { margin: 12px 0; }
+.backup-mode-info p + p { margin-top: 4px; }
+.backup-confirm { justify-content: flex-end; }
+.backup-success { color: #08745d; background: #edf9f5; border: 1px solid #b9e5d9; font-size: 13px; }
 .account-card-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .account-card-main div, .account-balance, .account-start { display: grid; gap: 4px; }
 .account-card-main strong { overflow-wrap: anywhere; }
@@ -424,6 +441,8 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
   .forecast-balance .panel-title, .deposit-growth .panel-title { align-items: flex-start; flex-direction: column; gap: 10px; }
   .forecast-balance .panel-title select, .deposit-growth .panel-title select { width: 100%; }
   .rate-form, .reserve-grid, .effect-grid { grid-template-columns: 1fr; }
+  .backup-preview-grid { grid-template-columns: 1fr; }
+  .backup-confirm { flex-direction: column; }
   .investment-event-head { align-items: flex-start; flex-direction: column; }
   .investment-event-values { grid-template-columns: 1fr; }
   .form-grid { grid-template-columns: 1fr; }

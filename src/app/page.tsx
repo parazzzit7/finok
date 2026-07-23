@@ -19,6 +19,7 @@ import { AdvancedAnalytics, DepositGrowthChart, ForecastBalanceChart } from "@/c
 import { CurrencySettings } from "@/components/CurrencySettings";
 import { CurrencyAnalytics } from "@/components/CurrencyAnalytics";
 import { ProductEventForm } from "@/components/ProductEventForm";
+import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { convertCurrency } from "@/lib/currency";
 import { Account, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
@@ -385,7 +386,7 @@ export default function Home() {
 
         {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
 
-        {tab === "settings" && <><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
+        {tab === "settings" && <><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
 
       </section>
 

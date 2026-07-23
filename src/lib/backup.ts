@@ -1,0 +1,73 @@
+import { FinanceState } from "./types";
+
+export const BACKUP_VERSION = 1;
+export type BackupMode = "replace" | "merge";
+export type FinanceBackup = {
+  version: 1;
+  exportedAt: string;
+  accounts: FinanceState["accounts"];
+  operations: FinanceState["transactions"];
+  investments: FinanceState["portfolio"];
+  budgets: FinanceState["budgets"];
+  goals: FinanceState["goals"];
+  forecasts: FinanceState["forecasts"];
+  products: FinanceState["products"];
+  categories: FinanceState["categories"];
+  exchangeRates: FinanceState["exchangeRates"];
+  settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds">;
+};
+
+type ValidationResult = { ok: true; backup: FinanceBackup } | { ok: false; errors: string[] };
+const collections = ["accounts", "operations", "investments", "budgets", "goals", "forecasts", "products", "categories", "exchangeRates"] as const;
+
+export function createBackup(state: FinanceState): FinanceBackup {
+  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds } };
+}
+
+export function validateBackup(input: unknown): ValidationResult {
+  const errors: string[] = [];
+  if (!isRecord(input)) return { ok: false, errors: ["Корень файла должен быть JSON-объектом."] };
+  if (input.version !== BACKUP_VERSION) errors.push(`Неподдерживаемая версия: ${String(input.version)}. Ожидается версия ${BACKUP_VERSION}.`);
+  if (typeof input.exportedAt !== "string" || Number.isNaN(Date.parse(input.exportedAt))) errors.push("Поле exportedAt содержит некорректную дату.");
+  for (const key of collections) if (!Array.isArray(input[key])) errors.push(`Поле ${key} должно быть массивом.`);
+  if (!isRecord(input.settings)) errors.push("Поле settings должно быть объектом.");
+  if (errors.length) return { ok: false, errors };
+  const backup = input as unknown as FinanceBackup;
+  validateEntities(backup.accounts, "accounts", ["id", "name", "currency", "type", "icon"], errors, ["initialBalance"]);
+  validateEntities(backup.operations, "operations", ["id", "type", "accountId", "date"], errors, ["amount"]);
+  validateEntities(backup.investments, "investments", ["id", "name", "assetType", "purchaseAccountId", "purchaseDate"], errors, ["purchaseAmount", "purchaseCommission"]);
+  validateEntities(backup.budgets, "budgets", ["id", "categoryId", "month"], errors, ["limit"]);
+  validateEntities(backup.goals, "goals", ["id", "name", "accountId"], errors, ["targetAmount"]);
+  validateEntities(backup.forecasts, "forecasts", ["id", "type", "accountId", "startDate"], errors, ["amount"]);
+  validateEntities(backup.products, "products", ["id", "name", "type", "currency", "startDate"], errors, ["principal", "annualRate"]);
+  validateEntities(backup.categories, "categories", ["id", "name", "type"], errors);
+  validateEntities(backup.exchangeRates, "exchangeRates", ["id", "currency", "date"], errors, ["rateToRub"]);
+  if (!Array.isArray(backup.settings.hiddenDashboardWidgets) || typeof backup.settings.showArchivedData !== "boolean" || typeof backup.settings.baseCurrency !== "string" || !Array.isArray(backup.settings.reserveAccountIds)) errors.push("Настройки имеют некорректную структуру.");
+  const accountIds = new Set(backup.accounts.map(item => item.id));
+  const categoryIds = new Set(backup.categories.map(item=>item.id));
+  backup.operations.forEach((item, index) => { if (!accountIds.has(item.accountId)) errors.push(`operations[${index}] ссылается на отсутствующий счёт ${item.accountId}.`);if(item.destinationAccountId&&!accountIds.has(item.destinationAccountId))errors.push(`operations[${index}] содержит отсутствующий счёт назначения.`);if(item.categoryId&&!categoryIds.has(item.categoryId))errors.push(`operations[${index}] содержит отсутствующую категорию.`);if(item.parts!==undefined){if(!Array.isArray(item.parts))errors.push(`operations[${index}].parts должен быть массивом.`);else{validateEntities(item.parts,`operations[${index}].parts`,["id","accountId","currency","direction"],errors,["amount","exchangeRate","baseAmount"]);item.parts.forEach(part=>{if(!accountIds.has(part.accountId))errors.push(`operations[${index}].parts содержит отсутствующий счёт.`)})}} });
+  backup.goals.forEach((item, index) => { if (!accountIds.has(item.accountId)) errors.push(`goals[${index}] ссылается на отсутствующий счёт ${item.accountId}.`); });
+  backup.forecasts.forEach((item,index)=>{if(!accountIds.has(item.accountId))errors.push(`forecasts[${index}] ссылается на отсутствующий счёт.`);if(item.categoryId&&!categoryIds.has(item.categoryId))errors.push(`forecasts[${index}] содержит отсутствующую категорию.`)});
+  backup.budgets.forEach((item,index)=>{if(!categoryIds.has(item.categoryId))errors.push(`budgets[${index}] содержит отсутствующую категорию.`)});
+  backup.investments.forEach((item,index)=>{if(!accountIds.has(item.purchaseAccountId))errors.push(`investments[${index}] содержит отсутствующий счёт покупки.`);if(item.sales!==undefined){if(!Array.isArray(item.sales))errors.push(`investments[${index}].sales должен быть массивом.`);else{validateEntities(item.sales,`investments[${index}].sales`,["id","currency","commissionCurrency","accountId","date"],errors,["amount","commission","exchangeRate","commissionExchangeRate","accountExchangeRate","accountAmount","baseAmount"]);item.sales.forEach(sale=>{if(!accountIds.has(sale.accountId))errors.push(`investments[${index}].sales содержит отсутствующий счёт.`)})}}});
+  backup.products.forEach((item,index)=>{if(item.accountId&&!accountIds.has(item.accountId))errors.push(`products[${index}] содержит отсутствующий связанный счёт.`);if(item.events!==undefined){if(!Array.isArray(item.events))errors.push(`products[${index}].events должен быть массивом.`);else validateEntities(item.events,`products[${index}].events`,["id","type","date"],errors,["amount","principalAmount","interestAmount"])}});
+  return errors.length ? { ok: false, errors } : { ok: true, backup };
+}
+
+export function backupToState(backup: FinanceBackup): FinanceState {
+  return { accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, ...backup.settings };
+}
+
+export function mergeBackup(current: FinanceState, backup: FinanceBackup): FinanceState {
+  const incoming=backupToState(backup);
+  return { ...current, accounts: mergeById(current.accounts,incoming.accounts), transactions: mergeById(current.transactions,incoming.transactions), portfolio: mergeById(current.portfolio,incoming.portfolio), budgets: mergeById(current.budgets,incoming.budgets), goals: mergeById(current.goals,incoming.goals), forecasts: mergeById(current.forecasts,incoming.forecasts), products: mergeById(current.products,incoming.products), categories: mergeById(current.categories,incoming.categories), exchangeRates: mergeById(current.exchangeRates,incoming.exchangeRates) };
+}
+
+export function backupPreview(current: FinanceState, backup: FinanceBackup) {
+  const state=backupToState(backup);const keys:[keyof Pick<FinanceState,"accounts"|"transactions"|"portfolio"|"budgets"|"goals"|"forecasts"|"products"|"categories"|"exchangeRates">,string][]=[["accounts","Счета"],["transactions","Операции"],["portfolio","Инвестиции"],["budgets","Бюджеты"],["goals","Цели"],["forecasts","Прогнозы"],["products","Продукты"],["categories","Категории"],["exchangeRates","Курсы"]];
+  return keys.map(([key,label])=>{const existing=new Set((current[key] as Array<{id:string}>).map(item=>item.id));const items=state[key] as Array<{id:string}>;return{key,label,count:items.length,conflicts:items.filter(item=>existing.has(item.id)).length}});
+}
+
+function mergeById<T extends {id:string}>(current:T[],incoming:T[]){const map=new Map(current.map(item=>[item.id,item]));incoming.forEach(item=>map.set(item.id,item));return Array.from(map.values())}
+function isRecord(value:unknown):value is Record<string,unknown>{return typeof value==="object"&&value!==null&&!Array.isArray(value)}
+function validateEntities(items:unknown[],key:string,stringFields:string[],errors:string[],numberFields:string[]=[]){const ids=new Set<string>();items.forEach((item,index)=>{if(!isRecord(item)){errors.push(`${key}[${index}] должен быть объектом.`);return}for(const field of stringFields)if(typeof item[field]!=="string"||!item[field])errors.push(`${key}[${index}].${field} должно быть непустой строкой.`);for(const field of numberFields)if(typeof item[field]!=="number"||!Number.isFinite(item[field]))errors.push(`${key}[${index}].${field} должно быть конечным числом.`);if(typeof item.id==="string"){if(ids.has(item.id))errors.push(`${key} содержит повторяющийся id ${item.id}.`);ids.add(item.id)}})}

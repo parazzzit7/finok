@@ -5,10 +5,12 @@ import { seedState } from "@/lib/seed";
 import { Account, AccountType, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
 import { accountBalance } from "@/lib/money";
 import { rateToRub } from "@/lib/currency";
+import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
 const SYNC_ENABLED = process.env.NEXT_PUBLIC_SYNC_ENABLED === "true";
+const LOCAL_BACKUPS_KEY = "finok-safety-backups-v1";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
 type SyncDocument = { state: FinanceState; updatedAt: number };
@@ -320,6 +322,15 @@ export function useFinance() {
     URL.revokeObjectURL(url);
   };
 
+  const exportBackup = () => {
+    const backup=createBackup(state);const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=`finok-backup-${new Date().toISOString().slice(0,10)}.json`;link.click();URL.revokeObjectURL(url);
+  };
+
+  const importBackup = (backup: FinanceBackup, mode: BackupMode) => {
+    const safety=createBackup(state);let old:FinanceBackup[]=[];try{const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))old=parsed}catch{old=[]}localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...old].slice(0,3)));
+    const next=mode==="replace"?backupToState(backup):mergeBackup(state,backup);setState(normalizeState(next));
+  };
+
   return {
     state,
     ready,
@@ -353,7 +364,9 @@ export function useFinance() {
     updateInvestmentPrice,
     deleteInvestmentAsset,
     upsertBudget,
-    exportCsv
+    exportCsv,
+    exportBackup,
+    importBackup
   };
 }
 
