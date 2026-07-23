@@ -435,8 +435,14 @@ export function useFinance() {
       adjustments: [],
       reconciliations: [],
       scenarios: []
+      ,chatMessages: []
     }));
   };
+
+  const setChatMessages = (messages: NonNullable<FinanceState["chatMessages"]> | ((current: NonNullable<FinanceState["chatMessages"]>) => NonNullable<FinanceState["chatMessages"]>)) =>
+    setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
+  const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
+  const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
 
   return {
     state,
@@ -493,6 +499,9 @@ export function useFinance() {
     exportBackup,
     importBackup
     ,clearFinancialData
+    ,setChatMessages
+    ,deleteChatMessage
+    ,clearChatMessages
   };
 }
 
@@ -520,7 +529,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     adjustments: state.adjustments ?? [],
     reconciliations: state.reconciliations ?? [],
     categorizationRules: state.categorizationRules ?? [],
-    scenarios: state.scenarios ?? []
+    scenarios: state.scenarios ?? [],
+    chatMessages: (state.chatMessages ?? []).map(item=>({...item,createdAt:item.createdAt??new Date().toISOString()}))
   };
 }
 

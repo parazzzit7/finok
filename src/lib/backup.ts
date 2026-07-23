@@ -19,6 +19,7 @@ export type FinanceBackup = {
   reconciliations?: FinanceState["reconciliations"];
   categorizationRules?: FinanceState["categorizationRules"];
   scenarios?: FinanceState["scenarios"];
+  chatMessages?: NonNullable<FinanceState["chatMessages"]>;
   settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds">;
 };
 
@@ -26,7 +27,7 @@ type ValidationResult = { ok: true; backup: FinanceBackup } | { ok: false; error
 const collections = ["accounts", "operations", "investments", "budgets", "goals", "forecasts", "products", "categories", "exchangeRates"] as const;
 
 export function createBackup(state: FinanceState): FinanceBackup {
-  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios, settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds } };
+  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios,chatMessages:state.chatMessages??[], settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds } };
 }
 
 export function validateBackup(input: unknown): ValidationResult {
@@ -67,12 +68,12 @@ export function validateBackup(input: unknown): ValidationResult {
 }
 
 export function backupToState(backup: FinanceBackup): FinanceState {
-  return { accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], adjustments:backup.adjustments??[],reconciliations:backup.reconciliations??[],categorizationRules:backup.categorizationRules??[],scenarios:backup.scenarios??[], ...backup.settings };
+  return { accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], adjustments:backup.adjustments??[],reconciliations:backup.reconciliations??[],categorizationRules:backup.categorizationRules??[],scenarios:backup.scenarios??[],chatMessages:backup.chatMessages??[], ...backup.settings };
 }
 
 export function mergeBackup(current: FinanceState, backup: FinanceBackup): FinanceState {
   const incoming=backupToState(backup);
-  return { ...current, accounts: mergeById(current.accounts,incoming.accounts), transactions: mergeById(current.transactions,incoming.transactions), portfolio: mergeById(current.portfolio,incoming.portfolio), budgets: mergeById(current.budgets,incoming.budgets), goals: mergeById(current.goals,incoming.goals), forecasts: mergeById(current.forecasts,incoming.forecasts), products: mergeById(current.products,incoming.products), categories: mergeById(current.categories,incoming.categories), exchangeRates: mergeById(current.exchangeRates,incoming.exchangeRates), auditEvents: mergeById(current.auditEvents??[],incoming.auditEvents??[]),adjustments:mergeById(current.adjustments??[],incoming.adjustments??[]),reconciliations:mergeById(current.reconciliations??[],incoming.reconciliations??[]),categorizationRules:mergeById(current.categorizationRules??[],incoming.categorizationRules??[]),scenarios:mergeById(current.scenarios??[],incoming.scenarios??[]) };
+  return { ...current, accounts: mergeById(current.accounts,incoming.accounts), transactions: mergeById(current.transactions,incoming.transactions), portfolio: mergeById(current.portfolio,incoming.portfolio), budgets: mergeById(current.budgets,incoming.budgets), goals: mergeById(current.goals,incoming.goals), forecasts: mergeById(current.forecasts,incoming.forecasts), products: mergeById(current.products,incoming.products), categories: mergeById(current.categories,incoming.categories), exchangeRates: mergeById(current.exchangeRates,incoming.exchangeRates), auditEvents: mergeById(current.auditEvents??[],incoming.auditEvents??[]),adjustments:mergeById(current.adjustments??[],incoming.adjustments??[]),reconciliations:mergeById(current.reconciliations??[],incoming.reconciliations??[]),categorizationRules:mergeById(current.categorizationRules??[],incoming.categorizationRules??[]),scenarios:mergeById(current.scenarios??[],incoming.scenarios??[]),chatMessages:mergeById(current.chatMessages??[],incoming.chatMessages??[]) };
 }
 
 export function backupPreview(current: FinanceState, backup: FinanceBackup) {

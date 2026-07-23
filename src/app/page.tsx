@@ -27,7 +27,7 @@ import { OverviewMobileControls, type OverviewMode } from "@/components/Overview
 import { MobileSettings } from "@/components/MobileSettings";
 import { calculateProductValue } from "@/lib/productMath";
 import { convertCurrency } from "@/lib/currency";
-import { Account, AccountReconciliation, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
+import { Account, AccountReconciliation, AuditEvent, Category, ChatMessage, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { mergePendingOperation } from "@/services/pendingOperationService";
@@ -1195,13 +1195,6 @@ function auditEventTitle(event:AuditEvent){const value=(event.nextValue??event.p
 function auditChangeSummary(event:AuditEvent){if(!event.previousValue||!event.nextValue||typeof event.previousValue!=="object"||typeof event.nextValue!=="object")return"";const before=event.previousValue as Record<string,unknown>;const after=event.nextValue as Record<string,unknown>;const labels:Record<string,string>={name:"Название",title:"Название",amount:"Сумма",initialBalance:"Начальный баланс",archived:"Архив",recordStatus:"Статус",annualRate:"Ставка",limit:"Лимит",month:"Месяц",currentPrice:"Текущая цена",date:"Дата",type:"Тип",currency:"Валюта",priority:"Приоритет",enabled:"Включено"};const fields=Object.keys(after).filter(key=>labels[key]&&JSON.stringify(before[key])!==JSON.stringify(after[key]));return fields.slice(0,4).map(key=>`${labels[key]}: ${auditValue(before[key])} → ${auditValue(after[key])}`).join(" · ")}
 function auditValue(value:unknown){if(value===undefined||value===null||value==="")return"не указано";if(value===true)return"да";if(value===false)return"нет";const labels:Record<string,string>={active:"активно",cancelled:"отменено",archived:"в архиве",refunded:"возвращено",income:"доход",expense:"расход",transfer:"перевод"};return labels[String(value)]??String(value)}
 
-type ChatMessage = {
-  id: string;
-  author: "user" | "system";
-  text: string;
-  status?: "success" | "error";
-};
-
 type ChatDraft =
   | {
       kind: "investment_buy";
@@ -1237,43 +1230,32 @@ type ChatDraft =
     };
 
 const CHAT_STORAGE_KEY = "finok-chat-history-v1";
-const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
-  {
-    id: "hello",
-    author: "system",
-    text: "Напишите операцию одной фразой. Например: потратил 500 руб. с банковской карты на еду 20 июля"
-  }
-];
-
 function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
   const [message, setMessage] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
-  const [historyReady, setHistoryReady] = useState(false);
+  const messages = finance.state.chatMessages ?? [];
+  const setMessages = finance.setChatMessages;
   const [pendingOperation, setPendingOperation] = useState<PendingOperation | null>(null);
   const [pendingBatch,setPendingBatch]=useState<Array<{operation:PendingOperation;confidence:Record<string,number>}>>([]);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(CHAT_STORAGE_KEY);
-      if (saved) {
+      if (saved && (finance.state.chatMessages?.length ?? 0) === 0) {
         const parsed = JSON.parse(saved) as ChatMessage[];
-        if (Array.isArray(parsed) && parsed.length) setMessages(parsed);
+        if (Array.isArray(parsed) && parsed.length) finance.setChatMessages(parsed.map(item=>({...item,createdAt:item.createdAt??new Date().toISOString()})));
       }
-    } finally {
-      setHistoryReady(true);
-    }
+      localStorage.removeItem(CHAT_STORAGE_KEY);
+    } catch { localStorage.removeItem(CHAT_STORAGE_KEY); }
+    // Однократная миграция старой локальной истории в синхронизируемое состояние.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (historyReady) localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages));
-  }, [messages, historyReady]);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const text = message.trim();
     if (!text) return;
 
-    const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text };
+    const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text, createdAt:new Date().toISOString() };
     const context = {
       accounts: finance.state.accounts,
       categories: finance.state.categories,
@@ -1341,10 +1323,11 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
 
   return (
     <section className="panel chat-panel">
+      <div className="chat-toolbar"><span>{messages.length ? `Сообщений: ${messages.length}` : "История пуста"}</span><button className="small-button" disabled={!messages.length} onClick={()=>{if(!window.confirm("Удалить всю историю чата на всех синхронизированных устройствах?"))return;finance.clearChatMessages();setPendingOperation(null);setPendingBatch([])}}><Trash2 size={16}/> Очистить чат</button></div>
       <div className="chat-messages">
         {messages.map(item => (
           <div className={`chat-message ${item.author} ${item.status ?? ""}`} key={item.id}>
-            {item.text}
+            <span>{item.text}</span><button className="chat-message-delete" aria-label="Удалить сообщение" title="Удалить сообщение" onClick={()=>finance.deleteChatMessage(item.id)}><Trash2 size={14}/></button>
           </div>
         ))}
       </div>
