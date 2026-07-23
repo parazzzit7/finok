@@ -333,7 +333,23 @@ h2 { font-size: 17px; }
 .standalone-settings { display: grid; gap: 10px; margin-top: 6px; padding-top: 18px; border-top: 2px dashed var(--border); }
 .standalone-settings > .panel-title { padding: 0 4px; }
 .settings-info { min-height: 130px; }
+.settings-menu { padding-bottom: 8px; }
+.settings-section-list { display: grid; }
+.settings-section-list button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 17px 8px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; }
+.settings-section-list button:last-child { border-bottom: 0; }
+.settings-section-list button span { display: grid; gap: 4px; }
+.settings-section-list button b { font-size: 16px; }
+.settings-section-list button small { color: var(--muted); }
+.settings-section-list button svg { flex: 0 0 auto; color: var(--muted); }
+.settings-section-screen { position: fixed; inset: 0; z-index: 100; overflow-y: auto; background: var(--bg); padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+.settings-screen-head { max-width: 1180px; margin: 0 auto 18px; display: flex; align-items: center; gap: 16px; }
+.settings-screen-head > div { display: grid; gap: 3px; }
+.settings-screen-head h1 { margin: 0; font-size: 24px; }
+.settings-screen-head small { color: var(--muted); }
+.settings-back { display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 12px; padding: 10px 13px; background: var(--panel); color: var(--text); font-weight: 800; box-shadow: 0 4px 14px rgba(31,35,48,.08); }
+.settings-section-screen > .settings-section-content { max-width: 1180px; margin: 0 auto; }
 @media(max-width:580px){.settings-section-tabs{margin-inline:-8px;border-radius:12px}.settings-section-tabs button{padding:9px 12px}.standalone-settings{padding-top:14px}}
+@media(max-width:580px){.settings-section-screen{padding-top:max(12px,env(safe-area-inset-top));padding-inline:12px}.settings-screen-head{align-items:flex-start}.settings-screen-head h1{font-size:21px}.settings-back{padding:9px 11px}}
 .transaction-main { display: grid; gap: 4px; }
 .transaction b.income { color: var(--green); }
 .transaction b.expense { color: var(--red); }
