@@ -6,6 +6,7 @@ import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
+import { loadDeviceState, saveDeviceState } from "@/lib/deviceStorage";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -27,43 +28,57 @@ export function useFinance() {
 
   useEffect(() => {
     let cancelled = false;
-    const localState = localStorage.getItem(STORAGE_KEY);
-    const localUpdatedAt = Number(localStorage.getItem(UPDATED_AT_KEY) ?? 0);
-
-    if (!SYNC_ENABLED) {
-      if (localState) setState(normalizeState(JSON.parse(localState)));
-      updatedAt.current = localUpdatedAt;
-      setReady(true);
-      return;
-    }
-
-    fetch("/api/sync", { cache: "no-store" })
-      .then(response => response.ok ? response.json() as Promise<SyncDocument | null> : Promise.reject())
-      .then(remote => {
+    void (async () => {
+      const legacyState = localStorage.getItem(STORAGE_KEY);
+      const deviceState = await loadDeviceState();
+      let localState = deviceState;
+      if (!localState && legacyState) {
+        try {
+          localState = JSON.parse(legacyState) as FinanceState;
+        } catch {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+      }
+      const localUpdatedAt = Number(localStorage.getItem(UPDATED_AT_KEY) ?? 0);
+      if (cancelled) return;
+      if (!SYNC_ENABLED) {
+        if (localState) setState(normalizeState(localState));
+        updatedAt.current = localUpdatedAt;
+        setReady(true);
+        return;
+      }
+      try {
+        const response = await fetch("/api/sync", { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const remote = await response.json() as SyncDocument | null;
         if (cancelled) return;
         if (remote && remote.updatedAt >= localUpdatedAt) {
           updatedAt.current = remote.updatedAt;
           setState(normalizeState(remote.state));
         } else if (localState) {
           updatedAt.current = localUpdatedAt;
-          setState(normalizeState(JSON.parse(localState)));
+          setState(normalizeState(localState));
         }
         setSyncStatus("synced");
-      })
-      .catch(() => {
+      } catch {
         if (cancelled) return;
-        if (localState) setState(normalizeState(JSON.parse(localState)));
+        if (localState) setState(normalizeState(localState));
         updatedAt.current = localUpdatedAt;
         setSyncStatus("offline");
-      })
-      .finally(() => { if (!cancelled) setReady(true); });
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    })();
 
     return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     if (!ready) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    void saveDeviceState(state).then(saved => {
+      if (saved) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    });
     if (!SYNC_ENABLED) return;
     if (skipNextUpload.current) {
       skipNextUpload.current = false;

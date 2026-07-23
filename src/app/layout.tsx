@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
+import { IPhoneInstallGuide } from "@/components/IPhoneInstallGuide";
 
 export const metadata: Metadata = {
   title: "FinOK — личные финансы",
@@ -11,7 +12,12 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
     title: "FinOK"
   },
-  icons: { apple: "/icon.svg" }
+  applicationName: "FinOK",
+  formatDetection: { telephone: false },
+  icons: {
+    icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }, { url: "/icon-512.png", sizes: "512x512", type: "image/png" }],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }]
+  }
 };
 
 export const viewport = {
@@ -24,7 +30,7 @@ export const viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ru">
-      <body><ServiceWorkerRegistration />{children}</body>
+      <body><ServiceWorkerRegistration /><IPhoneInstallGuide />{children}</body>
     </html>
   );
 }
