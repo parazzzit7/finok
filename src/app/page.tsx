@@ -23,6 +23,7 @@ import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { CategoryManager, CategorizationRuleManager } from "@/components/CategoryManager";
 import { FinancialPlanning } from "@/components/FinancialPlanning";
+import { OverviewMobileControls, type OverviewMode } from "@/components/OverviewMobileControls";
 import { calculateProductValue } from "@/lib/productMath";
 import { convertCurrency } from "@/lib/currency";
 import { Account, AccountReconciliation, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
@@ -33,6 +34,14 @@ import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
 import { commitPendingOperation } from "@/services/operationCommitService";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
+const OVERVIEW_MODE_WIDGETS: Record<OverviewMode, DashboardWidgetId[]> = {
+  main: ["categories", "cashflow", "expenseKinds", "savingsRate", "netWorth", "capitalStructure"],
+  investments: ["investments", "currencyAllocation", "currencyEffect", "capitalStructure", "netWorth"],
+  budget: ["budget", "budgetForecast", "budgetPace", "goals", "savingsRate", "fixedRatio", "categoryStats", "expenseChange", "calendar", "weekday", "anomalies", "runway"],
+  all: ALL_DASHBOARD_WIDGETS
+};
+
+function overviewModeWidgets(mode: OverviewMode) { return OVERVIEW_MODE_WIDGETS[mode]; }
 
 export default function Home() {
   const finance = useFinance();
@@ -46,7 +55,7 @@ export default function Home() {
   const [showPortfolioForm, setShowPortfolioForm] = useState(false);
   const [sellingAssetId, setSellingAssetId] = useState<string | null>(null);
   const [pricingAssetId, setPricingAssetId] = useState<string | null>(null);
-  const [showOverviewFilters, setShowOverviewFilters] = useState(false);
+  const [overviewMode, setOverviewMode] = useState<OverviewMode>("main");
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
   const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts" | "settings">("overview");
   const month = new Date().toISOString().slice(0, 7);
@@ -67,7 +76,7 @@ export default function Home() {
   const pricingAsset = pricingAssetId ? finance.state.portfolio.find(asset => asset.id === pricingAssetId) : undefined;
   const selectedTransaction = selectedTransactionId ? finance.state.transactions.find(tx => tx.id === selectedTransactionId) : undefined;
   const editingTransaction = editingTransactionId ? finance.state.transactions.find(tx => tx.id === editingTransactionId) : undefined;
-  const visibleDashboardWidgets = ALL_DASHBOARD_WIDGETS.filter(widget => !finance.state.hiddenDashboardWidgets.includes(widget));
+  const visibleDashboardWidgets = overviewModeWidgets(overviewMode).filter(widget => !finance.state.hiddenDashboardWidgets.includes(widget));
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
   const analyticsAccounts = finance.state.showArchivedData ? finance.state.accounts : activeAccounts;
   const analyticsAccountIds = new Set(analyticsAccounts.map(account => account.id));
@@ -193,57 +202,25 @@ export default function Home() {
 
         {tab === "overview" && (
           <>
-            <div className="filter-toggle-row">
-              <button
-                className={showOverviewFilters ? "small-button active" : "small-button"}
-                onClick={() => setShowOverviewFilters(value => !value)}
-              >
-                <SlidersHorizontal size={16} /> Фильтр
-              </button>
-            </div>
-
-            {showOverviewFilters && (
-              <section className="panel overview-filters">
-                <div className="panel-title">
-                  <h2>Фильтры обзора</h2>
-                  <button
-                    className="small-button"
-                    onClick={() => {
-                      setOverviewFrom(`${month}-01`);
-                      setOverviewTo(today);
-                      setOverviewAccountId("all");
-                      setOverviewCategoryId("all");
-                    }}
-                  >
-                    Сбросить
-                  </button>
-                </div>
-                <div className="filter-grid">
-                  <label>С даты
-                    <input type="date" value={overviewFrom} onChange={e => setOverviewFrom(e.target.value)} />
-                  </label>
-                  <label>По дату
-                    <input type="date" value={overviewTo} onChange={e => setOverviewTo(e.target.value)} />
-                  </label>
-                  <label>Счёт
-                    <select value={overviewAccountId} onChange={e => setOverviewAccountId(e.target.value)}>
-                      <option value="all">Все счета</option>
-                      {analyticsAccounts.map(account => (
-                        <option key={account.id} value={account.id}>{account.icon} {account.name}{account.archived ? " (архив)" : ""}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>Категория
-                    <select value={overviewCategoryId} onChange={e => setOverviewCategoryId(e.target.value)}>
-                      <option value="all">Все категории</option>
-                      {finance.state.categories.map(category => (
-                        <option key={category.id} value={category.id}>{category.icon} {category.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              </section>
-            )}
+            <OverviewMobileControls
+              mode={overviewMode}
+              onMode={setOverviewMode}
+              from={overviewFrom}
+              to={overviewTo}
+              accountId={overviewAccountId}
+              categoryId={overviewCategoryId}
+              accounts={analyticsAccounts}
+              categories={finance.state.categories}
+              hiddenWidgets={finance.state.hiddenDashboardWidgets}
+              onChangeWidget={finance.setDashboardWidgetVisible}
+              onShowAllWidgets={finance.showAllDashboardWidgets}
+              onApply={filter => {
+                setOverviewFrom(filter.from);
+                setOverviewTo(filter.to);
+                setOverviewAccountId(filter.accountId);
+                setOverviewCategoryId(filter.categoryId);
+              }}
+            />
 
             <div className="summary-grid">
               <article className="summary primary-card">

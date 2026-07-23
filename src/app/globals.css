@@ -102,6 +102,31 @@ h2 { font-size: 17px; }
 .small-button:hover { border-color: #cfd3dd; }
 .small-button.active { border-color: var(--accent); background: var(--accent-soft); color: #4434d8; }
 .filter-toggle-row { display: flex; justify-content: flex-end; margin-bottom: 18px; }
+.overview-sticky-controls { position: sticky; top: 0; z-index: 12; margin: -8px 0 16px; padding: 10px; border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 7px 24px rgba(20,22,35,.07); }
+.overview-control-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.overview-control-title strong { font-size: 19px; }
+.overview-control-title button { display: flex; align-items: center; gap: 5px; min-height: 34px; padding: 6px 9px; border: 0; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
+.overview-primary-filters { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+.overview-primary-filters button { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); color: var(--text); }
+.overview-primary-filters button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-primary-filters .filter-icon-button { width: 42px; padding: 0; }
+.quick-periods { display: grid; grid-template-columns: repeat(4,1fr); gap: 5px; margin-top: 7px; }
+.quick-periods button { min-height: 34px; padding: 5px; border: 0; border-radius: 9px; background: var(--surface-soft); color: var(--muted); font-size: 12px; }
+.overview-mode-carousel { display: flex; gap: 6px; margin: 9px -2px -2px; padding: 2px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.overview-mode-carousel::-webkit-scrollbar { display: none; }
+.overview-mode-carousel button { flex: 1 0 auto; min-height: 37px; padding: 7px 12px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted); scroll-snap-align: center; white-space: nowrap; }
+.overview-mode-carousel button.active { border-color: var(--line); background: var(--panel); color: var(--text); box-shadow: 0 2px 8px rgba(20,22,35,.06); }
+.overview-sheet-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: end center; padding: 18px; background: rgba(12,13,18,.52); }
+.overview-bottom-sheet { width: min(680px,100%); max-height: min(760px,calc(100dvh - 32px)); overflow-y: auto; overscroll-behavior: contain; padding: 22px; border-radius: 22px; background: var(--panel); box-shadow: 0 -10px 40px rgba(12,13,18,.18); }
+.overview-bottom-sheet > header { position: sticky; top: -22px; z-index: 3; min-height: 0; margin: -22px -22px 18px; padding: 22px 22px 12px; background: var(--panel); }
+.overview-bottom-sheet > header h2 { margin: 0 0 3px; }
+.overview-bottom-sheet > header small { color: var(--muted); }
+.overview-bottom-sheet > header button { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--surface-soft); color: var(--text); }
+.overview-sheet-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.overview-sheet-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+.overview-sheet-actions { position: sticky; bottom: -22px; display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 18px -22px -22px; padding: 12px 22px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+.overview-sheet-actions button { min-height: 46px; border: 0; border-radius: 12px; background: var(--surface-soft); color: var(--text); }
+.overview-sheet-actions button.primary { background: var(--accent); color: white; }
 .subtabs { display: inline-grid; grid-auto-flow: column; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-bottom: 18px; }
 .subtabs button { border: 0; background: transparent; color: var(--muted); border-radius: 9px; padding: 10px 13px; font-weight: 700; }
 .subtabs button.active { background: var(--accent-soft); color: #4434d8; }
@@ -454,6 +479,19 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
   .sidebar nav button svg { width: 20px; height: 20px; }
   .sidebar nav button.active { background: rgba(109,93,252,.25); color: #fff; }
   .content { padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(82px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .overview-sticky-controls { top: env(safe-area-inset-top); margin: 0 -12px 12px; padding: 9px 12px; border-width: 1px 0; border-radius: 0 0 15px 15px; }
+  .overview-control-title strong { font-size: 18px; }
+  .overview-primary-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 42px; }
+  .overview-primary-filters button { min-height: 42px; padding: 6px; font-size: 12px; }
+  .quick-periods button { min-height: 36px; }
+  .overview-mode-carousel button { min-height: 39px; }
+  .overview-sheet-backdrop { padding: 0; }
+  .overview-bottom-sheet { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - 8px); padding: 18px 14px calc(14px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; }
+  .overview-bottom-sheet::before { content: ""; position: sticky; z-index: 5; top: 6px; display: block; width: 36px; height: 4px; margin: -10px auto 8px; border-radius: 4px; background: #d8dae1; }
+  .overview-bottom-sheet > header { top: -18px; margin: -10px -14px 14px; padding: 18px 14px 10px; }
+  .overview-sheet-fields { grid-template-columns: 1fr; }
+  .overview-sheet-actions { bottom: calc(-14px - env(safe-area-inset-bottom)); margin: 18px -14px calc(-14px - env(safe-area-inset-bottom)); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .overview-bottom-sheet .settings-panel { padding: 0; border: 0; box-shadow: none; }
   header { position: relative; align-items: flex-end; gap: 8px; min-height: 72px; padding-top: 20px; margin-bottom: 12px; }
   h1 { font-size: 27px; line-height: 1.1; }
   .eyebrow { font-size: 12px; }
