@@ -15,6 +15,9 @@ import { BudgetHistoryChart, OverviewInsights } from "@/components/OverviewInsig
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { PortfolioOverview } from "@/components/PortfolioOverview";
 import { AdvancedAnalytics, DepositGrowthChart, ForecastBalanceChart } from "@/components/AdvancedAnalytics";
+import { CurrencySettings } from "@/components/CurrencySettings";
+import { CurrencyAnalytics } from "@/components/CurrencyAnalytics";
+import { convertCurrency } from "@/lib/currency";
 import { Account, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
@@ -22,7 +25,7 @@ import { mergePendingOperation } from "@/services/pendingOperationService";
 import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
 import { commitPendingOperation } from "@/services/operationCommitService";
 
-const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies"];
+const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 
 export default function Home() {
   const finance = useFinance();
@@ -111,14 +114,14 @@ export default function Home() {
 
   const income = overviewTransactions
     .filter(t => t.type === "income")
-    .reduce((sum, t) => sum + transactionScopedBaseAmount(t, overviewAccountId), 0);
+    .reduce((sum, t) => sum + (convertCurrency(transactionScopedBaseAmount(t, overviewAccountId), "RUB", finance.state.baseCurrency, t.date, finance.state.exchangeRates) ?? 0), 0);
 
   const expense = overviewTransactions
     .filter(t => t.type === "expense")
-    .reduce((sum, t) => sum + transactionScopedBaseAmount(t, overviewAccountId), 0);
+    .reduce((sum, t) => sum + (convertCurrency(transactionScopedBaseAmount(t, overviewAccountId), "RUB", finance.state.baseCurrency, t.date, finance.state.exchangeRates) ?? 0), 0);
 
   const totalBalance = overviewAccounts.reduce(
-    (sum, account) => sum + (finance.balances[account.id] ?? 0),
+    (sum, account) => sum + (convertCurrency(finance.balances[account.id] ?? 0, account.currency, finance.state.baseCurrency, today, finance.state.exchangeRates) ?? 0),
     0
   );
 
@@ -228,15 +231,15 @@ export default function Home() {
             <div className="summary-grid">
               <article className="summary primary-card">
                 <span>Общий баланс</span>
-                <strong>{formatMoney(totalBalance)}</strong>
+                <strong>{formatMoney(totalBalance, finance.state.baseCurrency)}</strong>
               </article>
               <article className="summary">
                 <span>Доходы за период</span>
-                <strong className="income">{formatMoney(income)}</strong>
+                <strong className="income">{formatMoney(income, finance.state.baseCurrency)}</strong>
               </article>
               <article className="summary">
                 <span>Расходы за период</span>
-                <strong className="expense">{formatMoney(expense)}</strong>
+                <strong className="expense">{formatMoney(expense, finance.state.baseCurrency)}</strong>
               </article>
             </div>
 
@@ -260,6 +263,8 @@ export default function Home() {
             />
 
             <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("transactions"); }} />
+
+            <CurrencyAnalytics accounts={analyticsAccounts} transactions={visibleTransactions} categories={finance.state.categories} products={finance.state.products} portfolio={visiblePortfolio} balances={finance.balances} baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} reserveAccountIds={finance.state.reserveAccountIds} visible={new Set(visibleDashboardWidgets)} />
 
             {visibleDashboardWidgets.includes("budget") && <section className="panel overview-budgets">
               <div className="panel-title budget-title"><div><h2>Бюджет по категориям</h2><small>Лимиты можно менять для любого прошлого или будущего месяца</small></div><label>Период<input type="month" value={budgetMonth} onChange={e => { if (e.target.value) setBudgetMonth(e.target.value); }} /></label></div>
@@ -374,7 +379,7 @@ export default function Home() {
 
         {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
 
-        {tab === "settings" && <SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} />}
+        {tab === "settings" && <><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
 
       </section>
 

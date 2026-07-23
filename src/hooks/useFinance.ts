@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, Budget, Category, DashboardWidgetId, FinanceState, FinancialGoal, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, AccountType, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
 import { accountBalance } from "@/lib/money";
 
 const STORAGE_KEY = "finok-state-v1";
@@ -200,6 +200,21 @@ export function useFinance() {
   const setShowArchivedData = (showArchivedData: boolean) =>
     setState(s => ({ ...s, showArchivedData }));
 
+  const setBaseCurrency = (baseCurrency: string) =>
+    setState(s => ({ ...s, baseCurrency }));
+
+  const upsertExchangeRate = (rate: Omit<ExchangeRate, "id">) =>
+    setState(s => {
+      const existing = s.exchangeRates.find(item => item.currency === rate.currency && item.date === rate.date);
+      return { ...s, exchangeRates: existing ? s.exchangeRates.map(item => item.id === existing.id ? { ...rate, id: item.id } : item) : [...s.exchangeRates, { ...rate, id: crypto.randomUUID() }] };
+    });
+
+  const deleteExchangeRate = (id: string) =>
+    setState(s => ({ ...s, exchangeRates: s.exchangeRates.filter(rate => rate.id !== id) }));
+
+  const setReserveAccountIds = (reserveAccountIds: string[]) =>
+    setState(s => ({ ...s, reserveAccountIds }));
+
   const addForecast = (forecast: Omit<Forecast, "id">) =>
     setState(s => ({ ...s, forecasts: [{ ...forecast, id: crypto.randomUUID() }, ...s.forecasts] }));
 
@@ -294,6 +309,10 @@ export function useFinance() {
     setDashboardWidgetVisible,
     showAllDashboardWidgets,
     setShowArchivedData,
+    setBaseCurrency,
+    upsertExchangeRate,
+    deleteExchangeRate,
+    setReserveAccountIds,
     addForecast,
     deleteForecast,
     addProduct,
@@ -323,7 +342,10 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
     goals: state.goals ?? [],
     hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? [],
-    showArchivedData: state.showArchivedData ?? true
+    showArchivedData: state.showArchivedData ?? true,
+    baseCurrency: state.baseCurrency ?? "RUB",
+    exchangeRates: state.exchangeRates ?? [],
+    reserveAccountIds: state.reserveAccountIds ?? []
   };
 }
 

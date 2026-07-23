@@ -62,5 +62,8 @@ export const seedState: FinanceState = {
   portfolio: [],
   goals: [],
   hiddenDashboardWidgets: [],
-  showArchivedData: true
+  showArchivedData: true,
+  baseCurrency: "RUB",
+  exchangeRates: [],
+  reserveAccountIds: []
 };

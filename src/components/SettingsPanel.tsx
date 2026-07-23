@@ -19,6 +19,11 @@ const WIDGETS: Array<{ id: DashboardWidgetId; title: string; description: string
   ,{ id: "expenseChange", title: "Изменение расходов", description: "Вклад категорий относительно прошлого месяца", icon: TrendingUp }
   ,{ id: "fixedRatio", title: "Постоянные расходы к доходу", description: "Доля обязательных расходов по месяцам", icon: WalletCards }
   ,{ id: "anomalies", title: "Аномальные расходы", description: "Покупки выше тройной медианы категории", icon: CircleDollarSign }
+  ,{ id: "netWorth", title: "Динамика капитала", description: "Счета, активы, вклады и долги", icon: TrendingUp }
+  ,{ id: "currencyAllocation", title: "Распределение по валютам", description: "Номинал и стоимость в базовой валюте", icon: CircleDollarSign }
+  ,{ id: "capitalStructure", title: "Структура капитала", description: "Все классы активов и долги", icon: BarChart3 }
+  ,{ id: "runway", title: "Финансовая подушка", description: "На сколько месяцев хватит резерва", icon: WalletCards }
+  ,{ id: "currencyEffect", title: "Валютный эффект", description: "Вклад изменения курсов в капитал", icon: TrendingUp }
 ];
 
 export function SettingsPanel({ hiddenWidgets, onChange, onShowAll, showArchivedData, onShowArchivedDataChange }: { hiddenWidgets: DashboardWidgetId[]; onChange: (widget: DashboardWidgetId, visible: boolean) => void; onShowAll: () => void; showArchivedData: boolean; onShowArchivedDataChange: (visible: boolean) => void }) {

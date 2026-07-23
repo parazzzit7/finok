@@ -6,7 +6,14 @@ export type InterestFrequency = "daily" | "monthly" | "yearly";
 export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
-export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies";
+export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies" | "netWorth" | "currencyAllocation" | "capitalStructure" | "runway" | "currencyEffect";
+
+export type ExchangeRate = {
+  id: string;
+  currency: string;
+  date: string;
+  rateToRub: number;
+};
 
 export type Account = {
   id: string;
@@ -149,4 +156,7 @@ export type FinanceState = {
   goals: FinancialGoal[];
   hiddenDashboardWidgets: DashboardWidgetId[];
   showArchivedData: boolean;
+  baseCurrency: string;
+  exchangeRates: ExchangeRate[];
+  reserveAccountIds: string[];
 };
