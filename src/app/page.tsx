@@ -22,7 +22,7 @@ import { ProductEventForm } from "@/components/ProductEventForm";
 import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { convertCurrency } from "@/lib/currency";
-import { Account, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
+import { Account, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { mergePendingOperation } from "@/services/pendingOperationService";
@@ -394,7 +394,7 @@ export default function Home() {
 
         {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
 
-        {tab === "settings" && <><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
+        {tab === "settings" && <><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds} /><SettingsPanel hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets} showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData} /></>}
 
       </section>
 
@@ -561,12 +561,14 @@ function Accounts({
                   <b>{formatMoney(account.initialBalance, account.currency)}</b>
                 </div>
                 <div className="card-actions">
+                  <button className="small-button" onClick={()=>{const value=prompt(`Начальный баланс «${account.name}»`,String(account.initialBalance));if(value!==null&&Number.isFinite(Number(value)))finance.updateAccountInitialBalance(account.id,Number(value))}}>Изменить баланс</button>
                   <button className="small-button" onClick={() => finance.archiveAccount(account.id, true)}>В архив</button>
                   <button className="delete" onClick={() => {
                     if (!confirm(`Удалить счёт «${account.name}»?`)) return;
                     if (!finance.deleteAccount(account.id)) alert("Счёт связан с операциями, целями, прогнозами или инвестициями. Сначала переместите его в архив.");
                   }} aria-label="Удалить"><Trash2 size={16} /></button>
                 </div>
+                <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="account"&&event.entityId===account.id)}/>
               </div>
             );
           })}
@@ -801,6 +803,7 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
 
               {product.accountId && product.recordStatus!=="cancelled" && <div className="product-event-actions">{product.type==="deposit"?<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_contribution"})}>Пополнить</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_interest"})}>Начислить проценты</button></>:<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"loan_payment"})}>Внести платёж</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"early_repayment"})}>Погасить досрочно</button></>}</div>}
               {(product.events??[]).length>0&&<details className="product-events"><summary>История движений ({product.events?.length})</summary>{[...(product.events??[])].sort((a,b)=>b.date.localeCompare(a.date)).map(event=><div key={event.id}><span><b>{event.type==="deposit_contribution"?"Пополнение":event.type==="deposit_interest"?"Проценты":event.type==="early_repayment"?"Досрочное погашение":"Платёж"}</b><small>{event.date}</small></span><strong>{formatMoney(event.amount,product.currency)}</strong>{event.type==="loan_payment"||event.type==="early_repayment"?<small>тело {formatMoney(event.principalAmount,product.currency)} · проценты {formatMoney(event.interestAmount,product.currency)}</small>:null}</div>)}</details>}
+              <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="product"&&event.entityId===product.id)}/>
 
               <div className="product-card-actions">{product.recordStatus!=="cancelled"&&<><button className="small-button" onClick={() => finance.archiveProduct(product.id, true)}>В архив</button><button className="delete" onClick={() => { const reason=requestCancellationReason(product.name);if(reason)finance.deleteProduct(product.id,reason); }} aria-label="Удалить"><Trash2 size={16} /></button></>}</div>
             </div>
@@ -984,6 +987,7 @@ function Portfolio({
                     )}
                   </div>
                   {asset.comment && <small className="product-comment">{asset.comment}</small>}
+                  <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="investment"&&event.entityId===asset.id)}/>
                   <div className="portfolio-actions">
                     {asset.status === "open" && asset.recordStatus!=="cancelled" && <button className="small-button" onClick={() => onSell(asset.id)}>Продать</button>}
                     {asset.status === "open" && asset.recordStatus!=="cancelled" && <button className="small-button" onClick={() => onPrice(asset.id)}>Обновить цену</button>}
@@ -1216,6 +1220,15 @@ function requestCancellationReason(label: string) {
   const reason=prompt(`Причина отмены «${label}»:`, "Ошибочная запись");
   return reason?.trim() || null;
 }
+
+function AuditHistory({events,title="История изменений"}:{events:AuditEvent[];title?:string}) {
+  const sorted=[...events].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  return <details className="audit-history"><summary>{title} ({sorted.length})</summary>{sorted.length?<div className="audit-list">{sorted.map(event=><div className="audit-row" key={event.id}><span className={`audit-action ${event.action}`}>{auditActionLabel(event.action)}</span><div><strong>{event.details??auditEntityLabel(event.entityType)}</strong><small>{new Date(event.createdAt).toLocaleString("ru-RU")} · {auditEntityLabel(event.entityType)} · {event.entityId}</small>{auditChangeSummary(event)&&<small>{auditChangeSummary(event)}</small>}</div></div>)}</div>:<div className="empty">Изменений пока нет.</div>}</details>;
+}
+
+function auditActionLabel(action:AuditEvent["action"]){return({create:"Создание",update:"Изменение",archive:"Архив",restore:"Восстановление",cancel:"Отмена",import:"Импорт"})[action]}
+function auditEntityLabel(type:string){return({transaction:"Операция",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия"} as Record<string,string>)[type]??type}
+function auditChangeSummary(event:AuditEvent){if(!event.previousValue||!event.nextValue)return"";if(typeof event.previousValue!=="object"||typeof event.nextValue!=="object")return"";const before=event.previousValue as Record<string,unknown>;const after=event.nextValue as Record<string,unknown>;const fields=Object.keys(after).filter(key=>!["revisions","parts","events","sales","cancellation"].includes(key)&&JSON.stringify(before[key])!==JSON.stringify(after[key]));return fields.slice(0,4).map(key=>`${key}: ${String(before[key]??"—")} → ${String(after[key]??"—")}`).join(" · ")}
 
 type ChatMessage = {
   id: string;
@@ -2074,6 +2087,7 @@ function TransactionDetails({
         <div className="detail-actions">
           {transaction.recordStatus!=="cancelled"?<><button className="small-button" onClick={onEdit}>Редактировать</button><button className="danger-button" onClick={onDelete}>Удалить</button></>:<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>}
         </div>
+        <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="transaction"&&event.entityId===transaction.id)}/>
       </section>
     </div>
   );

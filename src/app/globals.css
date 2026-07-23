@@ -267,6 +267,17 @@ h2 { font-size: 17px; }
 .cancelled-record { opacity: .66; }
 .cancelled-record .transaction-main strong { text-decoration: line-through; }
 .cancelled-label { color: var(--red) !important; font-weight: 700; }
+.audit-history { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.audit-history summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+.audit-list { display: grid; gap: 8px; margin-top: 10px; }
+.audit-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 9px; border-radius: 12px; background: var(--surface-soft); }
+.audit-row div { display: grid; gap: 2px; }
+.audit-row small { color: var(--muted); overflow-wrap: anywhere; }
+.audit-action { padding: 4px 8px; border-radius: 999px; background: #e8eefc; color: #3156a3; font-size: 12px; font-weight: 800; }
+.audit-action.cancel { background: #ffe8e8; color: var(--red); }
+.audit-action.archive { background: #f1edf8; color: #74559b; }
+.audit-action.restore, .audit-action.create { background: #e5f7ed; color: #24734a; }
+.audit-action.import { background: #fff3d9; color: #936b12; }
 .transaction-main { display: grid; gap: 4px; }
 .transaction b.income { color: var(--green); }
 .transaction b.expense { color: var(--red); }

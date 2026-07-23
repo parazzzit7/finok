@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, AccountType, AuditAction, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
@@ -138,17 +138,17 @@ export function useFinance() {
 
   const addTransaction = (tx: Omit<Transaction, "id">) => {
     const id = crypto.randomUUID();
-    setState(s => ({ ...s, transactions: [normalizeTransaction({ ...tx, id }, s.accounts), ...s.transactions] }));
+    setState(s => { const created=normalizeTransaction({ ...tx, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created); });
     return id;
   };
 
   const deleteTransaction = (id: string, reason = "Отмена пользователем") =>
-    setState(s => ({ ...s, transactions: s.transactions.map(t => t.id === id ? { ...t, recordStatus: "cancelled", cancellation: cancellationInfo(reason) } : t) }));
+    setState(s => {const previous=s.transactions.find(t=>t.id===id);const next=previous?{...previous,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,transactions:s.transactions.map(t=>t.id===id?next:t)},"transaction",id,"cancel",previous,next,reason):s});
 
   const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) =>
-    setState(s => ({
-      ...s,
-      transactions: s.transactions.map(oldTx => {
+    setState(s => {
+      const previous=s.transactions.find(item=>item.id===id);
+      const transactions=s.transactions.map(oldTx => {
         if (oldTx.id !== id) return oldTx;
         const { revisions: _revisions, ...snapshot } = oldTx;
         return normalizeTransaction({
@@ -159,14 +159,17 @@ export function useFinance() {
             { id: crypto.randomUUID(), date: new Date().toISOString(), snapshot }
           ]
         }, s.accounts);
-      })
-    }));
+      });const next=transactions.find(item=>item.id===id);return addAudit({...s,transactions},"transaction",id,"update",previous,next);
+    });
 
   const addAccount = (account: Omit<Account, "id">) =>
-    setState(s => ({ ...s, accounts: [...s.accounts, { ...account, id: crypto.randomUUID() }] }));
+    setState(s => {const created={...account,id:crypto.randomUUID()};return addAudit({...s,accounts:[...s.accounts,created]},"account",created.id,"create",undefined,created)});
 
   const archiveAccount = (id: string, archived: boolean) =>
-    setState(s => ({ ...s, accounts: s.accounts.map(account => account.id === id ? { ...account, archived, archivedAt: archived ? new Date().toISOString() : undefined } : account) }));
+    setState(s => {const previous=s.accounts.find(a=>a.id===id);const next=previous?{...previous,archived,archivedAt:archived?new Date().toISOString():undefined}:undefined;return next?addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a)},"account",id,archived?"archive":"restore",previous,next):s});
+
+  const updateAccountInitialBalance = (id: string, initialBalance: number) =>
+    setState(s=>{const previous=s.accounts.find(a=>a.id===id);const next=previous?{...previous,initialBalance}:undefined;return next?addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a)},"account",id,"update",previous,next,"Изменение начального баланса"):s});
 
   const deleteAccount = (id: string) => {
     const linked = state.transactions.some(tx => tx.accountId === id || tx.destinationAccountId === id || tx.parts?.some(part => part.accountId === id))
@@ -210,7 +213,7 @@ export function useFinance() {
   const upsertExchangeRate = (rate: Omit<ExchangeRate, "id">) =>
     setState(s => {
       const existing = s.exchangeRates.find(item => item.currency === rate.currency && item.date === rate.date);
-      return { ...s, exchangeRates: existing ? s.exchangeRates.map(item => item.id === existing.id ? { ...rate, id: item.id } : item) : [...s.exchangeRates, { ...rate, id: crypto.randomUUID() }] };
+      const next=existing?{...rate,id:existing.id}:{...rate,id:crypto.randomUUID()};const state={...s,exchangeRates:existing?s.exchangeRates.map(item=>item.id===existing.id?next:item):[...s.exchangeRates,next]};return addAudit(state,"exchangeRate",next.id,existing?"update":"create",existing,next,"Изменение курса");
     });
 
   const deleteExchangeRate = (id: string) =>
@@ -234,14 +237,14 @@ export function useFinance() {
       const exchangeRate = rateToRub(account.currency, product.startDate, s.exchangeRates) ?? 1;
       const direction = product.type === "loan" ? "in" as const : "out" as const;
       const transaction: Transaction = { id: transactionId, type: "transfer", amount: product.principal, baseAmount: product.principal * exchangeRate, accountId: account.id, title: product.type === "loan" ? `Получение кредита: ${product.name}` : `Открытие вклада: ${product.name}`, date: product.startDate, comment: "Создано банковским продуктом", parts: [{ id: crypto.randomUUID(), operationGroupId: transactionId, accountId: account.id, currency: account.currency, amount: product.principal, inputAmount: product.principal, inputCurrency: product.currency, conversionRate: 1, exchangeRate, baseAmount: product.principal * exchangeRate, direction }] };
-      return { ...s, products: [{ ...product, id: productId, openingTransactionId: transactionId, events: [] }, ...s.products], transactions: [transaction, ...s.transactions] };
+      const created={...product,id:productId,openingTransactionId:transactionId,events:[]};return addAudit({ ...s, products: [created, ...s.products], transactions: [transaction, ...s.transactions] },"product",productId,"create",undefined,created);
     });
 
   const deleteProduct = (id: string, reason = "Отмена банковского продукта") =>
-    setState(s => ({ ...s, products: s.products.map(item => item.id === id ? { ...item, archived: false, recordStatus: "cancelled", cancellation: cancellationInfo(reason) } : item) }));
+    setState(s=>{const previous=s.products.find(p=>p.id===id);const next=previous?{...previous,archived:false,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,"cancel",previous,next,reason):s});
 
   const archiveProduct = (id: string, archived: boolean) =>
-    setState(s => ({ ...s, products: s.products.map(product => product.id === id ? { ...product, archived, recordStatus: archived ? "archived" : "active", archivedAt: archived ? new Date().toISOString() : undefined } : product) }));
+    setState(s=>{const previous=s.products.find(p=>p.id===id);const next=previous?{...previous,archived,recordStatus:archived?"archived" as const:"active" as const,archivedAt:archived?new Date().toISOString():undefined}:undefined;return next?addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,archived?"archive":"restore",previous,next):s});
 
   const addProductEvent = (productId: string, event: Omit<FinancialProductEvent, "id" | "transactionId" | "interestTransactionId">) =>
     setState(s => {
@@ -253,7 +256,7 @@ export function useFinance() {
 
   const addInvestmentAsset = (asset: Omit<InvestmentAsset, "id" | "status">) => {
     const id = crypto.randomUUID();
-    setState(s => ({ ...s, portfolio: [{ ...asset, id, status: "open" }, ...s.portfolio] }));
+    setState(s => {const created={...asset,id,status:"open" as const};return addAudit({...s,portfolio:[created,...s.portfolio]},"investment",id,"create",undefined,created)});
     return id;
   };
 
@@ -285,20 +288,18 @@ export function useFinance() {
     }));
 
   const updateInvestmentPrice = (id: string, price: { currentPrice: number; currentPriceCurrency: string; currentPriceExchangeRate: number; currentPriceUpdatedAt: string }) =>
-    setState(s => ({ ...s, portfolio: s.portfolio.map(asset => asset.id === id ? { ...asset, ...price } : asset) }));
+    setState(s=>{const previous=s.portfolio.find(a=>a.id===id);const next=previous?{...previous,...price}:undefined;return next?addAudit({...s,portfolio:s.portfolio.map(a=>a.id===id?next:a)},"investment",id,"update",previous,next,"Изменение текущей цены"):s});
 
   const deleteInvestmentAsset = (id: string, reason = "Отмена инвестиционной записи") =>
-    setState(s => ({ ...s, portfolio: s.portfolio.map(asset => asset.id === id ? { ...asset, recordStatus: "cancelled", cancellation: cancellationInfo(reason) } : asset) }));
+    setState(s=>{const previous=s.portfolio.find(a=>a.id===id);const next=previous?{...previous,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,portfolio:s.portfolio.map(a=>a.id===id?next:a)},"investment",id,"cancel",previous,next,reason):s});
 
   const upsertBudget = (budget: Omit<Budget, "id">) =>
     setState(s => {
       const old = s.budgets.find(b => b.categoryId === budget.categoryId && b.month === budget.month);
-      return {
+      const next={...budget,id:old?.id??crypto.randomUUID()};return addAudit({
         ...s,
-        budgets: old
-          ? s.budgets.map(b => b.id === old.id ? { ...budget, id: old.id } : b)
-          : [...s.budgets, { ...budget, id: crypto.randomUUID() }]
-      };
+        budgets: old?s.budgets.map(b=>b.id===old.id?next:b):[...s.budgets,next]
+      },"budget",next.id,old?"update":"create",old,next,"Изменение бюджета");
     });
 
   const exportCsv = () => {
@@ -329,7 +330,7 @@ export function useFinance() {
 
   const importBackup = (backup: FinanceBackup, mode: BackupMode) => {
     const safety=createBackup(state);let old:FinanceBackup[]=[];try{const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))old=parsed}catch{old=[]}localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...old].slice(0,3)));
-    const next=mode==="replace"?backupToState(backup):mergeBackup(state,backup);setState(normalizeState(next));
+    const next=normalizeState(mode==="replace"?backupToState(backup):mergeBackup(state,backup));setState(addAudit(next,"backup",backup.exportedAt,"import",undefined,{mode,exportedAt:backup.exportedAt},mode==="replace"?"Замена данных":"Объединение данных"));
   };
 
   return {
@@ -343,6 +344,7 @@ export function useFinance() {
     updateTransaction,
     addAccount,
     archiveAccount,
+    updateAccountInitialBalance,
     deleteAccount,
     addCategory,
     setCategoryExpenseKind,
@@ -391,7 +393,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     showArchivedData: state.showArchivedData ?? true,
     baseCurrency: state.baseCurrency ?? "RUB",
     exchangeRates: state.exchangeRates ?? [],
-    reserveAccountIds: state.reserveAccountIds ?? []
+    reserveAccountIds: state.reserveAccountIds ?? [],
+    auditEvents: state.auditEvents ?? []
   };
 }
 
@@ -489,6 +492,10 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
 
 function cancellationInfo(reason: string) {
   const now=new Date();return { id: crypto.randomUUID(), cancelledAt: now.toISOString(), effectiveDate: now.toISOString().slice(0,10), reason: reason.trim() || "Отмена пользователем" };
+}
+
+function addAudit(state: FinanceState, entityType: string, entityId: string, action: AuditAction, previousValue?: unknown, nextValue?: unknown, details?: string): FinanceState {
+  return { ...state, auditEvents: [{ id: crypto.randomUUID(), entityType, entityId, action, previousValue, nextValue, createdAt: new Date().toISOString(), details }, ...(state.auditEvents ?? [])] };
 }
 
 function accountTypeFromIcon(icon: string): AccountType {

@@ -65,5 +65,6 @@ export const seedState: FinanceState = {
   showArchivedData: true,
   baseCurrency: "RUB",
   exchangeRates: [],
-  reserveAccountIds: []
+  reserveAccountIds: [],
+  auditEvents: []
 };

@@ -221,4 +221,17 @@ export type FinanceState = {
   baseCurrency: string;
   exchangeRates: ExchangeRate[];
   reserveAccountIds: string[];
+  auditEvents?: AuditEvent[];
+};
+
+export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "import";
+export type AuditEvent = {
+  id: string;
+  entityType: string;
+  entityId: string;
+  action: AuditAction;
+  previousValue?: unknown;
+  nextValue?: unknown;
+  createdAt: string;
+  details?: string;
 };
