@@ -41,7 +41,8 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
-  const [isSubscription,setIsSubscription]=useState(false);
+  const [showAdvanced,setShowAdvanced]=useState(false);
+  const [hasEndDate,setHasEndDate]=useState(false);
   const [previousAmount,setPreviousAmount]=useState("");
 
   const filteredCategories = useMemo(
@@ -63,10 +64,10 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
       accountId,
       categoryId: categoryId || filteredCategories[0]?.id,
       startDate,
-      endDate: repeat === "once" ? undefined : endDate || undefined,
+      endDate: repeat === "once" || !hasEndDate ? undefined : endDate || undefined,
       comment: comment.trim() || undefined
-      ,isSubscription:type==="expense"&&repeat!=="once"&&isSubscription
-      ,subscriptionStatus:type==="expense"&&repeat!=="once"&&isSubscription?"active":undefined
+      ,isSubscription:type==="expense"&&(repeat==="monthly"||repeat==="yearly")
+      ,subscriptionStatus:type==="expense"&&(repeat==="monthly"||repeat==="yearly")?"active":undefined
       ,previousAmount:previousAmount&&Number(previousAmount)>0?Number(previousAmount):undefined
     });
     onClose();
@@ -74,7 +75,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
+      <form className="modal forecast-bottom-sheet" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Новый прогноз</h2>
           <button type="button" className="icon-button" onClick={onClose}>×</button>
@@ -103,7 +104,9 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
           <input autoFocus inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0,00" />
         </label>
 
-        <div className="form-grid">
+        <button className="forecast-advanced-toggle" type="button" onClick={()=>setShowAdvanced(value=>!value)}>{showAdvanced?"Скрыть дополнительные параметры":"Показать дополнительные параметры"} <span>{showAdvanced?"↑":"↓"}</span></button>
+
+        {showAdvanced&&<div className="forecast-advanced-fields">
           <label>Счёт
             <select value={accountId} onChange={e => setAccountId(e.target.value)}>
               {accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}
@@ -115,29 +118,19 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
               {filteredCategories.map(category => <option key={category.id} value={category.id}>{category.icon} {category.name}</option>)}
             </select>
           </label>
-        </div>
-
-        <div className="form-grid">
           <label>Дата старта
             <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
           </label>
-          <label>Дата окончания
-            <input
-              type="date"
-              value={endDate}
-              onChange={e => setEndDate(e.target.value)}
-              disabled={repeat === "once"}
-            />
-          </label>
-        </div>
+          {repeat!=="once"&&<fieldset className="forecast-end-choice"><legend>Повторять до</legend><label><input type="radio" checked={!hasEndDate} onChange={()=>setHasEndDate(false)}/>Бессрочно</label><label><input type="radio" checked={hasEndDate} onChange={()=>setHasEndDate(true)}/>До даты</label>{hasEndDate&&<input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}/>}</fieldset>}
 
         <label>Комментарий
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
         </label>
 
-        {type==="expense"&&repeat!=="once"&&<><label className="check-row"><input type="checkbox" checked={isSubscription} onChange={e=>setIsSubscription(e.target.checked)}/>Это подписка или регулярный платёж</label>{isSubscription&&<label>Предыдущая стоимость<input inputMode="decimal" value={previousAmount} onChange={e=>setPreviousAmount(e.target.value.replace(",","."))} placeholder="Для расчёта роста цены"/></label>}</>}
+        {type==="expense"&&(repeat==="monthly"||repeat==="yearly")&&<label>Предыдущая стоимость<input inputMode="decimal" value={previousAmount} onChange={e=>setPreviousAmount(e.target.value.replace(",","."))} placeholder="Необязательно, для расчёта роста"/></label>}
+        </div>}
 
-        <button className="primary" type="submit">Сохранить прогноз</button>
+        <div className="forecast-save-bar"><button className="primary" type="submit">Сохранить прогноз</button></div>
       </form>
     </div>
   );

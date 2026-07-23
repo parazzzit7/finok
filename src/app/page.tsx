@@ -608,10 +608,12 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
   );
   const forecastIncome = occurrences
     .filter(item => item.forecast.type === "income")
-    .reduce((sum, item) => sum + item.forecast.amount, 0);
+    .reduce((sum, item) => {const account=finance.state.accounts.find(account=>account.id===item.forecast.accountId);return sum+(convertCurrency(item.forecast.amount,account?.currency??finance.state.baseCurrency,finance.state.baseCurrency,item.date,finance.state.exchangeRates)??0)}, 0);
   const forecastExpense = occurrences
     .filter(item => item.forecast.type === "expense")
-    .reduce((sum, item) => sum + item.forecast.amount, 0);
+    .reduce((sum, item) => {const account=finance.state.accounts.find(account=>account.id===item.forecast.accountId);return sum+(convertCurrency(item.forecast.amount,account?.currency??finance.state.baseCurrency,finance.state.baseCurrency,item.date,finance.state.exchangeRates)??0)}, 0);
+  const currentForecastBalance=finance.state.accounts.filter(account=>!account.archived).reduce((sum,account)=>sum+(convertCurrency(finance.balances[account.id]??0,account.currency,finance.state.baseCurrency,today,finance.state.exchangeRates)??0),0);
+  const endingForecastBalance=currentForecastBalance+forecastIncome-forecastExpense;
   const subscriptions=finance.state.forecasts.filter(item=>item.isSubscription&&item.type==="expense");
   const monthlyIncome=finance.state.transactions.filter(item=>item.type==="income"&&item.recordStatus!=="cancelled"&&item.date>=addMonths(today,-3)).reduce((sum,item)=>sum+(item.baseAmount??item.amount),0)/3;
   const subscriptionMonthlyBase=subscriptions.filter(item=>item.subscriptionStatus==="active").reduce((sum,item)=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);const monthly=forecastMonthlyAmount(item);return sum+(convertCurrency(monthly,account?.currency??"RUB","RUB",today,finance.state.exchangeRates)??0)},0);
@@ -654,8 +656,8 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
 
       <div className="summary-grid">
         <article className="summary primary-card">
-          <span>Итог за {forecastDays} дн.</span>
-          <strong>{formatMoney(forecastIncome - forecastExpense)}</strong>
+          <span>Баланс через {forecastDays} дн.</span>
+          <strong>{formatMoney(endingForecastBalance,finance.state.baseCurrency)}</strong>
         </article>
         <article className="summary">
           <span>Будущие доходы</span>
@@ -713,7 +715,7 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
                     <small>{category?.icon} {item.forecast.comment || category?.name || "Без категории"} · {account?.name}</small>
                   </div>
                   <b className={item.forecast.type}>{item.forecast.type === "income" ? "+" : "−"} {formatMoney(item.forecast.amount, account?.currency)}</b>
-                  {(()=>{const decision=item.forecast.occurrenceActions?.find(action=>action.occurrenceDate===item.date);if(decision?.action==="completed"||decision?.action==="skipped")return <small className={`occurrence-status ${decision.action}`}>{decision.action==="completed"?"Операция создана":"Пропущено"}</small>;const plannedDate=decision?.actualDate??item.date;return <><small className={`occurrence-status ${decision?.action??"pending"}`}>{decision?`Перенесено на ${formatDate(plannedDate)}`:"Ожидает подтверждения"}</small><div className="occurrence-actions"><button className="small-button" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,plannedDate)}>Подтвердить</button><button className="small-button" onClick={()=>{const amount=prompt("Фактическая сумма",String(item.forecast.amount));const date=prompt("Фактическая дата",plannedDate);if(amount&&date&&Number(amount)>0)finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",Number(amount),date)}}>Изменить</button><button className="small-button" onClick={()=>{const date=prompt("Перенести на дату",addDays(plannedDate,1));if(date)finance.resolveForecastOccurrence(item.forecast.id,item.date,"postponed",undefined,date)}}>Перенести</button><button className="small-button" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"skipped")}>Пропустить</button></div></>})()}
+                  {(()=>{const decision=item.forecast.occurrenceActions?.find(action=>action.occurrenceDate===item.date);if(decision?.action==="completed"||decision?.action==="skipped")return <small className={`occurrence-status ${decision.action}`}>{decision.action==="completed"?"Операция создана":"Пропущено"}</small>;const plannedDate=decision?.actualDate??item.date;return <><small className={`occurrence-status ${decision?.action??"pending"}`}>{decision?`Перенесено на ${formatDate(plannedDate)}`:"Ожидает подтверждения"}</small><div className="occurrence-actions"><button className="primary-button" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,plannedDate)}>✓ Подтвердить</button><details className="occurrence-menu"><summary>•••</summary><div><button onClick={()=>{const amount=prompt("Фактическая сумма",String(item.forecast.amount));const date=prompt("Фактическая дата",plannedDate);if(amount&&date&&Number(amount)>0)finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",Number(amount),date)}}>Изменить</button><button onClick={()=>{const date=prompt("Перенести на дату",addDays(plannedDate,1));if(date)finance.resolveForecastOccurrence(item.forecast.id,item.date,"postponed",undefined,date)}}>Перенести</button><button className="danger" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"skipped")}>Пропустить</button></div></details></div></>})()}
                 </div>
               );
             })}

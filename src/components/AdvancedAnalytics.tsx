@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Account, Budget, Category, DashboardWidgetId, FinancialProduct, Forecast, Transaction } from "@/lib/types";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 
@@ -87,7 +87,8 @@ export function ForecastBalanceChart({ accounts, balances, forecasts, days }: { 
   const [accountId,setAccountId]=useState(accounts[0]?.id??""); const account=accounts.find(a=>a.id===accountId); let balance=balances[accountId]??0; const today=new Date();
   const data=Array.from({length:days+1},(_,i)=>{ const date=new Date(today); date.setDate(date.getDate()+i); const key=date.toISOString().slice(0,10); const events=forecasts.filter(x=>x.date===key&&x.forecast.accountId===accountId); balance+=events.reduce((s,x)=>s+(x.forecast.type==="income"?x.forecast.amount:-x.forecast.amount),0); return {date:key.slice(5),balance}; });
   const firstNegative=data.find(x=>x.balance<0);
-  return <section className="panel forecast-balance"><div className="panel-title"><div><h2>Прогноз баланса счёта</h2><small>{firstNegative?`Баланс уйдёт ниже нуля ${firstNegative.date}`:"Отрицательный баланс не ожидается"}</small></div><select value={accountId} onChange={e=>setAccountId(e.target.value)}>{accounts.map(a=><option key={a.id} value={a.id}>{a.icon} {a.name}</option>)}</select></div>{account?<ResponsiveContainer width="100%" height={280}><LineChart data={data}><Grid/><XAxis dataKey="date"/><YAxis tickFormatter={moneyTick}/><Tooltip formatter={v=>formatMoney(Number(v),account.currency)}/><Line dataKey="balance" name="Баланс" stroke={firstNegative?"#e85d75":"#6d5dfc"} strokeWidth={3} dot={false}/></LineChart></ResponsiveContainer>:<Empty text="Создайте счёт для прогноза."/>}</section>;
+  const eventMarkers=forecasts.filter(item=>item.forecast.accountId===accountId).slice(0,3);
+  return <section className="panel forecast-balance"><div className="panel-title"><div><h2>Прогноз баланса счёта</h2><small>{firstNegative?`Баланс уйдёт ниже нуля ${firstNegative.date}`:"Отрицательный баланс не ожидается"}</small></div><select value={accountId} onChange={e=>setAccountId(e.target.value)}>{accounts.map(a=><option key={a.id} value={a.id}>{a.icon} {a.name}</option>)}</select></div>{account?<ResponsiveContainer width="100%" height={280}><LineChart data={data}><Grid/><XAxis dataKey="date"/><YAxis tickFormatter={moneyTick}/><Tooltip formatter={v=>formatMoney(Number(v),account.currency)}/><ReferenceLine x={data[0]?.date} stroke="#00a884" strokeDasharray="4 4" label={{value:"Сегодня",position:"insideTopLeft",fontSize:11}}/>{eventMarkers.map((item,index)=><ReferenceLine key={`${item.forecast.id}-${item.date}`} x={item.date.slice(5)} stroke="#f5a623" strokeOpacity={.45} label={{value:index<2?(item.forecast.comment||"Событие"):"",position:"insideTopRight",fontSize:10}}/>)}<Line dataKey="balance" name="Баланс" stroke={firstNegative?"#e85d75":"#6d5dfc"} strokeWidth={3} dot={false}/></LineChart></ResponsiveContainer>:<Empty text="Создайте счёт для прогноза."/>}</section>;
 }
 
 export function DepositGrowthChart({ deposits }: { deposits: FinancialProduct[] }) {
