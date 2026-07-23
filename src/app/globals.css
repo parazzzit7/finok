@@ -402,6 +402,15 @@ h2 { font-size: 17px; }
 .settings-section-screen > .settings-section-content { max-width: 1180px; margin: 0 auto; }
 @media(max-width:580px){.settings-section-tabs{margin-inline:-8px;border-radius:12px}.settings-section-tabs button{padding:9px 12px}.standalone-settings{padding-top:14px}}
 @media(max-width:580px){.settings-section-screen{padding-top:max(12px,env(safe-area-inset-top));padding-inline:12px}.settings-screen-head{align-items:flex-start}.settings-screen-head h1{font-size:21px}.settings-back{padding:9px 11px}}
+.panel-title h2 { display: flex; align-items: center; gap: 8px; }
+.mobile-setting-field,.sync-code-field { display:grid; gap:8px; padding:14px 0; color:var(--text); font-weight:700; }
+.mobile-setting-field select,.sync-code-field input { width:100%; min-height:46px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--text); padding:0 12px; font:inherit; }
+.sync-code-field>div { display:grid; grid-template-columns:1fr auto; gap:8px; }
+.sync-code-field small,.settings-note,.settings-message { color:var(--muted); }
+.mobile-sync-card { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px; padding:14px; border-radius:14px; background:var(--surface-soft); }
+.mobile-sync-card div { display:grid; gap:3px; }.mobile-sync-card small{color:var(--muted)}
+.sync-dot { width:10px; height:10px; border-radius:50%; background:#9ca3af; }.sync-dot.synced{background:#22c55e}.sync-dot.offline{background:#ef4444}.sync-dot.connecting{background:#f59e0b}
+@media(max-width:580px){.mobile-sync-card{grid-template-columns:auto 1fr}.mobile-sync-card button{grid-column:1/-1}.sync-code-field>div{grid-template-columns:1fr}.sync-code-field button{min-height:44px}}
 .transaction-main { display: grid; gap: 4px; }
 .transaction b.income { color: var(--green); }
 .transaction b.expense { color: var(--red); }

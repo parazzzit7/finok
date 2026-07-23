@@ -10,16 +10,19 @@ import { loadDeviceState, saveDeviceState } from "@/lib/deviceStorage";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
-const SYNC_ENABLED = process.env.NEXT_PUBLIC_SYNC_ENABLED === "true";
+const SYNC_KEY_STORAGE = "finok-sync-key-v1";
 const LOCAL_BACKUPS_KEY = "finok-safety-backups-v1";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
 type SyncDocument = { state: FinanceState; updatedAt: number };
 
+function syncHeaders(key: string) { return { "X-FinOK-Sync-Key": key }; }
+
 export function useFinance() {
   const [state, setState] = useState<FinanceState>(seedState);
   const [ready, setReady] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>(SYNC_ENABLED ? "connecting" : "local");
+  const [syncKey, setSyncKey] = useState("");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
   const updatedAt = useRef(0);
   const skipNextUpload = useRef(false);
   const pendingUpload = useRef(false);
@@ -40,15 +43,17 @@ export function useFinance() {
         }
       }
       const localUpdatedAt = Number(localStorage.getItem(UPDATED_AT_KEY) ?? 0);
+      const configuredSyncKey = localStorage.getItem(SYNC_KEY_STORAGE) ?? "";
+      setSyncKey(configuredSyncKey);
       if (cancelled) return;
-      if (!SYNC_ENABLED) {
+      if (!configuredSyncKey) {
         if (localState) setState(normalizeState(localState));
         updatedAt.current = localUpdatedAt;
         setReady(true);
         return;
       }
       try {
-        const response = await fetch("/api/sync", { cache: "no-store" });
+        const response = await fetch("/api/sync", { cache: "no-store", headers: syncHeaders(configuredSyncKey) });
         if (!response.ok) throw new Error();
         const remote = await response.json() as SyncDocument | null;
         if (cancelled) return;
@@ -79,7 +84,7 @@ export function useFinance() {
       if (saved) localStorage.removeItem(STORAGE_KEY);
       else localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     });
-    if (!SYNC_ENABLED) return;
+    if (!syncKey) return;
     if (skipNextUpload.current) {
       skipNextUpload.current = false;
       return;
@@ -93,7 +98,7 @@ export function useFinance() {
       try {
         const response = await fetch("/api/sync", {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) },
           body: JSON.stringify({ state, updatedAt: timestamp })
         });
         if (!response.ok) throw new Error();
@@ -105,19 +110,19 @@ export function useFinance() {
     }, 400);
 
     return () => window.clearTimeout(timer);
-  }, [state, ready]);
+  }, [state, ready, syncKey]);
 
   useEffect(() => {
-    if (!ready || !SYNC_ENABLED) return;
+    if (!ready || !syncKey) return;
     const pull = async () => {
       try {
-        const response = await fetch("/api/sync", { cache: "no-store" });
+        const response = await fetch("/api/sync", { cache: "no-store", headers: syncHeaders(syncKey) });
         if (!response.ok) throw new Error();
         const remote = await response.json() as SyncDocument | null;
         if (pendingUpload.current) {
           const upload = await fetch("/api/sync", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) },
             body: JSON.stringify({ state: currentState.current, updatedAt: updatedAt.current })
           });
           if (!upload.ok) throw new Error();
@@ -143,7 +148,43 @@ export function useFinance() {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [ready]);
+  }, [ready, syncKey]);
+
+  const configureSync = async (key: string) => {
+    const normalized = key.trim();
+    if (!normalized) {
+      localStorage.removeItem(SYNC_KEY_STORAGE);
+      setSyncKey("");
+      setSyncStatus("local");
+      return true;
+    }
+    if (normalized.length < 8) return false;
+    localStorage.setItem(SYNC_KEY_STORAGE, normalized);
+    setSyncKey(normalized);
+    setSyncStatus("connecting");
+    return true;
+  };
+
+  const syncNow = async () => {
+    if (!syncKey) { setSyncStatus("local"); return; }
+    setSyncStatus("connecting");
+    try {
+      const response = await fetch("/api/sync", { cache: "no-store", headers: syncHeaders(syncKey) });
+      if (!response.ok) throw new Error();
+      const remote = await response.json() as SyncDocument | null;
+      if (remote && remote.updatedAt > updatedAt.current) {
+        updatedAt.current = remote.updatedAt;
+        skipNextUpload.current = true;
+        setState(normalizeState(remote.state));
+      } else {
+        const timestamp = Date.now();
+        const upload = await fetch("/api/sync", { method: "PUT", headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) }, body: JSON.stringify({ state: currentState.current, updatedAt: timestamp }) });
+        if (!upload.ok) throw new Error();
+        updatedAt.current = timestamp;
+      }
+      setSyncStatus("synced");
+    } catch { setSyncStatus("offline"); }
+  };
 
   const ledgerEntries = useMemo(() => buildLedgerEntries(state), [state.accounts,state.transactions,state.portfolio,state.products,state.adjustments]);
   const balances = useMemo(
@@ -378,6 +419,9 @@ export function useFinance() {
     state,
     ready,
     syncStatus,
+    syncKey,
+    configureSync,
+    syncNow,
     balances,
     accountBalanceAt,
     ledgerEntries,
