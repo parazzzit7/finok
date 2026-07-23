@@ -142,8 +142,8 @@ export function useFinance() {
     return id;
   };
 
-  const deleteTransaction = (id: string) =>
-    setState(s => ({ ...s, transactions: s.transactions.filter(t => t.id !== id) }));
+  const deleteTransaction = (id: string, reason = "Отмена пользователем") =>
+    setState(s => ({ ...s, transactions: s.transactions.map(t => t.id === id ? { ...t, recordStatus: "cancelled", cancellation: cancellationInfo(reason) } : t) }));
 
   const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) =>
     setState(s => ({
@@ -237,11 +237,11 @@ export function useFinance() {
       return { ...s, products: [{ ...product, id: productId, openingTransactionId: transactionId, events: [] }, ...s.products], transactions: [transaction, ...s.transactions] };
     });
 
-  const deleteProduct = (id: string) =>
-    setState(s => { const product=s.products.find(item=>item.id===id);const linkedIds=new Set([product?.openingTransactionId,...(product?.events??[]).flatMap(event=>[event.transactionId,event.interestTransactionId])].filter((item):item is string=>Boolean(item)));return { ...s, products: s.products.filter(item => item.id !== id), transactions:s.transactions.filter(tx=>!linkedIds.has(tx.id)) }; });
+  const deleteProduct = (id: string, reason = "Отмена банковского продукта") =>
+    setState(s => ({ ...s, products: s.products.map(item => item.id === id ? { ...item, archived: false, recordStatus: "cancelled", cancellation: cancellationInfo(reason) } : item) }));
 
   const archiveProduct = (id: string, archived: boolean) =>
-    setState(s => ({ ...s, products: s.products.map(product => product.id === id ? { ...product, archived, archivedAt: archived ? new Date().toISOString() : undefined } : product) }));
+    setState(s => ({ ...s, products: s.products.map(product => product.id === id ? { ...product, archived, recordStatus: archived ? "archived" : "active", archivedAt: archived ? new Date().toISOString() : undefined } : product) }));
 
   const addProductEvent = (productId: string, event: Omit<FinancialProductEvent, "id" | "transactionId" | "interestTransactionId">) =>
     setState(s => {
@@ -287,8 +287,8 @@ export function useFinance() {
   const updateInvestmentPrice = (id: string, price: { currentPrice: number; currentPriceCurrency: string; currentPriceExchangeRate: number; currentPriceUpdatedAt: string }) =>
     setState(s => ({ ...s, portfolio: s.portfolio.map(asset => asset.id === id ? { ...asset, ...price } : asset) }));
 
-  const deleteInvestmentAsset = (id: string) =>
-    setState(s => ({ ...s, portfolio: s.portfolio.filter(asset => asset.id !== id) }));
+  const deleteInvestmentAsset = (id: string, reason = "Отмена инвестиционной записи") =>
+    setState(s => ({ ...s, portfolio: s.portfolio.map(asset => asset.id === id ? { ...asset, recordStatus: "cancelled", cancellation: cancellationInfo(reason) } : asset) }));
 
   const upsertBudget = (budget: Omit<Budget, "id">) =>
     setState(s => {
@@ -384,7 +384,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     transactions: (state.transactions ?? []).map(tx => normalizeTransaction(tx, accounts)),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
-    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [] })),
+    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [], recordStatus: product.recordStatus ?? (product.archived ? "archived" : "active") })),
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
     goals: state.goals ?? [],
     hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? [],
@@ -399,6 +399,7 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
   if (tx.parts?.length) {
     return {
       ...tx,
+      recordStatus: tx.recordStatus ?? "active",
       baseAmount: tx.baseAmount ?? tx.parts
         .filter(part => tx.type !== "transfer" || part.direction === "out")
         .reduce((sum, part) => sum + Math.abs(part.baseAmount), 0),
@@ -411,6 +412,7 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
 
   return {
     ...tx,
+    recordStatus: tx.recordStatus ?? "active",
     baseAmount: tx.baseAmount ?? tx.amount,
     parts: [
       {
@@ -479,8 +481,14 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
     saleDate: asset.saleDate,
     status: asset.status ?? "open",
     comment: asset.comment,
-    saleComment: asset.saleComment
+    saleComment: asset.saleComment,
+    recordStatus: asset.recordStatus ?? "active",
+    cancellation: asset.cancellation
   };
+}
+
+function cancellationInfo(reason: string) {
+  const now=new Date();return { id: crypto.randomUUID(), cancelledAt: now.toISOString(), effectiveDate: now.toISOString().slice(0,10), reason: reason.trim() || "Отмена пользователем" };
 }
 
 function accountTypeFromIcon(icon: string): AccountType {

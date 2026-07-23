@@ -68,7 +68,15 @@ export default function Home() {
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
   const analyticsAccounts = finance.state.showArchivedData ? finance.state.accounts : activeAccounts;
   const analyticsAccountIds = new Set(analyticsAccounts.map(account => account.id));
-  const visibleTransactions = finance.state.showArchivedData ? finance.state.transactions : finance.state.transactions.filter(tx => transactionAccountIds(tx).every(id => analyticsAccountIds.has(id)));
+  const operationTransactions = finance.state.showArchivedData ? finance.state.transactions : finance.state.transactions.filter(tx => transactionAccountIds(tx).every(id => analyticsAccountIds.has(id)));
+  const productTransactionCancellations = new Map(
+    finance.state.products
+      .filter(product => product.recordStatus === "cancelled" && product.cancellation)
+      .flatMap(product => [product.openingTransactionId, ...(product.events ?? []).map(event => event.transactionId)]
+        .filter((id): id is string => Boolean(id))
+        .map(id => [id, product.cancellation!] as const))
+  );
+  const visibleTransactions = operationTransactions.flatMap(tx => transactionAnalyticsEntries(tx, productTransactionCancellations.get(tx.id)));
   const visiblePortfolio = finance.state.showArchivedData ? finance.state.portfolio : finance.state.portfolio.filter(asset => analyticsAccountIds.has(asset.purchaseAccountId) && (!asset.saleAccountId || analyticsAccountIds.has(asset.saleAccountId)));
 
   const budgetTransactions = useMemo(
@@ -94,7 +102,7 @@ export default function Home() {
   );
 
   const filteredTransactions = useMemo(
-    () => visibleTransactions.filter(tx => {
+    () => operationTransactions.filter(tx => {
       const minAmount = parseOptionalAmount(transactionMinAmount);
       const maxAmount = parseOptionalAmount(transactionMaxAmount);
       const matchesPeriod = (!transactionFrom || tx.date >= transactionFrom) && (!transactionTo || tx.date <= transactionTo);
@@ -107,7 +115,7 @@ export default function Home() {
       return matchesPeriod && matchesAccount && matchesCategory && matchesType && matchesAmount;
     }),
     [
-      visibleTransactions,
+      operationTransactions,
       transactionFrom,
       transactionTo,
       transactionAccountId,
@@ -259,7 +267,7 @@ export default function Home() {
               balances={finance.balances}
               categories={finance.state.categories}
               goals={finance.state.goals.filter(goal => analyticsAccountIds.has(goal.accountId))}
-              portfolio={visiblePortfolio}
+              portfolio={visiblePortfolio.filter(asset=>asset.recordStatus!=="cancelled")}
               transactions={visibleTransactions}
               periodTransactions={overviewTransactions}
               onAddGoal={finance.addGoal}
@@ -270,7 +278,7 @@ export default function Home() {
 
             <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("transactions"); }} />
 
-            <CurrencyAnalytics accounts={analyticsAccounts} transactions={visibleTransactions} categories={finance.state.categories} products={finance.state.products} portfolio={visiblePortfolio} ledgerEntries={finance.ledgerEntries.filter(entry=>analyticsAccountIds.has(entry.accountId))} balances={finance.balances} baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} reserveAccountIds={finance.state.reserveAccountIds} visible={new Set(visibleDashboardWidgets)} />
+            <CurrencyAnalytics accounts={analyticsAccounts} transactions={visibleTransactions} categories={finance.state.categories} products={finance.state.products.filter(product=>product.recordStatus!=="cancelled")} portfolio={visiblePortfolio.filter(asset=>asset.recordStatus!=="cancelled")} ledgerEntries={finance.ledgerEntries.filter(entry=>analyticsAccountIds.has(entry.accountId))} balances={finance.balances} baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} reserveAccountIds={finance.state.reserveAccountIds} visible={new Set(visibleDashboardWidgets)} />
 
             {visibleDashboardWidgets.includes("budget") && <section className="panel overview-budgets">
               <div className="panel-title budget-title"><div><h2>Бюджет по категориям</h2><small>Лимиты можно менять для любого прошлого или будущего месяца</small></div><label>Период<input type="month" value={budgetMonth} onChange={e => { if (e.target.value) setBudgetMonth(e.target.value); }} /></label></div>
@@ -414,8 +422,8 @@ export default function Home() {
             setSelectedTransactionAccountId(null);
           }}
           onDelete={() => {
-            if (!confirm("Удалить операцию? Это отменит её влияние на связанные счета.")) return;
-            finance.deleteTransaction(selectedTransaction.id);
+            const reason=requestCancellationReason(selectedTransaction.title??selectedTransaction.comment??"операция");if(!reason)return;
+            finance.deleteTransaction(selectedTransaction.id,reason);
             setSelectedTransactionId(null);
             setSelectedTransactionAccountId(null);
           }}
@@ -577,7 +585,7 @@ function Accounts({
           <div className="panel-title"><div><h2>Архив</h2><small>История и расчёты сохранены</small></div><span>{archivedAccounts.length + archivedProducts.length}</span></div>
           <div className="archive-list">
             {archivedAccounts.map(account => <div className="archive-row" key={account.id}><span>{account.icon}</span><div><strong>{account.name}</strong><small>Счёт · {formatMoney(finance.balances[account.id] ?? 0, account.currency)}</small></div><button className="small-button" onClick={() => finance.archiveAccount(account.id, false)}>Восстановить</button><button className="delete" onClick={() => { if (confirm(`Удалить счёт «${account.name}»?`) && !finance.deleteAccount(account.id)) alert("Удаление невозможно: у счёта есть связанные данные."); }}><Trash2 size={16} /></button></div>)}
-            {archivedProducts.map(product => <div className="archive-row" key={product.id}><span>{product.type === "loan" ? "🏦" : "💰"}</span><div><strong>{product.name}</strong><small>{productTypeLabel(product.type)} · {formatMoney(product.principal, product.currency)}</small></div><button className="small-button" onClick={() => finance.archiveProduct(product.id, false)}>Восстановить</button><button className="delete" onClick={() => { if (confirm(`Удалить продукт «${product.name}»?`)) finance.deleteProduct(product.id); }}><Trash2 size={16} /></button></div>)}
+            {archivedProducts.map(product => <div className="archive-row" key={product.id}><span>{product.type === "loan" ? "🏦" : "💰"}</span><div><strong>{product.name}</strong><small>{productTypeLabel(product.type)} · {formatMoney(product.principal, product.currency)}</small></div><button className="small-button" onClick={() => finance.archiveProduct(product.id, false)}>Восстановить</button><button className="delete" onClick={() => { const reason=requestCancellationReason(product.name);if(reason)finance.deleteProduct(product.id,reason); }}><Trash2 size={16} /></button></div>)}
             {!archivedAccounts.length && !archivedProducts.length && <div className="empty">Архив пока пуст.</div>}
           </div>
         </section>
@@ -716,10 +724,10 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
     target: calculateProductValue(product, product.endDate ?? addMonths(product.startDate, 12))
   }));
   const depositsInterest = productStats
-    .filter(item => item.product.type === "deposit")
+    .filter(item => item.product.type === "deposit" && item.product.recordStatus!=="cancelled")
     .reduce((sum, item) => sum + item.current.interest, 0);
   const loansInterest = productStats
-    .filter(item => item.product.type === "loan")
+    .filter(item => item.product.type === "loan" && item.product.recordStatus!=="cancelled")
     .reduce((sum, item) => sum + item.current.interest, 0);
   const filteredStats = productStats.filter(item => item.product.type === productTab);
 
@@ -728,7 +736,7 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
       <div className="summary-grid">
         <article className="summary primary-card">
           <span>{productTab === "loan" ? "Активных кредитов" : "Активных вкладов"}</span>
-          <strong>{filteredStats.length}</strong>
+          <strong>{filteredStats.filter(item=>item.product.recordStatus!=="cancelled").length}</strong>
         </article>
         <article className="summary">
           <span>Проценты по вкладам</span>
@@ -745,9 +753,9 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
         <button className={productTab === "deposit" ? "active" : ""} onClick={() => setProductTab("deposit")}>Вклады</button>
       </div>
 
-      {productTab === "deposit" && <DepositGrowthChart deposits={productStats.filter(item => item.product.type === "deposit").map(item => item.product)} />}
-      {productTab === "deposit" && <ActualDepositChart deposits={filteredStats.map(item=>item.product)} />}
-      {productTab === "loan" && <LoanRepaymentChart loans={filteredStats.map(item=>item.product)} />}
+      {productTab === "deposit" && <DepositGrowthChart deposits={productStats.filter(item => item.product.type === "deposit"&&item.product.recordStatus!=="cancelled").map(item => item.product)} />}
+      {productTab === "deposit" && <ActualDepositChart deposits={filteredStats.filter(item=>item.product.recordStatus!=="cancelled").map(item=>item.product)} />}
+      {productTab === "loan" && <LoanRepaymentChart loans={filteredStats.filter(item=>item.product.recordStatus!=="cancelled").map(item=>item.product)} />}
 
       <section className="panel">
         <div className="panel-title">
@@ -762,6 +770,7 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
                 <div>
                   <strong>{product.name}</strong>
                   <small>{productTypeLabel(product.type)} · {product.annualRate}% · {interestFrequencyLabel(product.interestFrequency).toLowerCase()}</small>
+                  {product.recordStatus==="cancelled"&&<small className="cancelled-label">Отменён · {product.cancellation?.effectiveDate} · {product.cancellation?.reason}</small>}
                   <small>{product.capitalization === "simple" ? "Без капитализации" : "С капитализацией"}</small>
                   <small>с {formatDate(product.startDate)}{product.endDate ? ` до ${formatDate(product.endDate)}` : ""}</small>
                 </div>
@@ -790,10 +799,10 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
 
               {product.comment && <small className="product-comment">{product.comment}</small>}
 
-              {product.accountId && <div className="product-event-actions">{product.type==="deposit"?<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_contribution"})}>Пополнить</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_interest"})}>Начислить проценты</button></>:<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"loan_payment"})}>Внести платёж</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"early_repayment"})}>Погасить досрочно</button></>}</div>}
+              {product.accountId && product.recordStatus!=="cancelled" && <div className="product-event-actions">{product.type==="deposit"?<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_contribution"})}>Пополнить</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_interest"})}>Начислить проценты</button></>:<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"loan_payment"})}>Внести платёж</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"early_repayment"})}>Погасить досрочно</button></>}</div>}
               {(product.events??[]).length>0&&<details className="product-events"><summary>История движений ({product.events?.length})</summary>{[...(product.events??[])].sort((a,b)=>b.date.localeCompare(a.date)).map(event=><div key={event.id}><span><b>{event.type==="deposit_contribution"?"Пополнение":event.type==="deposit_interest"?"Проценты":event.type==="early_repayment"?"Досрочное погашение":"Платёж"}</b><small>{event.date}</small></span><strong>{formatMoney(event.amount,product.currency)}</strong>{event.type==="loan_payment"||event.type==="early_repayment"?<small>тело {formatMoney(event.principalAmount,product.currency)} · проценты {formatMoney(event.interestAmount,product.currency)}</small>:null}</div>)}</details>}
 
-              <div className="product-card-actions"><button className="small-button" onClick={() => finance.archiveProduct(product.id, true)}>В архив</button><button className="delete" onClick={() => { if (confirm(`Удалить продукт «${product.name}»?`)) finance.deleteProduct(product.id); }} aria-label="Удалить"><Trash2 size={16} /></button></div>
+              <div className="product-card-actions">{product.recordStatus!=="cancelled"&&<><button className="small-button" onClick={() => finance.archiveProduct(product.id, true)}>В архив</button><button className="delete" onClick={() => { const reason=requestCancellationReason(product.name);if(reason)finance.deleteProduct(product.id,reason); }} aria-label="Удалить"><Trash2 size={16} /></button></>}</div>
             </div>
           ))}
           {!filteredStats.length && <div className="empty">{productTab === "loan" ? "Кредитов пока нет." : "Вкладов пока нет."}</div>}
@@ -844,7 +853,7 @@ function Portfolio({
         <button className={portfolioView === "assets" ? "active" : ""} onClick={() => setPortfolioView("assets")}>Активы</button>
       </div>
 
-      {portfolioView === "overview" && <PortfolioOverview portfolio={finance.state.showArchivedData ? finance.state.portfolio : finance.state.portfolio.filter(asset => !finance.state.accounts.find(account => account.id === asset.purchaseAccountId)?.archived && (!asset.saleAccountId || !finance.state.accounts.find(account => account.id === asset.saleAccountId)?.archived))} />}
+      {portfolioView === "overview" && <PortfolioOverview portfolio={(finance.state.showArchivedData ? finance.state.portfolio : finance.state.portfolio.filter(asset => !finance.state.accounts.find(account => account.id === asset.purchaseAccountId)?.archived && (!asset.saleAccountId || !finance.state.accounts.find(account => account.id === asset.saleAccountId)?.archived))).filter(asset=>asset.recordStatus!=="cancelled")} />}
       {portfolioView === "assets" && <>
       <div className="asset-tabs">
         {portfolioTabs.map(item => (
@@ -904,6 +913,7 @@ function Portfolio({
                     <div>
                       <strong>{asset.name}</strong>
                       <small>{portfolioAssetTypeLabel(asset.assetType)} · {asset.status === "open" ? "В портфеле" : "Продан"}</small>
+                      {asset.recordStatus==="cancelled"&&<small className="cancelled-label">Отменён · {asset.cancellation?.effectiveDate} · {asset.cancellation?.reason}</small>}
                       {asset.status === "sold" && asset.saleDate && <small>продажа {formatDate(asset.saleDate)}</small>}
                     </div>
                   </div>
@@ -975,11 +985,11 @@ function Portfolio({
                   </div>
                   {asset.comment && <small className="product-comment">{asset.comment}</small>}
                   <div className="portfolio-actions">
-                    {asset.status === "open" && <button className="small-button" onClick={() => onSell(asset.id)}>Продать</button>}
-                    {asset.status === "open" && <button className="small-button" onClick={() => onPrice(asset.id)}>Обновить цену</button>}
-                    <button className="delete" onClick={() => { if (confirm(`Удалить инвестиционный продукт «${asset.name}»?`)) finance.deleteInvestmentAsset(asset.id); }} aria-label="Удалить">
+                    {asset.status === "open" && asset.recordStatus!=="cancelled" && <button className="small-button" onClick={() => onSell(asset.id)}>Продать</button>}
+                    {asset.status === "open" && asset.recordStatus!=="cancelled" && <button className="small-button" onClick={() => onPrice(asset.id)}>Обновить цену</button>}
+                    {asset.recordStatus!=="cancelled"&&<button className="delete" onClick={() => { const reason=requestCancellationReason(asset.name);if(reason)finance.deleteInvestmentAsset(asset.id,reason); }} aria-label="Удалить">
                       <Trash2 size={16} />
-                    </button>
+                    </button>}
                   </div>
                 </div>
               );
@@ -1193,6 +1203,18 @@ function transactionHasAccountEntry(tx: Transaction, accountId: string) {
 function transactionAccountIds(tx: Transaction) {
   if (tx.parts?.length) return Array.from(new Set(tx.parts.map(part => part.accountId)));
   return [tx.accountId, tx.destinationAccountId].filter((id): id is string => Boolean(id));
+}
+
+function transactionAnalyticsEntries(tx: Transaction, inheritedCancellation?: Transaction["cancellation"]): Transaction[] {
+  const cancellation = tx.recordStatus === "cancelled" ? tx.cancellation : inheritedCancellation;
+  if (!cancellation) return [tx];
+  const reversalType = tx.type === "income" ? "expense" : tx.type === "expense" ? "income" : tx.type;
+  return [tx, { ...tx, id: `reversal:${cancellation.id}:${tx.id}`, type: reversalType, title: `Отмена: ${tx.title ?? tx.comment ?? "операция"}`, date: cancellation.effectiveDate, comment: cancellation.reason, recordStatus: "active", cancellation: undefined, revisions: undefined, parts: tx.parts?.map(part => ({ ...part, id: `reversal:${part.id}`, direction: part.direction === "in" ? "out" : "in" })) }];
+}
+
+function requestCancellationReason(label: string) {
+  const reason=prompt(`Причина отмены «${label}»:`, "Ошибочная запись");
+  return reason?.trim() || null;
 }
 
 type ChatMessage = {
@@ -2050,8 +2072,7 @@ function TransactionDetails({
         )}
 
         <div className="detail-actions">
-          <button className="small-button" onClick={onEdit}>Редактировать</button>
-          <button className="danger-button" onClick={onDelete}>Удалить</button>
+          {transaction.recordStatus!=="cancelled"?<><button className="small-button" onClick={onEdit}>Редактировать</button><button className="danger-button" onClick={onDelete}>Удалить</button></>:<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>}
         </div>
       </section>
     </div>
@@ -2111,11 +2132,12 @@ function Transactions({
             const rate = tx.transferExchangeRate ?? (transferIn.amount ? transferOut.amount / transferIn.amount : undefined);
 
             return (
-              <div className="transaction transfer-transaction clickable" key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
+              <div className={`transaction transfer-transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
                 <span className="transaction-icon">↔️</span>
                 <div className="transaction-main">
                   <strong>{tx.title || (isCurrencyExchange ? "Обмен валюты" : "Перевод между счетами")}</strong>
                   <small>{tx.date}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
+                  {tx.recordStatus==="cancelled"&&<small className="cancelled-label">Отменена {tx.cancellation?.effectiveDate} · {tx.cancellation?.reason}</small>}
                   <div className="transfer-details">
                     <span>Списано: {transferOutAccount?.icon} {transferOutAccount?.name} · {formatMoney(transferOut.amount, transferOut.currency)}</span>
                     <span>Получено: {transferInAccount?.icon} {transferInAccount?.name} · {formatMoney(transferIn.amount, transferIn.currency)}</span>
@@ -2125,32 +2147,33 @@ function Transactions({
                 <b className={scopedPart?.direction === "in" ? "income" : scopedPart?.direction === "out" ? "expense" : "transfer"}>
                   {scopedPart ? `${displaySign} ${formatMoney(displayAmount, displayCurrency)}` : "→"}
                 </b>
-                <button className="delete" onClick={e => {
+                {tx.recordStatus!=="cancelled"&&<button className="delete" onClick={e => {
                   e.stopPropagation();
-                  finance.deleteTransaction(tx.id);
+                  const reason=requestCancellationReason(tx.title??tx.comment??"операция");if(reason)finance.deleteTransaction(tx.id,reason);
                 }} aria-label="Удалить">
                   <Trash2 size={16} />
-                </button>
+                </button>}
               </div>
             );
           }
 
           return (
-            <div className="transaction clickable" key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
+            <div className={`transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
               <span className="transaction-icon">{tx.type === "transfer" ? "↔️" : category?.icon ?? "💰"}</span>
               <div className="transaction-main">
                 <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : category?.name ?? "Без категории")}</strong>
                 <small>{tx.date}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
+                {tx.recordStatus==="cancelled"&&<small className="cancelled-label">Отменена {tx.cancellation?.effectiveDate} · {tx.cancellation?.reason}</small>}
               </div>
               <b className={scopedPart?.direction === "in" ? "income" : scopedPart?.direction === "out" ? "expense" : tx.type}>
                 {displaySign} {formatMoney(displayAmount, displayCurrency)}
               </b>
-              <button className="delete" onClick={e => {
+              {tx.recordStatus!=="cancelled"&&<button className="delete" onClick={e => {
                 e.stopPropagation();
-                finance.deleteTransaction(tx.id);
+                const reason=requestCancellationReason(tx.title??tx.comment??"операция");if(reason)finance.deleteTransaction(tx.id,reason);
               }} aria-label="Удалить">
                 <Trash2 size={16} />
-              </button>
+              </button>}
             </div>
           );
         })}

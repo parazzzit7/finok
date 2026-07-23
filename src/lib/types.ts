@@ -6,6 +6,8 @@ export type InterestFrequency = "daily" | "monthly" | "yearly";
 export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
+export type FinancialRecordStatus = "active" | "cancelled" | "archived";
+export type CancellationInfo = { id: string; cancelledAt: string; effectiveDate: string; reason: string };
 export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies" | "netWorth" | "currencyAllocation" | "capitalStructure" | "runway" | "currencyEffect";
 
 export type ExchangeRate = {
@@ -72,6 +74,8 @@ export type Transaction = {
   transferExchangeRate?: number;
   parts?: OperationPart[];
   revisions?: TransactionRevision[];
+  recordStatus?: FinancialRecordStatus;
+  cancellation?: CancellationInfo;
 };
 
 export type TransactionRevision = {
@@ -130,6 +134,8 @@ export type FinancialProduct = {
   events?: FinancialProductEvent[];
   archived?: boolean;
   archivedAt?: string;
+  recordStatus?: FinancialRecordStatus;
+  cancellation?: CancellationInfo;
 };
 
 export type FinancialProductEvent = {
@@ -180,6 +186,8 @@ export type InvestmentAsset = {
   status: InvestmentAssetStatus;
   comment?: string;
   saleComment?: string;
+  recordStatus?: FinancialRecordStatus;
+  cancellation?: CancellationInfo;
 };
 
 export type InvestmentSale = {

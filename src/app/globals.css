@@ -264,6 +264,9 @@ h2 { font-size: 17px; }
 .transaction:first-child { border-top: 0; }
 .transaction.clickable { cursor: pointer; }
 .transaction.clickable:hover .transaction-main strong { color: var(--accent); }
+.cancelled-record { opacity: .66; }
+.cancelled-record .transaction-main strong { text-decoration: line-through; }
+.cancelled-label { color: var(--red) !important; font-weight: 700; }
 .transaction-main { display: grid; gap: 4px; }
 .transaction b.income { color: var(--green); }
 .transaction b.expense { color: var(--red); }
