@@ -15,6 +15,8 @@ export type Account = {
   currency: string;
   initialBalance: number;
   icon: string;
+  archived?: boolean;
+  archivedAt?: string;
 };
 
 export type Category = {
@@ -100,6 +102,8 @@ export type FinancialProduct = {
   startDate: string;
   endDate?: string;
   comment?: string;
+  archived?: boolean;
+  archivedAt?: string;
 };
 
 export type InvestmentAsset = {
@@ -144,4 +148,5 @@ export type FinanceState = {
   portfolio: InvestmentAsset[];
   goals: FinancialGoal[];
   hiddenDashboardWidgets: DashboardWidgetId[];
+  showArchivedData: boolean;
 };

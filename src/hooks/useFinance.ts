@@ -161,6 +161,19 @@ export function useFinance() {
   const addAccount = (account: Omit<Account, "id">) =>
     setState(s => ({ ...s, accounts: [...s.accounts, { ...account, id: crypto.randomUUID() }] }));
 
+  const archiveAccount = (id: string, archived: boolean) =>
+    setState(s => ({ ...s, accounts: s.accounts.map(account => account.id === id ? { ...account, archived, archivedAt: archived ? new Date().toISOString() : undefined } : account) }));
+
+  const deleteAccount = (id: string) => {
+    const linked = state.transactions.some(tx => tx.accountId === id || tx.destinationAccountId === id || tx.parts?.some(part => part.accountId === id))
+      || state.portfolio.some(asset => asset.purchaseAccountId === id || asset.saleAccountId === id)
+      || state.forecasts.some(forecast => forecast.accountId === id)
+      || state.goals.some(goal => goal.accountId === id);
+    if (linked) return false;
+    setState(s => ({ ...s, accounts: s.accounts.filter(account => account.id !== id) }));
+    return true;
+  };
+
   const addCategory = (category: Omit<Category, "id">) =>
     setState(s => ({ ...s, categories: [...s.categories, { ...category, id: crypto.randomUUID() }] }));
 
@@ -184,6 +197,9 @@ export function useFinance() {
   const showAllDashboardWidgets = () =>
     setState(s => ({ ...s, hiddenDashboardWidgets: [] }));
 
+  const setShowArchivedData = (showArchivedData: boolean) =>
+    setState(s => ({ ...s, showArchivedData }));
+
   const addForecast = (forecast: Omit<Forecast, "id">) =>
     setState(s => ({ ...s, forecasts: [{ ...forecast, id: crypto.randomUUID() }, ...s.forecasts] }));
 
@@ -195,6 +211,9 @@ export function useFinance() {
 
   const deleteProduct = (id: string) =>
     setState(s => ({ ...s, products: s.products.filter(product => product.id !== id) }));
+
+  const archiveProduct = (id: string, archived: boolean) =>
+    setState(s => ({ ...s, products: s.products.map(product => product.id === id ? { ...product, archived, archivedAt: archived ? new Date().toISOString() : undefined } : product) }));
 
   const addInvestmentAsset = (asset: Omit<InvestmentAsset, "id" | "status">) => {
     const id = crypto.randomUUID();
@@ -266,16 +285,20 @@ export function useFinance() {
     deleteTransaction,
     updateTransaction,
     addAccount,
+    archiveAccount,
+    deleteAccount,
     addCategory,
     setCategoryExpenseKind,
     addGoal,
     deleteGoal,
     setDashboardWidgetVisible,
     showAllDashboardWidgets,
+    setShowArchivedData,
     addForecast,
     deleteForecast,
     addProduct,
     deleteProduct,
+    archiveProduct,
     addInvestmentAsset,
     sellInvestmentAsset,
     deleteInvestmentAsset,
@@ -299,7 +322,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized" })),
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
     goals: state.goals ?? [],
-    hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? []
+    hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? [],
+    showArchivedData: state.showArchivedData ?? true
   };
 }
 
