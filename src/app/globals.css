@@ -8,6 +8,108 @@
   --accent-soft: #eeeaff;
   --green: #00a884;
   --red: #e85d75;
+  --mobile-header-height: 64px;
+}
+
+/* Единая геометрия полноэкранных шапок на iPhone 15 Pro (393 × 852 pt). */
+@media (max-width: 430px) {
+  .content {
+    padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) calc(78px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .app-header,
+  .settings-screen-head,
+  .account-detail-header {
+    box-sizing: content-box;
+    width: auto;
+    height: var(--mobile-header-height);
+    min-height: var(--mobile-header-height);
+    padding-top: 0;
+    padding-bottom: 0;
+    align-items: center;
+  }
+  .app-header {
+    margin: 0 0 10px;
+  }
+  .app-header > div:first-child {
+    min-width: 0;
+    display: grid;
+    align-content: center;
+  }
+  .app-header h1,
+  .settings-screen-head h1,
+  .account-detail-header h2 {
+    overflow: hidden;
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.15;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app-header .eyebrow { display: none; }
+  .app-header .sync-status {
+    position: static;
+    max-width: 112px;
+    margin: 0 4px 0 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-section-screen {
+    padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .settings-screen-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    gap: 10px;
+    margin: 0 -12px 10px;
+    padding-inline: 12px;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-screen-head > div { min-width: 0; }
+  .settings-screen-head small { display: none; }
+  .settings-back {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    overflow: hidden;
+    color: transparent;
+    box-shadow: none;
+  }
+  .settings-back svg { color: var(--text); flex: 0 0 auto; }
+  .account-detail-screen {
+    padding: env(safe-area-inset-top) 12px calc(78px + env(safe-area-inset-bottom));
+  }
+  .account-detail-header {
+    top: 0;
+    margin: 0 -12px 10px;
+    padding-inline: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .account-detail-header > button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    overflow: hidden;
+    color: transparent;
+  }
+  .account-detail-header > button svg { color: var(--text); flex: 0 0 auto; }
+  .account-detail-header > div { min-width: 0; }
+  .account-detail-header small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .overview-sticky-controls,
+  .accounts-main-tabs { top: env(safe-area-inset-top); }
+  .panel, .summary { padding: 13px; }
+  .insights-grid, .section-grid { gap: 10px; }
+  .portfolio-chart { height: 220px; }
+  .chart-shell { margin-inline: -8px; }
+  .sidebar nav button { font-size: 9px; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -634,4 +736,28 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
   .account-type-grid { grid-template-columns: 1fr; }
   .asset-type-grid { grid-template-columns: 1fr; }
   .budget-head { align-items: flex-start; gap: 10px; flex-direction: column; }
+}
+
+/* Последний каскад: единая шапка и плотность для iPhone 15 Pro (393 × 852 pt). */
+@media (max-width: 430px) {
+  .content { padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) calc(78px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+  .app-header,.settings-screen-head,.account-detail-header { box-sizing:content-box;width:auto;height:var(--mobile-header-height);min-height:var(--mobile-header-height);padding-top:0;padding-bottom:0;align-items:center; }
+  .app-header { position:relative;margin:0 0 10px;gap:8px; }
+  .app-header>div:first-child,.settings-screen-head>div,.account-detail-header>div { min-width:0; }
+  .app-header h1,.settings-screen-head h1,.account-detail-header h2 { overflow:hidden;margin:0;font-size:22px;line-height:1.15;text-overflow:ellipsis;white-space:nowrap; }
+  .app-header .eyebrow { display:none; }
+  .app-header .sync-status { position:static;max-width:112px;margin:0 4px 0 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .settings-section-screen { padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+  .settings-screen-head,.account-detail-header { position:sticky;top:0;z-index:20;gap:10px;margin:0 -12px 10px;padding-inline:12px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--line); }
+  .settings-screen-head small { display:none; }
+  .settings-back,.account-detail-header>button { width:44px;min-width:44px;height:44px;padding:0;justify-content:center;overflow:hidden;color:transparent;box-shadow:none; }
+  .settings-back svg,.account-detail-header>button svg { color:var(--text);flex:0 0 auto; }
+  .account-detail-screen { padding:env(safe-area-inset-top) 12px calc(78px + env(safe-area-inset-bottom)); }
+  .account-detail-header small { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .overview-sticky-controls,.accounts-main-tabs { top:env(safe-area-inset-top); }
+  .panel,.summary { padding:13px; }
+  .insights-grid,.section-grid { gap:10px; }
+  .portfolio-chart { height:220px; }
+  .chart-shell { margin-inline:-8px; }
+  .sidebar nav button { font-size:9px; }
 }

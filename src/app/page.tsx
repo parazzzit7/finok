@@ -183,7 +183,7 @@ export default function Home() {
       </aside>
 
       <section className="content">
-        <header>
+        <header className="app-header">
           <div>
             <span className="eyebrow">Личные финансы</span>
             <h1>{title}</h1>
