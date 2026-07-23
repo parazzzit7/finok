@@ -67,7 +67,19 @@ export type FinancialGoal = {
   name: string;
   targetAmount: number;
   accountId: string;
+  currentAmount?: number;
+  monthlyContribution?: number;
+  targetDate?: string;
+  expectedReturn?: number;
+  inflationRate?: number;
+  priority?: "high"|"medium"|"low";
+  linkedAccountIds?: string[];
+  linkedTransactionIds?: string[];
 };
+
+export type ScenarioAssumptionType="salary_change"|"new_credit"|"purchase"|"expense_change"|"monthly_investment"|"exchange_rate"|"deposit_withdrawal";
+export type ScenarioAssumption={id:string;type:ScenarioAssumptionType;amount:number;monthly?:boolean;categoryId?:string;currency?:string;description?:string};
+export type Scenario={id:string;name:string;kind:"custom"|"optimistic"|"conservative";assumptions:ScenarioAssumption[];createdAt:string};
 
 export type Transaction = {
   id: string;
@@ -240,6 +252,7 @@ export type FinanceState = {
   adjustments?: BalanceAdjustment[];
   reconciliations?: AccountReconciliation[];
   categorizationRules?: CategorizationRule[];
+  scenarios?: Scenario[];
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "import";

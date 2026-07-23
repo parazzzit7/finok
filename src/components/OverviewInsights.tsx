@@ -147,28 +147,32 @@ function GoalsChart({ accounts, balances, goals, onAdd, onDelete }: { accounts: 
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+  const [currentAmount,setCurrentAmount]=useState("");const [monthly,setMonthly]=useState("");const [targetDate,setTargetDate]=useState("");const [expectedReturn,setExpectedReturn]=useState("0");const [inflation,setInflation]=useState("0");const [priority,setPriority]=useState<"high"|"medium"|"low">("medium");
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const amount = Number(target.replace(",", "."));
     if (!name.trim() || !amount || amount <= 0 || !accountId) return;
-    onAdd({ name: name.trim(), targetAmount: amount, accountId });
+    onAdd({ name: name.trim(), targetAmount: amount, accountId,currentAmount:Number(currentAmount)||0,monthlyContribution:Number(monthly)||0,targetDate:targetDate||undefined,expectedReturn:Number(expectedReturn)||0,inflationRate:Number(inflation)||0,priority,linkedAccountIds:[accountId] });
     setName(""); setTarget(""); setShowForm(false);
   }
 
   return (
     <section className="panel insight-panel insight-wide">
       <div className="panel-title"><div><h2>Финансовые цели</h2><small>Прогресс считается по выбранному счёту</small></div><button className="small-button" onClick={() => setShowForm(value => !value)}><Plus size={16} /> Цель</button></div>
-      {showForm && <form className="goal-form" onSubmit={submit}><input value={name} onChange={e => setName(e.target.value)} placeholder="Название цели" /><select value={accountId} onChange={e => setAccountId(e.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select><input inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="Целевая сумма" /><button className="primary">Добавить</button></form>}
+      {showForm && <form className="goal-form expanded" onSubmit={submit}><input value={name} onChange={e => setName(e.target.value)} placeholder="Название цели" /><select value={accountId} onChange={e => setAccountId(e.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select><input inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="Целевая сумма" /><input inputMode="decimal" value={currentAmount} onChange={e=>setCurrentAmount(e.target.value)} placeholder="Уже накоплено отдельно"/><input inputMode="decimal" value={monthly} onChange={e=>setMonthly(e.target.value)} placeholder="Пополнение в месяц"/><input type="date" value={targetDate} onChange={e=>setTargetDate(e.target.value)}/><input inputMode="decimal" value={expectedReturn} onChange={e=>setExpectedReturn(e.target.value)} placeholder="Доходность, %"/><input inputMode="decimal" value={inflation} onChange={e=>setInflation(e.target.value)} placeholder="Инфляция, %"/><select value={priority} onChange={e=>setPriority(e.target.value as typeof priority)}><option value="high">Высокий приоритет</option><option value="medium">Средний приоритет</option><option value="low">Низкий приоритет</option></select><button className="primary">Добавить</button></form>}
       <div className="goals-list">{goals.map(goal => {
         const account = accounts.find(item => item.id === goal.accountId);
-        const current = Math.max(0, balances[goal.accountId] ?? 0);
+        const linked=goal.linkedAccountIds?.length?goal.linkedAccountIds:[goal.accountId];const current = Math.max(0,(goal.currentAmount??0)+linked.reduce((sum,id)=>sum+(balances[id]??0),0));
         const progress = Math.min(100, current / goal.targetAmount * 100);
-        return <div className="goal-row" key={goal.id}><div className="goal-head"><span><b>{goal.name}</b><small>{account?.icon} {account?.name}</small></span><strong>{Math.round(progress)}%</strong><button className="delete" onClick={() => onDelete(goal.id)} aria-label="Удалить цель"><Trash2 size={16} /></button></div><div className="goal-progress"><i style={{ width: `${progress}%` }} /></div><div className="goal-values"><span>{formatMoney(current, account?.currency)}</span><span>из {formatMoney(goal.targetAmount, account?.currency)}</span></div></div>;
+        const months=goal.targetDate?Math.max(1,monthsUntil(goal.targetDate)):undefined;const effectiveTarget=goal.targetAmount*(1+(goal.inflationRate??0)/100*(months??0)/12);const required=months?Math.max(0,(effectiveTarget-current)/months):0;const currentRate=goal.monthlyContribution??0;const projectedMonths=currentRate>0?Math.ceil(Math.max(0,effectiveTarget-current)/currentRate):Infinity;const delay=months&&Number.isFinite(projectedMonths)?Math.max(0,projectedMonths-months):undefined;
+        return <div className="goal-row" key={goal.id}><div className="goal-head"><span><b>{goal.name}</b><small>{account?.icon} {account?.name} · приоритет {goal.priority==="high"?"высокий":goal.priority==="low"?"низкий":"средний"}</small></span><strong>{Math.round(progress)}%</strong><button className="delete" onClick={() => onDelete(goal.id)} aria-label="Удалить цель"><Trash2 size={16} /></button></div><div className="goal-progress"><i style={{ width: `${progress}%` }} /></div><div className="goal-values"><span>{formatMoney(current, account?.currency)}</span><span>из {formatMoney(effectiveTarget, account?.currency)}</span></div>{months&&<div className="goal-forecast"><span>Нужно откладывать <b>{formatMoney(required,account?.currency)} в месяц</b></span><span>{currentRate<=0?"Регулярное пополнение не задано.":delay&&delay>0?`При текущем темпе цель будет достигнута на ${delay} мес. позже.`:"Текущий темп позволяет достигнуть цели вовремя."}</span><small>Доходность {goal.expectedReturn??0}% · инфляция {goal.inflationRate??0}%</small></div>}</div>;
       })}{!goals.length && !showForm && <div className="empty">Добавьте цель и выберите счёт для её накопления.</div>}</div>
     </section>
   );
 }
+
+function monthsUntil(date:string){const target=new Date(`${date}T00:00:00`);const now=new Date();return Math.max(0,(target.getFullYear()-now.getFullYear())*12+target.getMonth()-now.getMonth())}
 
 function inferredExpenseKind(name: string): "fixed" | "variable" {
   return /(дом|жиль|аренд|коммун|связ|интернет|подпис|кредит|ипотек|страх)/i.test(name) ? "fixed" : "variable";

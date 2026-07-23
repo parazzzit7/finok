@@ -22,6 +22,7 @@ import { ProductEventForm } from "@/components/ProductEventForm";
 import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { CategoryManager } from "@/components/CategoryManager";
+import { FinancialPlanning } from "@/components/FinancialPlanning";
 import { convertCurrency } from "@/lib/currency";
 import { Account, AccountReconciliation, AuditEvent, Category, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
@@ -278,6 +279,8 @@ export default function Home() {
             />
 
             <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("transactions"); }} />
+
+            <FinancialPlanning state={finance.state} balances={finance.balances} onAddScenario={finance.addScenario} onDeleteScenario={finance.deleteScenario}/>
 
             <CurrencyAnalytics accounts={analyticsAccounts} transactions={visibleTransactions} categories={finance.state.categories} products={finance.state.products.filter(product=>product.recordStatus!=="cancelled")} portfolio={visiblePortfolio.filter(asset=>asset.recordStatus!=="cancelled")} ledgerEntries={finance.ledgerEntries.filter(entry=>analyticsAccountIds.has(entry.accountId))} balances={finance.balances} baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} reserveAccountIds={finance.state.reserveAccountIds} visible={new Set(visibleDashboardWidgets)} />
 

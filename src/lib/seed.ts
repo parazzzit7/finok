@@ -70,4 +70,5 @@ export const seedState: FinanceState = {
   ,adjustments: []
   ,reconciliations: []
   ,categorizationRules: []
+  ,scenarios: []
 };

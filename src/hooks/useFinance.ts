@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
@@ -204,10 +204,13 @@ export function useFinance() {
     setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
 
   const addGoal = (goal: Omit<FinancialGoal, "id">) =>
-    setState(s => ({ ...s, goals: [...s.goals, { ...goal, id: crypto.randomUUID() }] }));
+    setState(s => {const created={...goal,id:crypto.randomUUID()};return addAudit({...s,goals:[...s.goals,created]},"goal",created.id,"create",undefined,created)});
 
   const deleteGoal = (id: string) =>
     setState(s => ({ ...s, goals: s.goals.filter(goal => goal.id !== id) }));
+
+  const addScenario=(scenario:Omit<Scenario,"id"|"createdAt">)=>setState(s=>{const created={...scenario,id:crypto.randomUUID(),createdAt:new Date().toISOString()};return addAudit({...s,scenarios:[...(s.scenarios??[]),created]},"scenario",created.id,"create",undefined,created)});
+  const deleteScenario=(id:string)=>setState(s=>({...s,scenarios:(s.scenarios??[]).filter(item=>item.id!==id)}));
 
   const setDashboardWidgetVisible = (widget: DashboardWidgetId, visible: boolean) =>
     setState(s => ({
@@ -379,6 +382,8 @@ export function useFinance() {
     setCategoryExpenseKind,
     addGoal,
     deleteGoal,
+    addScenario,
+    deleteScenario,
     setDashboardWidgetVisible,
     showAllDashboardWidgets,
     setShowArchivedData,
@@ -428,7 +433,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     auditEvents: state.auditEvents ?? [],
     adjustments: state.adjustments ?? [],
     reconciliations: state.reconciliations ?? [],
-    categorizationRules: state.categorizationRules ?? []
+    categorizationRules: state.categorizationRules ?? [],
+    scenarios: state.scenarios ?? []
   };
 }
 
