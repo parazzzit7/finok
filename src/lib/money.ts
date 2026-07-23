@@ -1,4 +1,5 @@
 import { Account, InvestmentAsset, Transaction } from "./types";
+import { accountBalanceFromLedger, buildLedgerEntries } from "./ledger";
 
 export const formatMoney = (value: number, currency = "RUB") =>
   new Intl.NumberFormat("ru-RU", {
@@ -41,32 +42,6 @@ export function transactionScopedBaseAmount(tx: Transaction, accountId = "all") 
 }
 
 export function accountBalance(account: Account, transactions: Transaction[], investments: InvestmentAsset[] = []) {
-  const transactionBalance = transactions.reduce((balance, tx) => {
-    if (tx.type === "investment") return balance;
-
-    if (tx.parts?.length) {
-      return tx.parts.reduce((partBalance, part) => {
-        if (part.accountId !== account.id) return partBalance;
-        return part.direction === "in" ? partBalance + part.amount : partBalance - part.amount;
-      }, balance);
-    }
-
-    if (tx.type === "income" && tx.accountId === account.id) return balance + tx.amount;
-    if (tx.type === "expense" && tx.accountId === account.id) return balance - tx.amount;
-    if (tx.type === "transfer") {
-      if (tx.accountId === account.id) balance -= tx.amount;
-      if (tx.destinationAccountId === account.id) balance += tx.amount;
-    }
-    return balance;
-  }, account.initialBalance);
-
-  return investments.reduce((balance, asset) => {
-    if (asset.purchaseAccountId === account.id) balance -= investmentPurchaseDebit(asset);
-    if (asset.sales?.length) {
-      balance += asset.sales.filter(sale => sale.accountId === account.id).reduce((sum, sale) => sum + sale.accountAmount, 0);
-    } else if (asset.status === "sold" && asset.saleAccountId === account.id) {
-      balance += investmentSaleCredit(asset);
-    }
-    return balance;
-  }, transactionBalance);
+  const entries=buildLedgerEntries({accounts:[account],transactions,portfolio:investments,products:[]});
+  return accountBalanceFromLedger(account.initialBalance,account.id,entries);
 }

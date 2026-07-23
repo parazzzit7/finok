@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
 import { Account, AccountType, Budget, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
-import { accountBalance } from "@/lib/money";
+import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
 
@@ -130,9 +130,10 @@ export function useFinance() {
     };
   }, [ready]);
 
+  const ledgerEntries = useMemo(() => buildLedgerEntries(state), [state.accounts,state.transactions,state.portfolio,state.products]);
   const balances = useMemo(
-    () => Object.fromEntries(state.accounts.map(a => [a.id, accountBalance(a, state.transactions, state.portfolio)])),
-    [state.accounts, state.transactions, state.portfolio]
+    () => Object.fromEntries(state.accounts.map(a => [a.id, accountBalanceFromLedger(a.initialBalance,a.id,ledgerEntries)])),
+    [state.accounts, ledgerEntries]
   );
 
   const addTransaction = (tx: Omit<Transaction, "id">) => {
@@ -336,6 +337,7 @@ export function useFinance() {
     ready,
     syncStatus,
     balances,
+    ledgerEntries,
     addTransaction,
     deleteTransaction,
     updateTransaction,

@@ -15,6 +15,22 @@ export type ExchangeRate = {
   rateToRub: number;
 };
 
+export type LedgerEntry = {
+  id: string;
+  sourceType: "operation" | "investment" | "credit" | "deposit" | "adjustment";
+  sourceId: string;
+  accountId: string;
+  direction: "in" | "out";
+  amount: number;
+  currency: string;
+  accountAmount: number;
+  accountCurrency: string;
+  baseAmount: number;
+  baseCurrency: string;
+  exchangeRate: number;
+  date: string;
+};
+
 export type Account = {
   id: string;
   name: string;
