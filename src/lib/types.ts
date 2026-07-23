@@ -6,8 +6,9 @@ export type InterestFrequency = "daily" | "monthly" | "yearly";
 export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
-export type FinancialRecordStatus = "active" | "cancelled" | "archived";
+export type FinancialRecordStatus = "active" | "cancelled" | "archived" | "refunded";
 export type CancellationInfo = { id: string; cancelledAt: string; effectiveDate: string; reason: string };
+export type RefundInfo = { id:string; refundedAt:string; effectiveDate:string; amount:number; reason:string };
 export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies" | "netWorth" | "currencyAllocation" | "capitalStructure" | "runway" | "currencyEffect";
 
 export type ExchangeRate = {
@@ -97,6 +98,7 @@ export type Transaction = {
   revisions?: TransactionRevision[];
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
+  refund?: RefundInfo;
 };
 
 export type TransactionRevision = {
@@ -256,7 +258,7 @@ export type FinanceState = {
   scenarios?: Scenario[];
 };
 
-export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "import";
+export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "refund" | "import";
 export type AuditEvent = {
   id: string;
   entityType: string;

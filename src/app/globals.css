@@ -267,6 +267,10 @@ h2 { font-size: 17px; }
 .cancelled-record { opacity: .66; }
 .cancelled-record .transaction-main strong { text-decoration: line-through; }
 .cancelled-label { color: var(--red) !important; font-weight: 700; }
+.refunded-record { opacity: .72; }
+.refunded-record .transaction-main strong { text-decoration: line-through; }
+.refunded-label { color: var(--green) !important; font-weight: 700; }
+.refund-button { border: 0; border-radius: 12px; padding: 10px 14px; background: #e5f7ed; color: #24734a; font-weight: 800; }
 .audit-history { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 .audit-history summary { cursor: pointer; font-weight: 700; color: var(--muted); }
 .audit-list { display: grid; gap: 8px; margin-top: 10px; }
@@ -278,6 +282,7 @@ h2 { font-size: 17px; }
 .audit-action.archive { background: #f1edf8; color: #74559b; }
 .audit-action.restore, .audit-action.create { background: #e5f7ed; color: #24734a; }
 .audit-action.import { background: #fff3d9; color: #936b12; }
+.audit-action.refund { background: #e5f7ed; color: #24734a; }
 .reconciliation-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-radius: 14px; background: var(--surface-soft); }
 .reconciliation-preview span { display: grid; gap: 4px; }
 .reconciliation-history { margin-top: 12px; }

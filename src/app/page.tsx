@@ -1216,6 +1216,7 @@ function transactionAccountIds(tx: Transaction) {
 }
 
 function transactionAnalyticsEntries(tx: Transaction, inheritedCancellation?: Transaction["cancellation"]): Transaction[] {
+  if(tx.recordStatus==="refunded")return [];
   const cancellation = tx.recordStatus === "cancelled" ? tx.cancellation : inheritedCancellation;
   if (!cancellation) return [tx];
   const reversalType = tx.type === "income" ? "expense" : tx.type === "expense" ? "income" : tx.type;
@@ -1229,12 +1230,14 @@ function requestCancellationReason(label: string) {
 
 function AuditHistory({events,title="История изменений"}:{events:AuditEvent[];title?:string}) {
   const sorted=[...events].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-  return <details className="audit-history"><summary>{title} ({sorted.length})</summary>{sorted.length?<div className="audit-list">{sorted.map(event=><div className="audit-row" key={event.id}><span className={`audit-action ${event.action}`}>{auditActionLabel(event.action)}</span><div><strong>{event.details??auditEntityLabel(event.entityType)}</strong><small>{new Date(event.createdAt).toLocaleString("ru-RU")} · {auditEntityLabel(event.entityType)} · {event.entityId}</small>{auditChangeSummary(event)&&<small>{auditChangeSummary(event)}</small>}</div></div>)}</div>:<div className="empty">Изменений пока нет.</div>}</details>;
+  return <details className="audit-history"><summary>{title} ({sorted.length})</summary>{sorted.length?<div className="audit-list">{sorted.map(event=><div className="audit-row" key={event.id}><span className={`audit-action ${event.action}`}>{auditActionLabel(event.action)}</span><div><strong>{event.details??auditEventTitle(event)}</strong><small>{new Date(event.createdAt).toLocaleString("ru-RU")} · {auditEntityLabel(event.entityType)}</small>{auditChangeSummary(event)&&<small>{auditChangeSummary(event)}</small>}</div></div>)}</div>:<div className="empty">Изменений пока нет.</div>}</details>;
 }
 
-function auditActionLabel(action:AuditEvent["action"]){return({create:"Создание",update:"Изменение",archive:"Архив",restore:"Восстановление",cancel:"Отмена",import:"Импорт"})[action]}
-function auditEntityLabel(type:string){return({transaction:"Операция",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия",adjustment:"Корректировка",reconciliation:"Сверка счёта"} as Record<string,string>)[type]??type}
-function auditChangeSummary(event:AuditEvent){if(!event.previousValue||!event.nextValue)return"";if(typeof event.previousValue!=="object"||typeof event.nextValue!=="object")return"";const before=event.previousValue as Record<string,unknown>;const after=event.nextValue as Record<string,unknown>;const fields=Object.keys(after).filter(key=>!["revisions","parts","events","sales","cancellation"].includes(key)&&JSON.stringify(before[key])!==JSON.stringify(after[key]));return fields.slice(0,4).map(key=>`${key}: ${String(before[key]??"—")} → ${String(after[key]??"—")}`).join(" · ")}
+function auditActionLabel(action:AuditEvent["action"]){return({create:"Создано",update:"Изменено",archive:"Перенесено в архив",restore:"Восстановлено",cancel:"Отменено",refund:"Возврат",import:"Импортировано"})[action]}
+function auditEntityLabel(type:string){return({transaction:"Операция",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия",adjustment:"Корректировка",reconciliation:"Сверка счёта",category:"Категория",categorizationRule:"Правило категоризации",forecast:"Прогноз",goal:"Финансовая цель",scenario:"Сценарий"} as Record<string,string>)[type]??"Объект"}
+function auditEventTitle(event:AuditEvent){const value=(event.nextValue??event.previousValue) as Record<string,unknown>|undefined;const name=value&&(value.name??value.title??value.comment);return `${auditEntityLabel(event.entityType)}${name?` «${String(name)}»`:""}: ${auditActionLabel(event.action).toLocaleLowerCase("ru-RU")}`}
+function auditChangeSummary(event:AuditEvent){if(!event.previousValue||!event.nextValue||typeof event.previousValue!=="object"||typeof event.nextValue!=="object")return"";const before=event.previousValue as Record<string,unknown>;const after=event.nextValue as Record<string,unknown>;const labels:Record<string,string>={name:"Название",title:"Название",amount:"Сумма",initialBalance:"Начальный баланс",archived:"Архив",recordStatus:"Статус",annualRate:"Ставка",limit:"Лимит",month:"Месяц",currentPrice:"Текущая цена",date:"Дата",type:"Тип",currency:"Валюта",priority:"Приоритет",enabled:"Включено"};const fields=Object.keys(after).filter(key=>labels[key]&&JSON.stringify(before[key])!==JSON.stringify(after[key]));return fields.slice(0,4).map(key=>`${labels[key]}: ${auditValue(before[key])} → ${auditValue(after[key])}`).join(" · ")}
+function auditValue(value:unknown){if(value===undefined||value===null||value==="")return"не указано";if(value===true)return"да";if(value===false)return"нет";const labels:Record<string,string>={active:"активно",cancelled:"отменено",archived:"в архиве",refunded:"возвращено",income:"доход",expense:"расход",transfer:"перевод"};return labels[String(value)]??String(value)}
 
 type ChatMessage = {
   id: string;
@@ -2101,7 +2104,7 @@ function TransactionDetails({
         )}
 
         <div className="detail-actions">
-          {transaction.recordStatus!=="cancelled"?<><button className="small-button" onClick={onEdit}>Редактировать</button><button className="danger-button" onClick={onDelete}>Удалить</button></>:<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>}
+          {transaction.recordStatus==="refunded"?<span className="refunded-label">Возврат оформлен {transaction.refund?.effectiveDate}: {transaction.refund?.reason}</span>:transaction.recordStatus==="cancelled"?<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>:<><button className="small-button" onClick={onEdit}>Редактировать</button>{transaction.type==="expense"&&<button className="refund-button" onClick={()=>{const date=prompt("Дата возврата",new Date().toISOString().slice(0,10));if(!date)return;const reason=prompt("Комментарий к возврату","Товар возвращён продавцу");if(reason===null)return;finance.refundTransaction(transaction.id,date,reason)}}>Оформить возврат</button>}<button className="danger-button" onClick={onDelete}>Удалить</button></>}
         </div>
         <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="transaction"&&event.entityId===transaction.id)}/>
       </section>
@@ -2162,12 +2165,13 @@ function Transactions({
             const rate = tx.transferExchangeRate ?? (transferIn.amount ? transferOut.amount / transferIn.amount : undefined);
 
             return (
-              <div className={`transaction transfer-transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
+              <div className={`transaction transfer-transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":tx.recordStatus==="refunded"?" refunded-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
                 <span className="transaction-icon">↔️</span>
                 <div className="transaction-main">
                   <strong>{tx.title || (isCurrencyExchange ? "Обмен валюты" : "Перевод между счетами")}</strong>
                   <small>{tx.date}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
                   {tx.recordStatus==="cancelled"&&<small className="cancelled-label">Отменена {tx.cancellation?.effectiveDate} · {tx.cancellation?.reason}</small>}
+                  {tx.recordStatus==="refunded"&&<small className="refunded-label">Возврат {tx.refund?.effectiveDate} · {tx.refund?.reason}</small>}
                   <div className="transfer-details">
                     <span>Списано: {transferOutAccount?.icon} {transferOutAccount?.name} · {formatMoney(transferOut.amount, transferOut.currency)}</span>
                     <span>Получено: {transferInAccount?.icon} {transferInAccount?.name} · {formatMoney(transferIn.amount, transferIn.currency)}</span>
@@ -2177,7 +2181,7 @@ function Transactions({
                 <b className={scopedPart?.direction === "in" ? "income" : scopedPart?.direction === "out" ? "expense" : "transfer"}>
                   {scopedPart ? `${displaySign} ${formatMoney(displayAmount, displayCurrency)}` : "→"}
                 </b>
-                {tx.recordStatus!=="cancelled"&&<button className="delete" onClick={e => {
+                {tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&<button className="delete" onClick={e => {
                   e.stopPropagation();
                   const reason=requestCancellationReason(tx.title??tx.comment??"операция");if(reason)finance.deleteTransaction(tx.id,reason);
                 }} aria-label="Удалить">
@@ -2188,17 +2192,18 @@ function Transactions({
           }
 
           return (
-            <div className={`transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
+            <div className={`transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":tx.recordStatus==="refunded"?" refunded-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
               <span className="transaction-icon">{tx.type === "transfer" ? "↔️" : category?.icon ?? "💰"}</span>
               <div className="transaction-main">
                 <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : category?.name ?? "Без категории")}</strong>
                 <small>{tx.date}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
                 {tx.recordStatus==="cancelled"&&<small className="cancelled-label">Отменена {tx.cancellation?.effectiveDate} · {tx.cancellation?.reason}</small>}
+                {tx.recordStatus==="refunded"&&<small className="refunded-label">Возврат {tx.refund?.effectiveDate} · {tx.refund?.reason}</small>}
               </div>
               <b className={scopedPart?.direction === "in" ? "income" : scopedPart?.direction === "out" ? "expense" : tx.type}>
                 {displaySign} {formatMoney(displayAmount, displayCurrency)}
               </b>
-              {tx.recordStatus!=="cancelled"&&<button className="delete" onClick={e => {
+              {tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&<button className="delete" onClick={e => {
                 e.stopPropagation();
                 const reason=requestCancellationReason(tx.title??tx.comment??"операция");if(reason)finance.deleteTransaction(tx.id,reason);
               }} aria-label="Удалить">

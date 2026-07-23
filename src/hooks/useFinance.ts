@@ -146,6 +146,8 @@ export function useFinance() {
   const deleteTransaction = (id: string, reason = "Отмена пользователем") =>
     setState(s => {const previous=s.transactions.find(t=>t.id===id);const next=previous?{...previous,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,transactions:s.transactions.map(t=>t.id===id?next:t)},"transaction",id,"cancel",previous,next,reason):s});
 
+  const refundTransaction=(id:string,date:string,reason:string)=>setState(s=>{const previous=s.transactions.find(item=>item.id===id);if(!previous||previous.type!=="expense"||previous.recordStatus==="cancelled"||previous.recordStatus==="refunded")return s;const refund={id:crypto.randomUUID(),refundedAt:new Date().toISOString(),effectiveDate:date,amount:previous.amount,reason:reason.trim()||"Возврат покупки"};const next={...previous,recordStatus:"refunded" as const,refund};return addAudit({...s,transactions:s.transactions.map(item=>item.id===id?next:item)},"transaction",id,"refund",previous,next,`Оформлен возврат: ${reason.trim()||"покупка возвращена"}`)});
+
   const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) =>
     setState(s => {
       const previous=s.transactions.find(item=>item.id===id);
@@ -366,6 +368,7 @@ export function useFinance() {
     ledgerEntries,
     addTransaction,
     deleteTransaction,
+    refundTransaction,
     updateTransaction,
     addAccount,
     archiveAccount,
