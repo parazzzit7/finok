@@ -22,12 +22,16 @@ type Props = {
     saleAccountId: string;
     saleDate: string;
     saleComment?: string;
+    saleQuantity?: number;
   }) => void;
   onClose: () => void;
 };
 
 export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props) {
   const [saleAmount, setSaleAmount] = useState("");
+  const soldQuantity = (asset.sales ?? []).reduce((sum, sale) => sum + (sale.quantity ?? 0), 0);
+  const remainingQuantity = asset.quantity !== undefined ? Math.max(0, asset.quantity - soldQuantity) : undefined;
+  const [saleQuantity, setSaleQuantity] = useState(remainingQuantity !== undefined ? String(remainingQuantity) : "");
   const [saleCommission, setSaleCommission] = useState("");
   const [saleCurrency, setSaleCurrency] = useState(asset.currency);
   const [commissionCurrency, setCommissionCurrency] = useState(asset.currency);
@@ -42,12 +46,13 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
     e.preventDefault();
     const amount = Number(saleAmount.replace(",", "."));
     const commission = Number((saleCommission || "0").replace(",", "."));
+    const quantity = Number(saleQuantity.replace(",", "."));
     const numericSaleRate = saleCurrency === "RUB" ? 1 : Number(saleRate.replace(",", "."));
     const numericCommissionRate = commissionCurrency === "RUB" ? 1 : Number(commissionRate.replace(",", "."));
     const account = accounts.find(item => item.id === saleAccountId);
     const numericAccountRate = account?.currency === "RUB" ? 1 : account?.currency === saleCurrency ? numericSaleRate : Number(accountRate.replace(",", "."));
 
-    if (!amount || amount <= 0 || Number.isNaN(commission) || commission < 0 || !saleAccountId || saleDate < asset.purchaseDate || !numericSaleRate || !numericCommissionRate || !numericAccountRate) return;
+    if (!amount || amount <= 0 || Number.isNaN(commission) || commission < 0 || !saleAccountId || saleDate < asset.purchaseDate || !numericSaleRate || !numericCommissionRate || !numericAccountRate || (remainingQuantity !== undefined && (!quantity || quantity <= 0 || quantity > remainingQuantity))) return;
     const saleAccountAmount = convertViaRub(amount, numericSaleRate, numericAccountRate)
       - convertViaRub(commission, numericCommissionRate, numericAccountRate);
 
@@ -64,6 +69,7 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
       saleAccountId,
       saleDate,
       saleComment: saleComment.trim() || undefined
+      ,saleQuantity: remainingQuantity !== undefined ? quantity : undefined
     });
     onClose();
   }
@@ -81,7 +87,12 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
         <div className="sale-context">
           <strong>{asset.name}</strong>
           <small>Покупка: {formatMoney(asset.purchaseAmount, asset.currency)}</small>
+          {remainingQuantity !== undefined && <small>Осталось: {remainingQuantity.toLocaleString("ru-RU")}</small>}
         </div>
+
+        {remainingQuantity !== undefined && <label>Количество к продаже
+          <input inputMode="decimal" value={saleQuantity} onChange={e => setSaleQuantity(e.target.value)} placeholder={`Не больше ${remainingQuantity}`} />
+        </label>}
 
         <div className="form-grid">
           <label>Стоимость продажи ({saleCurrency})

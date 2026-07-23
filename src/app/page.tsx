@@ -11,6 +11,7 @@ import { ForecastForm, repeatLabel } from "@/components/ForecastForm";
 import { ProductForm, interestFrequencyLabel, productTypeLabel } from "@/components/ProductForm";
 import { PortfolioPurchaseForm, portfolioAssetIcon, portfolioAssetTypeLabel } from "@/components/PortfolioPurchaseForm";
 import { PortfolioSaleForm } from "@/components/PortfolioSaleForm";
+import { PortfolioPriceForm } from "@/components/PortfolioPriceForm";
 import { BudgetHistoryChart, OverviewInsights } from "@/components/OverviewInsights";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { PortfolioOverview } from "@/components/PortfolioOverview";
@@ -38,6 +39,7 @@ export default function Home() {
   const [showProductForm, setShowProductForm] = useState<FinancialProductType | null>(null);
   const [showPortfolioForm, setShowPortfolioForm] = useState(false);
   const [sellingAssetId, setSellingAssetId] = useState<string | null>(null);
+  const [pricingAssetId, setPricingAssetId] = useState<string | null>(null);
   const [showOverviewFilters, setShowOverviewFilters] = useState(false);
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
   const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts" | "settings">("overview");
@@ -56,6 +58,7 @@ export default function Home() {
   const [transactionMinAmount, setTransactionMinAmount] = useState("");
   const [transactionMaxAmount, setTransactionMaxAmount] = useState("");
   const sellingAsset = sellingAssetId ? finance.state.portfolio.find(asset => asset.id === sellingAssetId) : undefined;
+  const pricingAsset = pricingAssetId ? finance.state.portfolio.find(asset => asset.id === pricingAssetId) : undefined;
   const selectedTransaction = selectedTransactionId ? finance.state.transactions.find(tx => tx.id === selectedTransactionId) : undefined;
   const editingTransaction = editingTransactionId ? finance.state.transactions.find(tx => tx.id === editingTransactionId) : undefined;
   const visibleDashboardWidgets = ALL_DASHBOARD_WIDGETS.filter(widget => !finance.state.hiddenDashboardWidgets.includes(widget));
@@ -289,6 +292,7 @@ export default function Home() {
             onAddProduct={type => setShowProductForm(type)}
             onBuyAsset={() => setShowPortfolioForm(true)}
             onSellAsset={setSellingAssetId}
+            onPriceAsset={setPricingAssetId}
           />
         )}
 
@@ -465,6 +469,7 @@ export default function Home() {
           onClose={() => setSellingAssetId(null)}
         />
       )}
+      {pricingAssetId && pricingAsset && <PortfolioPriceForm asset={pricingAsset} onSubmit={price=>finance.updateInvestmentPrice(pricingAssetId,price)} onClose={()=>setPricingAssetId(null)}/>}
     </main>
   );
 }
@@ -475,12 +480,14 @@ function Accounts({
   onAddProduct,
   onBuyAsset,
   onSellAsset
+  ,onPriceAsset
 }: {
   finance: ReturnType<typeof useFinance>;
   onAdd: () => void;
   onAddProduct: (type: FinancialProductType) => void;
   onBuyAsset: () => void;
   onSellAsset: (id: string) => void;
+  onPriceAsset: (id: string) => void;
 }) {
   const [subTab, setSubTab] = useState<"active" | "portfolio" | "products" | "archive">("active");
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
@@ -559,7 +566,7 @@ function Accounts({
 
       {subTab === "products" && <Products finance={finance} onAdd={onAddProduct} />}
 
-      {subTab === "portfolio" && <Portfolio finance={finance} onBuy={onBuyAsset} onSell={onSellAsset} />}
+      {subTab === "portfolio" && <Portfolio finance={finance} onBuy={onBuyAsset} onSell={onSellAsset} onPrice={onPriceAsset} />}
 
       {subTab === "archive" && (
         <section className="panel">
@@ -790,10 +797,12 @@ function Portfolio({
   finance,
   onBuy,
   onSell
+  ,onPrice
 }: {
   finance: ReturnType<typeof useFinance>;
   onBuy: () => void;
   onSell: (id: string) => void;
+  onPrice: (id: string) => void;
 }) {
   const [portfolioView, setPortfolioView] = useState<"overview" | "assets">("overview");
   const [assetTab, setAssetTab] = useState<PortfolioAssetType>("stock");
@@ -809,17 +818,13 @@ function Portfolio({
   const filteredPortfolio = typePortfolio.filter(asset => asset.status === statusTab);
   const investmentEvents = typePortfolio
     .flatMap(asset => [
-      { id: `${asset.id}-buy`, kind: "buy" as const, date: asset.purchaseDate, label: "Покупка актива", asset, amount: -(asset.purchaseBaseAmount ?? asset.purchaseAmount + asset.purchaseCommission) },
-      ...(asset.status === "sold" && asset.saleDate
-        ? [{ id: `${asset.id}-sell`, kind: "sell" as const, date: asset.saleDate, label: "Продажа актива", asset, amount: asset.saleBaseAmount ?? (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0) }]
-        : [])
+      { id: `${asset.id}-buy`, kind: "buy" as const, date: asset.purchaseDate, label: "Покупка актива", asset, amount: -(asset.purchaseBaseAmount ?? asset.purchaseAmount + asset.purchaseCommission), sale: undefined },
+      ...(asset.sales?.map(sale => ({ id: sale.id, kind: "sell" as const, date: sale.date, label: sale.quantity !== undefined ? `Частичная продажа · ${formatQuantity(sale.quantity)}` : "Продажа актива", asset, amount: sale.baseAmount, sale })) ?? [])
     ])
     .sort((a, b) => b.date.localeCompare(a.date));
   const totalPurchase = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseAmount * (asset.purchaseExchangeRate ?? 1), 0);
   const totalCommission = filteredPortfolio.reduce((sum, asset) => sum + asset.purchaseCommission * (asset.purchaseCommissionExchangeRate ?? 1) + (asset.saleCommission ?? 0) * (asset.saleCommissionExchangeRate ?? 1), 0);
-  const totalResult = filteredPortfolio
-    .filter(asset => asset.status === "sold")
-    .reduce((sum, asset) => sum + investmentResult(asset).profit, 0);
+  const totalResult = filteredPortfolio.reduce((sum, asset) => sum + investmentResult(asset).profit, 0);
 
   return (
     <>
@@ -873,6 +878,9 @@ function Portfolio({
           <div className="portfolio-list">
             {filteredPortfolio.map(asset => {
               const result = investmentResult(asset);
+              const soldQuantity = (asset.sales ?? []).reduce((sum, sale) => sum + (sale.quantity ?? 0), 0);
+              const remainingQuantity = asset.quantity !== undefined ? Math.max(0, asset.quantity - soldQuantity) : asset.status === "open" ? 1 : 0;
+              const currentValue = asset.currentPrice !== undefined ? asset.currentPrice * remainingQuantity * (asset.currentPriceExchangeRate ?? 1) : undefined;
               const purchaseAccount = finance.state.accounts.find(account => account.id === asset.purchaseAccountId);
               const saleAccount = finance.state.accounts.find(account => account.id === asset.saleAccountId);
               const debitTotal = investmentPurchaseDebit(asset);
@@ -948,15 +956,16 @@ function Portfolio({
                       </>
                     )}
                     {asset.status === "open" && (
-                      <div>
+                      <><div>
                         <span>Статус</span>
                         <b>В портфеле</b>
-                      </div>
+                      </div><div><span>Осталось</span><b>{asset.quantity !== undefined ? formatQuantity(remainingQuantity) : "Вся позиция"}</b></div><div><span>Текущая стоимость</span><b>{currentValue !== undefined ? formatMoney(currentValue) : "Укажите цену"}</b></div></>
                     )}
                   </div>
                   {asset.comment && <small className="product-comment">{asset.comment}</small>}
                   <div className="portfolio-actions">
                     {asset.status === "open" && <button className="small-button" onClick={() => onSell(asset.id)}>Продать</button>}
+                    {asset.status === "open" && <button className="small-button" onClick={() => onPrice(asset.id)}>Обновить цену</button>}
                     <button className="delete" onClick={() => { if (confirm(`Удалить инвестиционный продукт «${asset.name}»?`)) finance.deleteInvestmentAsset(asset.id); }} aria-label="Удалить">
                       <Trash2 size={16} />
                     </button>
@@ -973,10 +982,10 @@ function Portfolio({
           <div className="portfolio-types">
             {investmentEvents.map(event => {
               const result = investmentResult(event.asset);
-              const commission = event.kind === "buy" ? event.asset.purchaseCommission : event.asset.saleCommission ?? 0;
-              const commissionCurrency = event.kind === "buy" ? event.asset.purchaseCommissionCurrency ?? event.asset.currency : event.asset.saleCommissionCurrency ?? event.asset.saleCurrency ?? event.asset.currency;
-              const eventAccount = finance.state.accounts.find(account => account.id === (event.kind === "buy" ? event.asset.purchaseAccountId : event.asset.saleAccountId));
-              const accountAmount = event.kind === "buy" ? investmentPurchaseDebit(event.asset) : investmentSaleCredit(event.asset);
+              const commission = event.kind === "buy" ? event.asset.purchaseCommission : event.sale?.commission ?? 0;
+              const commissionCurrency = event.kind === "buy" ? event.asset.purchaseCommissionCurrency ?? event.asset.currency : event.sale?.commissionCurrency ?? event.asset.currency;
+              const eventAccount = finance.state.accounts.find(account => account.id === (event.kind === "buy" ? event.asset.purchaseAccountId : event.sale?.accountId));
+              const accountAmount = event.kind === "buy" ? investmentPurchaseDebit(event.asset) : event.sale?.accountAmount ?? 0;
 
               return (
                 <div className="investment-event" key={event.id}>
@@ -991,7 +1000,7 @@ function Portfolio({
                     </div>
                     <div>
                       <span>{event.kind === "buy" ? "Стоимость покупки" : "Стоимость продажи"}</span>
-                      <b>{formatMoney(event.kind === "buy" ? event.asset.purchaseAmount : event.asset.saleAmount ?? 0, event.kind === "buy" ? event.asset.currency : event.asset.saleCurrency ?? event.asset.currency)}</b>
+                      <b>{formatMoney(event.kind === "buy" ? event.asset.purchaseAmount : event.sale?.amount ?? 0, event.kind === "buy" ? event.asset.currency : event.sale?.currency ?? event.asset.currency)}</b>
                     </div>
                     {event.asset.quantity !== undefined && (
                       <div>
@@ -1033,8 +1042,11 @@ function Portfolio({
 function investmentResult(asset: InvestmentAsset) {
   const invested = asset.purchaseBaseAmount ?? asset.purchaseAmount + asset.purchaseCommission;
   const returned = asset.saleBaseAmount ?? (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
-  const profit = asset.status === "sold" ? returned - invested : 0;
-  const yieldPercent = invested ? (profit / invested) * 100 : 0;
+  const soldQuantity = (asset.sales ?? []).reduce((sum, sale) => sum + (sale.quantity ?? 0), 0);
+  const soldFraction = asset.quantity !== undefined ? Math.min(1, soldQuantity / asset.quantity) : asset.sales?.length || asset.status === "sold" ? 1 : 0;
+  const allocatedCost = invested * soldFraction;
+  const profit = returned - allocatedCost;
+  const yieldPercent = allocatedCost ? (profit / allocatedCost) * 100 : 0;
 
   return { profit, yieldPercent };
 }

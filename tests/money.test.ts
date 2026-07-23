@@ -77,3 +77,13 @@ test("sale proceeds subtract a commission expressed in another currency", () => 
   assert.equal(convertViaRub(100, 100, 90) - convertViaRub(100, 1, 90), 110);
   assert.equal(investmentSaleCredit(asset), 110);
 });
+
+test("partial investment sales credit each destination account independently", () => {
+  const rubAccount: Account = { id: "rub", name: "RUB", type: "investment", currency: "RUB", initialBalance: 10000, icon: "📈" };
+  const asset: InvestmentAsset = {
+    id: "partial", assetType: "stock", name: "TEST", purchaseAmount: 10000, purchaseCommission: 0,
+    purchaseAccountId: "rub", purchaseAccountAmount: 10000, currency: "RUB", purchaseDate: "2026-01-01",
+    quantity: 10, status: "open", sales: [{ id: "sale-1", quantity: 4, amount: 5000, commission: 100, currency: "RUB", commissionCurrency: "RUB", exchangeRate: 1, commissionExchangeRate: 1, accountExchangeRate: 1, accountAmount: 4900, baseAmount: 4900, accountId: "rub", date: "2026-02-01" }]
+  };
+  assert.equal(accountBalance(rubAccount, [], [asset]), 4900);
+});

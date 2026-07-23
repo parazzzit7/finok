@@ -127,6 +127,11 @@ export type InvestmentAsset = {
   purchaseBaseAmount?: number;
   purchaseAccountId: string;
   quantity?: number;
+  currentPrice?: number;
+  currentPriceCurrency?: string;
+  currentPriceExchangeRate?: number;
+  currentPriceUpdatedAt?: string;
+  sales?: InvestmentSale[];
   saleAmount?: number;
   saleCommission?: number;
   saleCurrency?: string;
@@ -143,6 +148,23 @@ export type InvestmentAsset = {
   status: InvestmentAssetStatus;
   comment?: string;
   saleComment?: string;
+};
+
+export type InvestmentSale = {
+  id: string;
+  quantity?: number;
+  amount: number;
+  commission: number;
+  currency: string;
+  commissionCurrency: string;
+  exchangeRate: number;
+  commissionExchangeRate: number;
+  accountExchangeRate: number;
+  accountAmount: number;
+  baseAmount: number;
+  accountId: string;
+  date: string;
+  comment?: string;
 };
 
 export type FinanceState = {

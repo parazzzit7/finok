@@ -249,11 +249,22 @@ export function useFinance() {
     saleAccountId: string;
     saleDate: string;
     saleComment?: string;
+    saleQuantity?: number;
   }) =>
     setState(s => ({
       ...s,
-      portfolio: s.portfolio.map(asset => asset.id === id ? { ...asset, ...sale, status: "sold" } : asset)
+      portfolio: s.portfolio.map(asset => {
+        if (asset.id !== id) return asset;
+        const nextSale = { id: crypto.randomUUID(), quantity: sale.saleQuantity, amount: sale.saleAmount, commission: sale.saleCommission, currency: sale.saleCurrency, commissionCurrency: sale.saleCommissionCurrency, exchangeRate: sale.saleExchangeRate, commissionExchangeRate: sale.saleCommissionExchangeRate, accountExchangeRate: sale.saleAccountExchangeRate, accountAmount: sale.saleAccountAmount, baseAmount: sale.saleBaseAmount, accountId: sale.saleAccountId, date: sale.saleDate, comment: sale.saleComment };
+        const sales = [...(asset.sales ?? []), nextSale];
+        const soldQuantity = sales.reduce((sum, item) => sum + (item.quantity ?? 0), 0);
+        const isSold = asset.quantity === undefined || soldQuantity >= asset.quantity;
+        return { ...asset, sales, saleAmount: sales.reduce((sum, item) => sum + item.amount, 0), saleCommission: sales.reduce((sum, item) => sum + item.commission, 0), saleBaseAmount: sales.reduce((sum, item) => sum + item.baseAmount, 0), saleAccountAmount: sales.reduce((sum, item) => sum + item.accountAmount, 0), saleCurrency: sale.saleCurrency, saleCommissionCurrency: sale.saleCommissionCurrency, saleExchangeRate: sale.saleExchangeRate, saleCommissionExchangeRate: sale.saleCommissionExchangeRate, saleAccountExchangeRate: sale.saleAccountExchangeRate, saleAccountId: sale.saleAccountId, saleDate: sale.saleDate, saleComment: sale.saleComment, status: isSold ? "sold" : "open" };
+      })
     }));
+
+  const updateInvestmentPrice = (id: string, price: { currentPrice: number; currentPriceCurrency: string; currentPriceExchangeRate: number; currentPriceUpdatedAt: string }) =>
+    setState(s => ({ ...s, portfolio: s.portfolio.map(asset => asset.id === id ? { ...asset, ...price } : asset) }));
 
   const deleteInvestmentAsset = (id: string) =>
     setState(s => ({ ...s, portfolio: s.portfolio.filter(asset => asset.id !== id) }));
@@ -320,6 +331,7 @@ export function useFinance() {
     archiveProduct,
     addInvestmentAsset,
     sellInvestmentAsset,
+    updateInvestmentPrice,
     deleteInvestmentAsset,
     upsertBudget,
     exportCsv
@@ -398,6 +410,7 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
   commission?: number;
   date?: string;
 }): InvestmentAsset {
+  const legacySales = asset.sales ?? (asset.saleAmount !== undefined && asset.saleAccountId && asset.saleDate ? [{ id: crypto.randomUUID(), quantity: asset.quantity, amount: asset.saleAmount, commission: asset.saleCommission ?? 0, currency: asset.saleCurrency ?? asset.currency ?? "RUB", commissionCurrency: asset.saleCommissionCurrency ?? asset.saleCurrency ?? asset.currency ?? "RUB", exchangeRate: asset.saleExchangeRate ?? 1, commissionExchangeRate: asset.saleCommissionExchangeRate ?? asset.saleExchangeRate ?? 1, accountExchangeRate: asset.saleAccountExchangeRate ?? 1, accountAmount: asset.saleAccountAmount ?? asset.saleAmount - (asset.saleCommission ?? 0), baseAmount: asset.saleBaseAmount ?? asset.saleAmount - (asset.saleCommission ?? 0), accountId: asset.saleAccountId, date: asset.saleDate, comment: asset.saleComment }] : []);
   return {
     id: asset.id ?? crypto.randomUUID(),
     assetType: asset.assetType ?? "stock",
@@ -412,6 +425,11 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
     purchaseBaseAmount: asset.purchaseBaseAmount,
     purchaseAccountId: asset.purchaseAccountId ?? seedState.accounts[0].id,
     quantity: asset.quantity,
+    currentPrice: asset.currentPrice,
+    currentPriceCurrency: asset.currentPriceCurrency,
+    currentPriceExchangeRate: asset.currentPriceExchangeRate,
+    currentPriceUpdatedAt: asset.currentPriceUpdatedAt,
+    sales: legacySales,
     saleAmount: asset.saleAmount,
     saleCommission: asset.saleCommission,
     saleCurrency: asset.saleCurrency ?? asset.currency,

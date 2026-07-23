@@ -62,7 +62,9 @@ export function accountBalance(account: Account, transactions: Transaction[], in
 
   return investments.reduce((balance, asset) => {
     if (asset.purchaseAccountId === account.id) balance -= investmentPurchaseDebit(asset);
-    if (asset.status === "sold" && asset.saleAccountId === account.id) {
+    if (asset.sales?.length) {
+      balance += asset.sales.filter(sale => sale.accountId === account.id).reduce((sum, sale) => sum + sale.accountAmount, 0);
+    } else if (asset.status === "sold" && asset.saleAccountId === account.id) {
       balance += investmentSaleCredit(asset);
     }
     return balance;

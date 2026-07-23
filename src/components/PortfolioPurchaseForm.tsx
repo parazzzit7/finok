@@ -34,6 +34,7 @@ type Props = {
     purchaseAccountAmount: number;
     purchaseBaseAmount: number;
     purchaseAccountId: string;
+    quantity?: number;
     currency: string;
     purchaseDate: string;
     comment?: string;
@@ -45,6 +46,7 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
   const [assetType, setAssetType] = useState<PortfolioAssetType>("stock");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
+  const [quantity, setQuantity] = useState("");
   const [commission, setCommission] = useState("");
   const [purchaseAccountId, setPurchaseAccountId] = useState(accounts[0]?.id ?? "");
   const [currency, setCurrency] = useState("RUB");
@@ -59,6 +61,7 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
     e.preventDefault();
     const numericAmount = Number(amount.replace(",", "."));
     const numericCommission = Number((commission || "0").replace(",", "."));
+    const numericQuantity = Number(quantity.replace(",", "."));
     const trimmedName = name.trim();
     const numericPurchaseRate = currency === "RUB" ? 1 : Number(purchaseRate.replace(",", "."));
     const numericCommissionRate = commissionCurrency === "RUB" ? 1 : Number(commissionRate.replace(",", "."));
@@ -81,6 +84,7 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
       purchaseAccountAmount,
       purchaseBaseAmount: numericAmount * numericPurchaseRate + numericCommission * numericCommissionRate,
       purchaseAccountId,
+      quantity: numericQuantity > 0 ? numericQuantity : undefined,
       currency,
       purchaseDate: date,
       comment: comment.trim() || undefined
@@ -132,6 +136,10 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
             <input inputMode="decimal" value={commission} onChange={e => setCommission(e.target.value)} placeholder="0,00" />
           </label>
         </div>
+
+        <label>Количество актива
+          <input inputMode="decimal" value={quantity} onChange={e => setQuantity(e.target.value)} placeholder="Необязательно, например 10" />
+        </label>
 
         <div className="form-grid">
           <label>Списать со счёта

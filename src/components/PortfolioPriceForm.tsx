@@ -1,0 +1,11 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import { InvestmentAsset } from "@/lib/types";
+
+const CURRENCIES=["RUB","USD","EUR","KZT","CNY"];
+export function PortfolioPriceForm({asset,onSubmit,onClose}:{asset:InvestmentAsset;onSubmit:(value:{currentPrice:number;currentPriceCurrency:string;currentPriceExchangeRate:number;currentPriceUpdatedAt:string})=>void;onClose:()=>void}){
+  const [price,setPrice]=useState(asset.currentPrice?String(asset.currentPrice):"");const [currency,setCurrency]=useState(asset.currentPriceCurrency??asset.currency);const [rate,setRate]=useState(asset.currentPriceExchangeRate?String(asset.currentPriceExchangeRate):currency==="RUB"?"1":"");const [date,setDate]=useState(asset.currentPriceUpdatedAt??new Date().toISOString().slice(0,10));
+  function submit(e:FormEvent){e.preventDefault();const currentPrice=Number(price.replace(",","."));const currentPriceExchangeRate=currency==="RUB"?1:Number(rate.replace(",","."));if(!currentPrice||currentPrice<=0||!currentPriceExchangeRate||currentPriceExchangeRate<=0)return;onSubmit({currentPrice,currentPriceCurrency:currency,currentPriceExchangeRate,currentPriceUpdatedAt:date});onClose()}
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onSubmit={submit} onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><h2>Текущая цена — {asset.name}</h2><button type="button" className="icon-button" onClick={onClose}>×</button></div><div className="sale-context"><small>{asset.quantity!==undefined?"Цена за одну единицу актива":"Текущая стоимость всей позиции"}</small></div><div className="form-grid"><label>Текущая цена<input autoFocus inputMode="decimal" value={price} onChange={e=>setPrice(e.target.value)} placeholder="0,00"/></label><label>Валюта<select value={currency} onChange={e=>{setCurrency(e.target.value);setRate(e.target.value==="RUB"?"1":"")}}>{CURRENCIES.map(x=><option key={x}>{x}</option>)}</select></label></div>{currency!=="RUB"&&<label>1 {currency} в RUB<input inputMode="decimal" value={rate} onChange={e=>setRate(e.target.value)} placeholder="Например, 90"/></label>}<label>Дата оценки<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><button className="primary">Сохранить цену</button></form></div>
+}
