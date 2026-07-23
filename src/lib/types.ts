@@ -3,6 +3,7 @@ export type AccountType = "cash" | "debit" | "credit" | "savings" | "deposit" | 
 export type ForecastRepeat = "once" | "weekly" | "monthly" | "yearly";
 export type FinancialProductType = "loan" | "deposit";
 export type InterestFrequency = "daily" | "monthly" | "yearly";
+export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
 
@@ -94,6 +95,7 @@ export type FinancialProduct = {
   currency: string;
   annualRate: number;
   interestFrequency: InterestFrequency;
+  capitalization: InterestCapitalization;
   startDate: string;
   endDate?: string;
   comment?: string;

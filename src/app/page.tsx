@@ -12,7 +12,7 @@ import { ProductForm, interestFrequencyLabel, productTypeLabel } from "@/compone
 import { PortfolioPurchaseForm, portfolioAssetIcon, portfolioAssetTypeLabel } from "@/components/PortfolioPurchaseForm";
 import { PortfolioSaleForm } from "@/components/PortfolioSaleForm";
 import { BudgetHistoryChart, OverviewInsights } from "@/components/OverviewInsights";
-import { Account, Category, FinancialProduct, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
+import { Account, Category, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { mergePendingOperation } from "@/services/pendingOperationService";
@@ -27,7 +27,7 @@ export default function Home() {
   const [editingTransactionId, setEditingTransactionId] = useState<string | null>(null);
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [showForecastForm, setShowForecastForm] = useState(false);
-  const [showProductForm, setShowProductForm] = useState(false);
+  const [showProductForm, setShowProductForm] = useState<FinancialProductType | null>(null);
   const [showPortfolioForm, setShowPortfolioForm] = useState(false);
   const [sellingAssetId, setSellingAssetId] = useState<string | null>(null);
   const [showOverviewFilters, setShowOverviewFilters] = useState(false);
@@ -264,7 +264,7 @@ export default function Home() {
           <Accounts
             finance={finance}
             onAdd={() => setShowAccountForm(true)}
-            onAddProduct={() => setShowProductForm(true)}
+            onAddProduct={type => setShowProductForm(type)}
             onBuyAsset={() => setShowPortfolioForm(true)}
             onSellAsset={setSellingAssetId}
           />
@@ -419,8 +419,9 @@ export default function Home() {
 
       {showProductForm && (
         <ProductForm
+          initialType={showProductForm}
           onSubmit={finance.addProduct}
-          onClose={() => setShowProductForm(false)}
+          onClose={() => setShowProductForm(null)}
         />
       )}
 
@@ -453,7 +454,7 @@ function Accounts({
 }: {
   finance: ReturnType<typeof useFinance>;
   onAdd: () => void;
-  onAddProduct: () => void;
+  onAddProduct: (type: FinancialProductType) => void;
   onBuyAsset: () => void;
   onSellAsset: (id: string) => void;
 }) {
@@ -654,7 +655,8 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
   );
 }
 
-function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: () => void }) {
+function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: (type: FinancialProductType) => void }) {
+  const [productTab, setProductTab] = useState<FinancialProductType>("loan");
   const today = new Date().toISOString().slice(0, 10);
   const productStats = finance.state.products.map(product => ({
     product,
@@ -667,13 +669,14 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
   const loansInterest = productStats
     .filter(item => item.product.type === "loan")
     .reduce((sum, item) => sum + item.current.interest, 0);
+  const filteredStats = productStats.filter(item => item.product.type === productTab);
 
   return (
     <>
       <div className="summary-grid">
         <article className="summary primary-card">
-          <span>Активных продуктов</span>
-          <strong>{finance.state.products.length}</strong>
+          <span>{productTab === "loan" ? "Активных кредитов" : "Активных вкладов"}</span>
+          <strong>{filteredStats.length}</strong>
         </article>
         <article className="summary">
           <span>Проценты по вкладам</span>
@@ -685,19 +688,25 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
         </article>
       </div>
 
+      <div className="asset-tabs product-tabs">
+        <button className={productTab === "loan" ? "active" : ""} onClick={() => setProductTab("loan")}>Кредиты</button>
+        <button className={productTab === "deposit" ? "active" : ""} onClick={() => setProductTab("deposit")}>Вклады</button>
+      </div>
+
       <section className="panel">
         <div className="panel-title">
-          <h2>Продукты</h2>
-          <button className="small-button" onClick={onAdd}><Plus size={16} /> Создать</button>
+          <h2>{productTab === "loan" ? "Кредиты" : "Вклады"}</h2>
+          <button className="small-button" onClick={() => onAdd(productTab)}><Plus size={16} /> Создать</button>
         </div>
         <div className="product-list">
-          {productStats.map(({ product, current, target }) => (
+          {filteredStats.map(({ product, current, target }) => (
             <div className="product-card" key={product.id}>
               <div className="product-main">
                 <span className="account-icon">{product.type === "loan" ? "🏦" : "💰"}</span>
                 <div>
                   <strong>{product.name}</strong>
                   <small>{productTypeLabel(product.type)} · {product.annualRate}% · {interestFrequencyLabel(product.interestFrequency).toLowerCase()}</small>
+                  <small>{product.capitalization === "simple" ? "Без капитализации" : "С капитализацией"}</small>
                   <small>с {formatDate(product.startDate)}{product.endDate ? ` до ${formatDate(product.endDate)}` : ""}</small>
                 </div>
               </div>
@@ -730,7 +739,7 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
               </button>
             </div>
           ))}
-          {!finance.state.products.length && <div className="empty">Кредитов и вкладов пока нет.</div>}
+          {!filteredStats.length && <div className="empty">{productTab === "loan" ? "Кредитов пока нет." : "Вкладов пока нет."}</div>}
         </div>
       </section>
     </>
@@ -998,7 +1007,9 @@ function calculateProductValue(product: FinancialProduct, date: string) {
   const periods = completedInterestPeriods(days, product.interestFrequency);
   const periodsPerYear = interestPeriodsPerYear(product.interestFrequency);
   const ratePerPeriod = product.annualRate / 100 / periodsPerYear;
-  const total = product.principal * Math.pow(1 + ratePerPeriod, periods);
+  const total = product.capitalization === "simple"
+    ? product.principal * (1 + ratePerPeriod * periods)
+    : product.principal * Math.pow(1 + ratePerPeriod, periods);
   const interest = Math.max(0, total - product.principal);
 
   return { total, interest, periods };

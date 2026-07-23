@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { FinancialProductType, InterestFrequency } from "@/lib/types";
+import { FinancialProductType, InterestCapitalization, InterestFrequency } from "@/lib/types";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -18,6 +18,7 @@ export const interestFrequencyLabel = (frequency: InterestFrequency) =>
   FREQUENCIES.find(item => item.value === frequency)?.label ?? "Ежемесячно";
 
 type Props = {
+  initialType?: FinancialProductType;
   onSubmit: (product: {
     type: FinancialProductType;
     name: string;
@@ -25,6 +26,7 @@ type Props = {
     currency: string;
     annualRate: number;
     interestFrequency: InterestFrequency;
+    capitalization: InterestCapitalization;
     startDate: string;
     endDate?: string;
     comment?: string;
@@ -32,13 +34,14 @@ type Props = {
   onClose: () => void;
 };
 
-export function ProductForm({ onSubmit, onClose }: Props) {
-  const [type, setType] = useState<FinancialProductType>("deposit");
+export function ProductForm({ initialType = "deposit", onSubmit, onClose }: Props) {
+  const [type, setType] = useState<FinancialProductType>(initialType);
   const [name, setName] = useState("");
   const [principal, setPrincipal] = useState("");
   const [currency, setCurrency] = useState("RUB");
   const [annualRate, setAnnualRate] = useState("");
   const [interestFrequency, setInterestFrequency] = useState<InterestFrequency>("monthly");
+  const [capitalization, setCapitalization] = useState<InterestCapitalization>("capitalized");
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
@@ -59,6 +62,7 @@ export function ProductForm({ onSubmit, onClose }: Props) {
       currency,
       annualRate: rate,
       interestFrequency,
+      capitalization,
       startDate,
       endDate: endDate || undefined,
       comment: comment.trim() || undefined
@@ -106,6 +110,13 @@ export function ProductForm({ onSubmit, onClose }: Props) {
             </select>
           </label>
         </div>
+
+        <label>Капитализация процентов
+          <select value={capitalization} onChange={e => setCapitalization(e.target.value as InterestCapitalization)}>
+            <option value="capitalized">С капитализацией</option>
+            <option value="simple">Без капитализации</option>
+          </select>
+        </label>
 
         <div className="form-grid">
           <label>Ставка годовых, %

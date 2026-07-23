@@ -283,7 +283,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     transactions: (state.transactions ?? []).map(tx => normalizeTransaction(tx, accounts)),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
-    products: state.products ?? [],
+    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized" })),
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
     goals: state.goals ?? []
   };
