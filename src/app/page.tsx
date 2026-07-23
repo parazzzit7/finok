@@ -174,8 +174,8 @@ export default function Home() {
         <nav>
           <button className={tab === "overview" ? "active" : ""} onClick={() => setTab("overview")}><LayoutDashboard /><span>Обзор</span></button>
           <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}><Landmark /><span>Счета</span></button>
-          <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
           <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle /><span>Чат</span></button>
+          <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
           <button className={tab === "forecasts" ? "active" : ""} onClick={() => setTab("forecasts")}><CalendarClock /><span>Прогноз</span></button>
           <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}><Settings /><span>Настройки</span></button>
         </nav>
