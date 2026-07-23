@@ -1,0 +1,145 @@
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Plus, Trash2 } from "lucide-react";
+import { Account, Category, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
+import { formatMoney, transactionBaseAmount } from "@/lib/money";
+
+type Props = {
+  accounts: Account[];
+  balances: Record<string, number>;
+  categories: Category[];
+  goals: FinancialGoal[];
+  portfolio: InvestmentAsset[];
+  transactions: Transaction[];
+  periodTransactions: Transaction[];
+  onAddGoal: (goal: Omit<FinancialGoal, "id">) => void;
+  onDeleteGoal: (id: string) => void;
+  onSetExpenseKind: (id: string, kind: "fixed" | "variable") => void;
+};
+
+export function OverviewInsights(props: Props) {
+  return (
+    <div className="insights-grid">
+      <CashFlowChart transactions={props.transactions} />
+      <ExpenseKindChart categories={props.categories} transactions={props.periodTransactions} onSetKind={props.onSetExpenseKind} />
+      <InvestmentYieldChart portfolio={props.portfolio} />
+      <GoalsChart accounts={props.accounts} balances={props.balances} goals={props.goals} onAdd={props.onAddGoal} onDelete={props.onDeleteGoal} />
+    </div>
+  );
+}
+
+function CashFlowChart({ transactions }: { transactions: Transaction[] }) {
+  const data = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat("ru-RU", { month: "short" });
+    return Array.from({ length: 6 }, (_, offset) => {
+      const date = new Date();
+      date.setDate(1);
+      date.setMonth(date.getMonth() - (5 - offset));
+      const key = date.toISOString().slice(0, 7);
+      const monthTransactions = transactions.filter(tx => tx.date.startsWith(key));
+      const income = monthTransactions.filter(tx => tx.type === "income").reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
+      const expense = monthTransactions.filter(tx => tx.type === "expense").reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
+      return { month: formatter.format(date).replace(".", ""), income, expense, net: income - expense };
+    });
+  }, [transactions]);
+
+  return (
+    <section className="panel insight-panel insight-wide">
+      <div className="panel-title"><div><h2>Cash flow</h2><small>Доходы, расходы и чистый поток за 6 месяцев</small></div></div>
+      <ResponsiveContainer width="100%" height={260}>
+        <LineChart data={data} margin={{ left: 0, right: 10, top: 8, bottom: 0 }}>
+          <CartesianGrid stroke="#eceef3" vertical={false} />
+          <XAxis dataKey="month" tickLine={false} axisLine={false} />
+          <YAxis tickLine={false} axisLine={false} width={54} tickFormatter={compactMoney} />
+          <Tooltip formatter={(value, name) => [formatMoney(Number(value)), name === "income" ? "Доходы" : name === "expense" ? "Расходы" : "Чистый поток"]} />
+          <Line type="monotone" dataKey="income" stroke="#00a884" strokeWidth={3} dot={false} />
+          <Line type="monotone" dataKey="expense" stroke="#e85d75" strokeWidth={3} dot={false} />
+          <Line type="monotone" dataKey="net" stroke="#6d5dfc" strokeWidth={3} dot={{ r: 3 }} />
+        </LineChart>
+      </ResponsiveContainer>
+      <div className="chart-key"><span className="income">● Доходы</span><span className="expense">● Расходы</span><span className="transfer">● Чистый поток</span></div>
+    </section>
+  );
+}
+
+function ExpenseKindChart({ categories, transactions, onSetKind }: { categories: Category[]; transactions: Transaction[]; onSetKind: Props["onSetExpenseKind"] }) {
+  const expenseCategories = categories.filter(category => category.type === "expense");
+  const totals = expenseCategories.map(category => ({
+    category,
+    kind: category.expenseKind ?? inferredExpenseKind(category.name),
+    value: transactions.filter(tx => tx.type === "expense" && tx.categoryId === category.id).reduce((sum, tx) => sum + transactionBaseAmount(tx), 0)
+  }));
+  const data = [
+    { name: "Постоянные", value: totals.filter(item => item.kind === "fixed").reduce((sum, item) => sum + item.value, 0), color: "#6d5dfc" },
+    { name: "Переменные", value: totals.filter(item => item.kind === "variable").reduce((sum, item) => sum + item.value, 0), color: "#ff9f43" }
+  ];
+  const total = data.reduce((sum, item) => sum + item.value, 0);
+
+  return (
+    <section className="panel insight-panel">
+      <div className="panel-title"><div><h2>Постоянные и переменные</h2><small>Структура расходов за выбранный период</small></div></div>
+      {total > 0 ? <>
+        <ResponsiveContainer width="100%" height={210}>
+          <PieChart><Pie data={data} dataKey="value" innerRadius={55} outerRadius={82} paddingAngle={4}>{data.map(item => <Cell key={item.name} fill={item.color} />)}</Pie><Tooltip formatter={value => formatMoney(Number(value))} /></PieChart>
+        </ResponsiveContainer>
+        <div className="percent-legend">{data.map(item => <div key={item.name}><span style={{ background: item.color }} /><b>{item.name}</b><strong>{total ? Math.round(item.value / total * 100) : 0}%</strong></div>)}</div>
+      </> : <div className="empty">Нет расходов за выбранный период.</div>}
+      <details className="expense-settings"><summary>Настроить категории</summary>{totals.map(item => <label key={item.category.id}>{item.category.icon} {item.category.name}<select value={item.kind} onChange={event => onSetKind(item.category.id, event.target.value as "fixed" | "variable")}><option value="fixed">Постоянные</option><option value="variable">Переменные</option></select></label>)}</details>
+    </section>
+  );
+}
+
+function InvestmentYieldChart({ portfolio }: { portfolio: InvestmentAsset[] }) {
+  const data = portfolio.filter(asset => asset.status === "sold").map(asset => {
+    const invested = asset.purchaseBaseAmount ?? asset.purchaseAmount + asset.purchaseCommission;
+    const returned = asset.saleBaseAmount ?? (asset.saleAmount ?? 0) - (asset.saleCommission ?? 0);
+    return { name: asset.name, yield: invested ? (returned - invested) / invested * 100 : 0 };
+  });
+
+  return (
+    <section className="panel insight-panel">
+      <div className="panel-title"><div><h2>Доходность инвестиций</h2><small>Результат завершённых сделок</small></div></div>
+      {data.length ? <ResponsiveContainer width="100%" height={250}>
+        <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }}><CartesianGrid stroke="#eceef3" vertical={false} /><XAxis dataKey="name" tickLine={false} axisLine={false} /><YAxis tickLine={false} axisLine={false} width={46} tickFormatter={value => `${value}%`} /><Tooltip formatter={value => `${Number(value).toFixed(2)}%`} /><Bar dataKey="yield" radius={[8, 8, 0, 0]}>{data.map(item => <Cell key={item.name} fill={item.yield >= 0 ? "#00a884" : "#e85d75"} />)}</Bar></BarChart>
+      </ResponsiveContainer> : <div className="empty">Доходность появится после продажи актива.</div>}
+    </section>
+  );
+}
+
+function GoalsChart({ accounts, balances, goals, onAdd, onDelete }: { accounts: Account[]; balances: Record<string, number>; goals: FinancialGoal[]; onAdd: Props["onAddGoal"]; onDelete: Props["onDeleteGoal"] }) {
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState("");
+  const [target, setTarget] = useState("");
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const amount = Number(target.replace(",", "."));
+    if (!name.trim() || !amount || amount <= 0 || !accountId) return;
+    onAdd({ name: name.trim(), targetAmount: amount, accountId });
+    setName(""); setTarget(""); setShowForm(false);
+  }
+
+  return (
+    <section className="panel insight-panel insight-wide">
+      <div className="panel-title"><div><h2>Финансовые цели</h2><small>Прогресс считается по выбранному счёту</small></div><button className="small-button" onClick={() => setShowForm(value => !value)}><Plus size={16} /> Цель</button></div>
+      {showForm && <form className="goal-form" onSubmit={submit}><input value={name} onChange={e => setName(e.target.value)} placeholder="Название цели" /><select value={accountId} onChange={e => setAccountId(e.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select><input inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="Целевая сумма" /><button className="primary">Добавить</button></form>}
+      <div className="goals-list">{goals.map(goal => {
+        const account = accounts.find(item => item.id === goal.accountId);
+        const current = Math.max(0, balances[goal.accountId] ?? 0);
+        const progress = Math.min(100, current / goal.targetAmount * 100);
+        return <div className="goal-row" key={goal.id}><div className="goal-head"><span><b>{goal.name}</b><small>{account?.icon} {account?.name}</small></span><strong>{Math.round(progress)}%</strong><button className="delete" onClick={() => onDelete(goal.id)} aria-label="Удалить цель"><Trash2 size={16} /></button></div><div className="goal-progress"><i style={{ width: `${progress}%` }} /></div><div className="goal-values"><span>{formatMoney(current, account?.currency)}</span><span>из {formatMoney(goal.targetAmount, account?.currency)}</span></div></div>;
+      })}{!goals.length && !showForm && <div className="empty">Добавьте цель и выберите счёт для её накопления.</div>}</div>
+    </section>
+  );
+}
+
+function inferredExpenseKind(name: string): "fixed" | "variable" {
+  return /(дом|жиль|аренд|коммун|связ|интернет|подпис|кредит|ипотек|страх)/i.test(name) ? "fixed" : "variable";
+}
+
+function compactMoney(value: number) {
+  return new Intl.NumberFormat("ru-RU", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}

@@ -59,5 +59,6 @@ export const seedState: FinanceState = {
     }
   ],
   products: [],
-  portfolio: []
+  portfolio: [],
+  goals: []
 };

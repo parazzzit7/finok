@@ -17,6 +17,7 @@ export function Analytics({ transactions, categories, accountId = "all" }: { tra
     .sort((a, b) => b.value - a.value);
 
   const palette = ["#6d5dfc", "#00a884", "#ff9f43", "#e85d75", "#4c9aff", "#9b59b6"];
+  const total = data.reduce((sum, item) => sum + item.value, 0);
 
   if (!data.length) return <div className="empty">Добавьте расходы, чтобы увидеть диаграмму.</div>;
 
@@ -37,7 +38,7 @@ export function Analytics({ transactions, categories, accountId = "all" }: { tra
           <div className="legend-row" key={item.name}>
             <span className="dot" style={{ background: palette[i % palette.length] }} />
             <span>{item.name}</span>
-            <strong>{formatMoney(item.value)}</strong>
+            <strong>{Math.round(item.value / total * 100)}% · {formatMoney(item.value)}</strong>
           </div>
         ))}
       </div>

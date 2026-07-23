@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, Budget, Category, FinanceState, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
+import { Account, AccountType, Budget, Category, FinanceState, FinancialGoal, FinancialProduct, Forecast, InvestmentAsset, Transaction } from "@/lib/types";
 import { accountBalance } from "@/lib/money";
 
 const STORAGE_KEY = "finok-state-v1";
@@ -164,6 +164,15 @@ export function useFinance() {
   const addCategory = (category: Omit<Category, "id">) =>
     setState(s => ({ ...s, categories: [...s.categories, { ...category, id: crypto.randomUUID() }] }));
 
+  const setCategoryExpenseKind = (id: string, expenseKind: "fixed" | "variable") =>
+    setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
+
+  const addGoal = (goal: Omit<FinancialGoal, "id">) =>
+    setState(s => ({ ...s, goals: [...s.goals, { ...goal, id: crypto.randomUUID() }] }));
+
+  const deleteGoal = (id: string) =>
+    setState(s => ({ ...s, goals: s.goals.filter(goal => goal.id !== id) }));
+
   const addForecast = (forecast: Omit<Forecast, "id">) =>
     setState(s => ({ ...s, forecasts: [{ ...forecast, id: crypto.randomUUID() }, ...s.forecasts] }));
 
@@ -247,6 +256,9 @@ export function useFinance() {
     updateTransaction,
     addAccount,
     addCategory,
+    setCategoryExpenseKind,
+    addGoal,
+    deleteGoal,
     addForecast,
     deleteForecast,
     addProduct,
@@ -272,7 +284,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
     products: state.products ?? [],
-    portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset)
+    portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
+    goals: state.goals ?? []
   };
 }
 

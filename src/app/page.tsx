@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Target } from "lucide-react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { formatMoney, investmentPurchaseDebit, investmentSaleCredit, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
@@ -11,6 +11,7 @@ import { ForecastForm, repeatLabel } from "@/components/ForecastForm";
 import { ProductForm, interestFrequencyLabel, productTypeLabel } from "@/components/ProductForm";
 import { PortfolioPurchaseForm, portfolioAssetIcon, portfolioAssetTypeLabel } from "@/components/PortfolioPurchaseForm";
 import { PortfolioSaleForm } from "@/components/PortfolioSaleForm";
+import { OverviewInsights } from "@/components/OverviewInsights";
 import { Account, Category, FinancialProduct, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
@@ -31,7 +32,7 @@ export default function Home() {
   const [sellingAssetId, setSellingAssetId] = useState<string | null>(null);
   const [showOverviewFilters, setShowOverviewFilters] = useState(false);
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
-  const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts" | "budgets">("overview");
+  const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts">("overview");
   const month = new Date().toISOString().slice(0, 7);
   const today = new Date().toISOString().slice(0, 10);
   const [overviewFrom, setOverviewFrom] = useState(`${month}-01`);
@@ -117,9 +118,7 @@ export default function Home() {
         ? "Операции"
         : tab === "chat"
           ? "Чат"
-          : tab === "forecasts"
-            ? "Прогнозы"
-            : "Бюджеты";
+          : "Прогнозы";
 
   if (!finance.ready) return <main className="loading">Загрузка…</main>;
 
@@ -133,7 +132,6 @@ export default function Home() {
           <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
           <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle /><span>Чат</span></button>
           <button className={tab === "forecasts" ? "active" : ""} onClick={() => setTab("forecasts")}><CalendarClock /><span>Прогноз</span></button>
-          <button className={tab === "budgets" ? "active" : ""} onClick={() => setTab("budgets")}><Target /><span>Бюджет</span></button>
         </nav>
         <button className="export" onClick={finance.exportCsv}><Download size={17} /> Экспорт CSV</button>
       </aside>
@@ -227,37 +225,36 @@ export default function Home() {
               </article>
             </div>
 
-            <div className="section-grid">
-              <section className="panel">
-                <div className="panel-title"><h2>Счета</h2></div>
-                <div className="accounts">
-                  {overviewAccounts.map(account => (
-                    <div className="account" key={account.id}>
-                      <span className="account-icon">{account.icon}</span>
-                      <div><strong>{account.name}</strong><small>{account.currency}</small></div>
-                      <b>{formatMoney(finance.balances[account.id] ?? 0, account.currency)}</b>
-                    </div>
-                  ))}
-                  {!overviewAccounts.length && <div className="empty">Счета не найдены.</div>}
-                </div>
-              </section>
+            <section className="panel overview-category-chart">
+              <div className="panel-title"><div><h2>Расходы по категориям</h2><small>Процентное содержание за выбранный период</small></div><span>{overviewTransactions.length}</span></div>
+              <Analytics transactions={overviewTransactions} categories={finance.state.categories} accountId={overviewAccountId} />
+            </section>
 
-              <section className="panel">
-                <div className="panel-title"><h2>Расходы по категориям</h2><span>{overviewTransactions.length}</span></div>
-                <Analytics transactions={overviewTransactions} categories={finance.state.categories} accountId={overviewAccountId} />
-              </section>
-            </div>
-
-            <Transactions
-              finance={finance}
-              compact
-              transactions={overviewTransactions}
-              accountContextId={overviewAccountId}
-              onOpen={(id, accountId) => {
-                setSelectedTransactionId(id);
-                setSelectedTransactionAccountId(accountId ?? null);
-              }}
+            <OverviewInsights
+              accounts={finance.state.accounts}
+              balances={finance.balances}
+              categories={finance.state.categories}
+              goals={finance.state.goals}
+              portfolio={finance.state.portfolio}
+              transactions={finance.state.transactions}
+              periodTransactions={overviewTransactions}
+              onAddGoal={finance.addGoal}
+              onDeleteGoal={finance.deleteGoal}
+              onSetExpenseKind={finance.setCategoryExpenseKind}
             />
+
+            <section className="panel overview-budgets">
+              <div className="panel-title"><div><h2>Бюджет на {month}</h2><small>Лимиты расходов по категориям</small></div></div>
+              <div className="budgets">
+                {finance.state.categories.filter(c => c.type === "expense").map(category => {
+                  const budget = finance.state.budgets.find(b => b.categoryId === category.id && b.month === month);
+                  const spent = monthTransactions.filter(t => t.type === "expense" && t.categoryId === category.id).reduce((s, t) => s + transactionBaseAmount(t), 0);
+                  const limit = budget?.limit ?? 0;
+                  const progress = limit ? Math.min(100, spent / limit * 100) : 0;
+                  return <div className="budget" key={category.id}><div className="budget-head"><span>{category.icon} {category.name}</span><span>{formatMoney(spent)} / {limit ? formatMoney(limit) : "лимит не задан"}</span></div><div className="progress"><i style={{ width: `${progress}%` }} /></div><input type="number" min="0" placeholder="Установить лимит" defaultValue={limit || ""} onBlur={e => { const value = Number(e.target.value); if (value >= 0) finance.upsertBudget({ categoryId: category.id, month, limit: value }); }} /></div>;
+                })}
+              </div>
+            </section>
           </>
         )}
 
@@ -358,41 +355,6 @@ export default function Home() {
 
         {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
 
-        {tab === "budgets" && (
-          <section className="panel">
-            <div className="panel-title"><h2>Лимиты на {month}</h2></div>
-            <div className="budgets">
-              {finance.state.categories.filter(c => c.type === "expense").map(category => {
-                const budget = finance.state.budgets.find(b => b.categoryId === category.id && b.month === month);
-                const spent = monthTransactions
-                  .filter(t => t.type === "expense" && t.categoryId === category.id)
-                  .reduce((s, t) => s + transactionBaseAmount(t), 0);
-                const limit = budget?.limit ?? 0;
-                const progress = limit ? Math.min(100, (spent / limit) * 100) : 0;
-
-                return (
-                  <div className="budget" key={category.id}>
-                    <div className="budget-head">
-                      <span>{category.icon} {category.name}</span>
-                      <span>{formatMoney(spent)} / {limit ? formatMoney(limit) : "лимит не задан"}</span>
-                    </div>
-                    <div className="progress"><i style={{ width: `${progress}%` }} /></div>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="Установить лимит"
-                      defaultValue={limit || ""}
-                      onBlur={e => {
-                        const value = Number(e.target.value);
-                        if (value >= 0) finance.upsertBudget({ categoryId: category.id, month, limit: value });
-                      }}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
       </section>
 
       {showTransactionForm && (

@@ -21,6 +21,14 @@ export type Category = {
   type: "income" | "expense";
   parentId?: string;
   icon: string;
+  expenseKind?: "fixed" | "variable";
+};
+
+export type FinancialGoal = {
+  id: string;
+  name: string;
+  targetAmount: number;
+  accountId: string;
 };
 
 export type Transaction = {
@@ -131,4 +139,5 @@ export type FinanceState = {
   forecasts: Forecast[];
   products: FinancialProduct[];
   portfolio: InvestmentAsset[];
+  goals: FinancialGoal[];
 };
