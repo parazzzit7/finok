@@ -18,25 +18,33 @@ export async function POST(request: Request) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 18_000);
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      signal: controller.signal,
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: process.env.OPENAI_CHAT_MODEL || "gpt-5.6-luna",
-        instructions: SYSTEM_PROMPT,
-        input: JSON.stringify(body),
-        max_output_tokens: 1800,
-        text: { format: { type: "json_schema", name: "finok_operations", strict: true, schema: AI_OPERATION_SCHEMA } }
-      })
-    });
-    if (!response.ok) return NextResponse.json({ ok: false, fallback: true, error: "AI временно недоступен" }, { status: 503 });
+    const models = [...new Set([process.env.OPENAI_CHAT_MODEL || "gpt-5.6-luna", process.env.OPENAI_FALLBACK_MODEL || "gpt-4o-mini"])];
+    let response: Response | undefined;
+    let selectedModel = models[0];
+    for (const model of models) {
+      response = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        signal: controller.signal,
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          instructions: SYSTEM_PROMPT,
+          input: JSON.stringify(body),
+          max_output_tokens: 1800,
+          text: { format: { type: "json_schema", name: "finok_operations", strict: true, schema: AI_OPERATION_SCHEMA } }
+        })
+      });
+      selectedModel = model;
+      if (response.ok) break;
+      if (![400, 403, 404].includes(response.status)) break;
+    }
+    if (!response?.ok) return NextResponse.json({ ok: false, fallback: true, error: "AI временно недоступен" }, { status: 503 });
     const result = await response.json() as { output_text?: string; output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
     const outputText = result.output_text ?? result.output?.flatMap(item => item.content ?? []).find(item => item.type === "output_text")?.text;
     if (!outputText) throw new Error("Пустой ответ модели");
     const parsed = JSON.parse(outputText);
     normalizeAiOperations(parsed);
-    return NextResponse.json({ ok: true, operations: parsed.operations, model: process.env.OPENAI_CHAT_MODEL || "gpt-5.6-luna" });
+    return NextResponse.json({ ok: true, operations: parsed.operations, model: selectedModel });
   } catch {
     return NextResponse.json({ ok: false, fallback: true, error: "Использован локальный режим" }, { status: 503 });
   } finally { clearTimeout(timeout); }
