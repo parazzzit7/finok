@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle } from "lucide-react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { formatMoney, investmentPurchaseDebit, investmentSaleCredit, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
@@ -35,6 +35,7 @@ import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
 import { commitPendingOperation } from "@/services/operationCommitService";
 import { parseWithAi } from "@/services/aiChatService";
 import { chooseChatRoute, type ChatRoute } from "@/services/chatRouting";
+import { parseReceipt } from "@/services/receiptService";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 const OVERVIEW_MODE_WIDGETS: Record<OverviewMode, DashboardWidgetId[]> = {
@@ -1242,8 +1243,21 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
   const [isUnderstanding,setIsUnderstanding]=useState(false);
   const [isRecording,setIsRecording]=useState(false);
   const [isTranscribing,setIsTranscribing]=useState(false);
+  const [isReadingReceipt,setIsReadingReceipt]=useState(false);
   const recorderRef=useRef<MediaRecorder|null>(null);
   const audioChunksRef=useRef<Blob[]>([]);
+  const receiptInputRef=useRef<HTMLInputElement|null>(null);
+  const chatMode=finance.state.chatDefaults?.mode??"auto";
+
+  function chatContext(){return {
+    accounts: finance.state.accounts,
+    categories: finance.state.categories,
+    knownAssets: finance.state.portfolio,
+    currentDate: new Date(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    defaultAccountId:finance.state.chatDefaults?.accountId,
+    defaultCurrency:finance.state.chatDefaults?.currency??finance.state.baseCurrency
+  }}
 
   useEffect(() => {
     try {
@@ -1264,18 +1278,11 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
     if (!text || isUnderstanding) return;
 
     const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text, createdAt:new Date().toISOString() };
-    const context = {
-      accounts: finance.state.accounts,
-      categories: finance.state.categories,
-      knownAssets: finance.state.portfolio,
-      currentDate: new Date(),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      defaultAccountId:finance.state.chatDefaults?.accountId,
-      defaultCurrency:finance.state.chatDefaults?.currency??finance.state.baseCurrency
-    };
+    const context = chatContext();
     const localParsed = parseChatOperationMessage(text, pendingOperation, context);
     if(localParsed.action==="confirm_operation"||localParsed.action==="cancel_operation")return handleParsedOperation(localParsed,userMessage);
-    const route=chooseChatRoute(text,localParsed,pendingOperation);
+    const automaticRoute=chooseChatRoute(text,localParsed,pendingOperation);
+    const route:ChatRoute=chatMode==="auto"?automaticRoute:chatMode;
     setMessage("");
     if(route==="local"){handleParsedOperation(localParsed,userMessage,"local");return}
     setIsUnderstanding(true);
@@ -1356,9 +1363,32 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
     }catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Разрешите доступ к микрофону в настройках Safari и попробуйте снова."}])}
   }
 
+  async function handleReceipt(file?:File){
+    if(!file)return;
+    if(chatMode==="local"){
+      setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Фото чека требует облачного распознавания. Выберите «Эконом» или «Точно». Текстовые операции продолжат работать локально."}]);
+      return;
+    }
+    setIsReadingReceipt(true);
+    const userMessage:ChatMessage={id:crypto.randomUUID(),author:"user",text:"📷 Чек на распознавание",createdAt:new Date().toISOString()};
+    try{
+      const tier=chatMode==="economy"?"economy":"premium";
+      const result=await parseReceipt(file,chatContext(),tier);
+      handleParsedOperation(resolveAiNames(result.operation,chatContext()),userMessage,tier);
+    }catch(error){
+      setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:error instanceof Error?error.message:"Не удалось распознать чек. Введите операцию текстом."}]);
+    }finally{
+      setIsReadingReceipt(false);
+      if(receiptInputRef.current)receiptInputRef.current.value="";
+    }
+  }
+
   return (
     <section className="panel chat-panel">
       <div className="chat-toolbar"><span>{messages.length ? `Сообщений: ${messages.length}` : "История пуста"}</span><button className="small-button" disabled={!messages.length} onClick={()=>{if(!window.confirm("Удалить всю историю чата на всех синхронизированных устройствах?"))return;finance.clearChatMessages();setPendingOperation(null);setPendingBatch([])}}><Trash2 size={16}/> Очистить чат</button></div>
+      <div className="chat-mode-switch" role="group" aria-label="Режим обработки чата">
+        {([['auto','Авто'],['local','Локально'],['economy','Эконом'],['premium','Точно']] as const).map(([mode,label])=><button type="button" className={chatMode===mode?"active":""} key={mode} onClick={()=>finance.setChatDefaults({...finance.state.chatDefaults,currency:finance.state.chatDefaults?.currency??finance.state.baseCurrency,mode})}>{label}</button>)}
+      </div>
       <div className="chat-messages">
         {messages.map(item => (
           <div className={`chat-message ${item.author} ${item.status ?? ""}`} key={item.id}>
@@ -1372,12 +1402,16 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
           value={message}
           onChange={e => setMessage(e.target.value)}
           placeholder={isRecording?"Идёт запись…":isTranscribing?"Распознаю голос…":"Скажите или напишите финансовую операцию"}
-          disabled={isRecording||isTranscribing||isUnderstanding}
+          disabled={isRecording||isTranscribing||isUnderstanding||isReadingReceipt}
         />
+        <input ref={receiptInputRef} className="visually-hidden" type="file" accept="image/*" capture="environment" onChange={event=>void handleReceipt(event.target.files?.[0])}/>
+        <button className="receipt-button" type="button" onClick={()=>receiptInputRef.current?.click()} disabled={isRecording||isTranscribing||isUnderstanding||isReadingReceipt} aria-label="Сфотографировать или выбрать чек">
+          {isReadingReceipt?<LoaderCircle className="spin" size={19}/>:<Camera size={19}/>}
+        </button>
         <button className={`voice-button ${isRecording?"recording":""}`} type="button" onClick={toggleRecording} disabled={isTranscribing||isUnderstanding} aria-label={isRecording?"Остановить запись":"Записать голос"}>
           {isTranscribing?<LoaderCircle className="spin" size={19}/>:isRecording?<Square size={17}/>:<Mic size={19}/>}
         </button>
-        <button className="primary" type="submit" disabled={!message.trim()||isRecording||isTranscribing||isUnderstanding} aria-label="Отправить">
+        <button className="primary" type="submit" disabled={!message.trim()||isRecording||isTranscribing||isUnderstanding||isReadingReceipt} aria-label="Отправить">
           {isUnderstanding?<LoaderCircle className="spin" size={18}/>:<SendHorizontal size={18} />}
         </button>
       </form>

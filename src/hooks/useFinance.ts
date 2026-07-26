@@ -537,7 +537,8 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     chatMessages: (state.chatMessages ?? []).map(item=>({...item,createdAt:item.createdAt??new Date().toISOString()})),
     chatDefaults: {
       accountId: accounts.some(item=>item.id===state.chatDefaults?.accountId&&!item.archived) ? state.chatDefaults?.accountId : undefined,
-      currency: state.chatDefaults?.currency ?? state.baseCurrency ?? "RUB"
+      currency: state.chatDefaults?.currency ?? state.baseCurrency ?? "RUB",
+      mode: state.chatDefaults?.mode??"auto"
     }
   };
 }

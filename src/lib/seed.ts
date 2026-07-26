@@ -72,5 +72,5 @@ export const seedState: FinanceState = {
   ,categorizationRules: []
   ,scenarios: []
   ,chatMessages: [{id:"hello",author:"system",text:"Напишите операцию одной фразой. Например: потратил 500 руб. с банковской карты на еду 20 июля",createdAt:new Date().toISOString()}]
-  ,chatDefaults: { accountId: "card", currency: "RUB" }
+  ,chatDefaults: { accountId: "card", currency: "RUB", mode:"auto" }
 };

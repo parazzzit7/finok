@@ -264,6 +264,7 @@ export type FinanceState = {
 export type ChatDefaults = {
   accountId?: string;
   currency: string;
+  mode?: "auto" | "local" | "economy" | "premium";
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "refund" | "import";
