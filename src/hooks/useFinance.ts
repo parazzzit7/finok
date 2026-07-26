@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
@@ -265,6 +265,13 @@ export function useFinance() {
   const setCategoryExpenseKind = (id: string, expenseKind: "fixed" | "variable") =>
     setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
 
+  const addEvent=(event:Omit<FinancialEvent,"id"|"createdAt"|"status">)=>setState(s=>{const created={...event,id:crypto.randomUUID(),status:"active" as const,createdAt:new Date().toISOString()};return addAudit({...s,events:[...(s.events??[]),created]},"event",created.id,"create",undefined,created)});
+  const updateEvent=(id:string,patch:Partial<Pick<FinancialEvent,"name"|"date"|"description">>)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,"update",previous,next):s});
+  const archiveEvent=(id:string,archived:boolean)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,status:archived?"archived" as const:"active" as const}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,archived?"archive":"restore",previous,next):s});
+  const deleteEvent=(id:string)=>setState(s=>({...s,events:(s.events??[]).filter(item=>item.id!==id),transactions:s.transactions.map(item=>item.eventId===id?{...item,eventId:undefined}:item)}));
+  const setEventAccountingMode=(eventAccountingMode:EventAccountingMode)=>setState(s=>({...s,eventAccountingMode}));
+  const setTransactionEvent=(transactionId:string,eventId?:string)=>setState(s=>({...s,transactions:s.transactions.map(item=>item.id===transactionId&&(item.type==="income"||item.type==="expense")?{...item,eventId}:item)}));
+
   const addGoal = (goal: Omit<FinancialGoal, "id">) =>
     setState(s => {const created={...goal,id:crypto.randomUUID()};return addAudit({...s,goals:[...s.goals,created]},"goal",created.id,"create",undefined,created)});
 
@@ -442,6 +449,7 @@ export function useFinance() {
       adjustments: [],
       reconciliations: [],
       scenarios: []
+      ,events: []
       ,chatMessages: []
     }));
   };
@@ -478,6 +486,12 @@ export function useFinance() {
     upsertCategorizationRule,
     deleteCategorizationRule,
     setCategoryExpenseKind,
+    addEvent,
+    updateEvent,
+    archiveEvent,
+    deleteEvent,
+    setEventAccountingMode,
+    setTransactionEvent,
     addGoal,
     deleteGoal,
     addScenario,
@@ -518,11 +532,13 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     ...account,
     type: account.type ?? accountTypeFromIcon(account.icon)
   }));
+  const events=(state.events??[]).map(event=>({...event,status:event.status??"active" as const}));
+  const eventIds=new Set(events.map(event=>event.id));
 
   return {
     accounts,
     categories: (state.categories ?? seedState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false})),
-    transactions: (state.transactions ?? []).map(tx => normalizeTransaction(tx, accounts)),
+    transactions: (state.transactions ?? []).map(tx => {const normalized=normalizeTransaction(tx,accounts);return normalized.eventId&&(!eventIds.has(normalized.eventId)||(normalized.type!=="income"&&normalized.type!=="expense"))?{...normalized,eventId:undefined}:normalized}),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
     products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [], recordStatus: product.recordStatus ?? (product.archived ? "archived" : "active") })),
@@ -543,7 +559,9 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
       accountId: accounts.some(item=>item.id===state.chatDefaults?.accountId&&!item.archived) ? state.chatDefaults?.accountId : undefined,
       currency: state.chatDefaults?.currency ?? state.baseCurrency ?? "RUB",
       mode: state.chatDefaults?.mode??"auto"
-    }
+    },
+    events,
+    eventAccountingMode:state.eventAccountingMode??"by_operations"
   };
 }
 

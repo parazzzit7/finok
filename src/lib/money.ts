@@ -1,4 +1,4 @@
-import { Account, InvestmentAsset, Transaction } from "./types";
+import { Account, EventAccountingMode, FinancialEvent, InvestmentAsset, Transaction } from "./types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "./ledger";
 
 export const formatMoney = (value: number, currency = "RUB") =>
@@ -16,6 +16,22 @@ export function remainingExpenseAmount(expense:Transaction,transactions:Transact
 
 export function netExpenseTransactions(transactions:Transaction[]){return transactions.map(tx=>{if(tx.type!=="expense")return tx;const original=transactionBaseAmount(tx);const remaining=remainingExpenseAmount(tx,transactions);if(remaining===original)return tx;const ratio=original>0?remaining/original:0;return{...tx,amount:tx.amount*ratio,baseAmount:remaining,parts:tx.parts?.map(part=>({...part,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio}))}})}
 
+export function applyEventAccounting(transactions:Transaction[],events:FinancialEvent[],mode:EventAccountingMode){
+  if(mode==="by_operations")return transactions;
+  const eventMap=new Map(events.map(event=>[event.id,event]));
+  const linked=transactions.filter(tx=>tx.eventId&&eventMap.has(tx.eventId)&&(tx.type==="income"||tx.type==="expense"));
+  const result=transactions.filter(tx=>!linked.includes(tx));
+  for(const event of events){
+    const operations=linked.filter(tx=>tx.eventId===event.id&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded");
+    if(!operations.length)continue;
+    const net=operations.reduce((sum,tx)=>sum+(tx.type==="income"?transactionBaseAmount(tx):-transactionBaseAmount(tx)),0);
+    if(Math.abs(net)<0.000001)continue;
+    const accounts=Array.from(new Set(operations.flatMap(tx=>tx.parts?.map(part=>part.accountId)??[tx.accountId])));
+    result.push({id:`event-summary:${event.id}`,type:net>0?"income":"expense",amount:Math.abs(net),baseAmount:Math.abs(net),accountId:accounts[0]??"event",relatedAccountIds:accounts,title:event.name,date:event.date,comment:`Итог события · ${operations.length} операций`,eventId:event.id,isEventSummary:true,recordStatus:"active"});
+  }
+  return result;
+}
+
 export function convertViaRub(amount: number, sourceRateToRub: number, targetRateToRub: number) {
   if (!Number.isFinite(amount) || !Number.isFinite(sourceRateToRub) || !Number.isFinite(targetRateToRub) || targetRateToRub <= 0) return 0;
   return amount * sourceRateToRub / targetRateToRub;
@@ -32,6 +48,8 @@ export function investmentSaleCredit(asset: InvestmentAsset) {
 }
 
 export function transactionAccountBaseAmount(tx: Transaction, accountId: string) {
+  if (tx.relatedAccountIds?.includes(accountId)) return transactionBaseAmount(tx);
+
   const parts = tx.parts ?? [];
   if (parts.length) {
     return parts

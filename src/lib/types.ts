@@ -63,6 +63,8 @@ export type Category = {
 };
 
 export type CategorizationRule = { id:string; name:string; priority:number; enabled:boolean; categoryId:string; text?:string; recipient?:string; minAmount?:number; maxAmount?:number; accountId?:string; currency?:string; transactionType?:"income"|"expense"|"transfer" };
+export type FinancialEvent = { id:string; name:string; date:string; description?:string; status:"active"|"archived"; createdAt:string };
+export type EventAccountingMode = "as_event"|"by_operations";
 
 export type FinancialGoal = {
   id: string;
@@ -101,6 +103,9 @@ export type Transaction = {
   cancellation?: CancellationInfo;
   refund?: RefundInfo;
   linkedExpenseId?: string;
+  eventId?: string;
+  relatedAccountIds?: string[];
+  isEventSummary?: boolean;
 };
 
 export type TransactionRevision = {
@@ -260,6 +265,8 @@ export type FinanceState = {
   scenarios?: Scenario[];
   chatMessages?: ChatMessage[];
   chatDefaults?: ChatDefaults;
+  events?: FinancialEvent[];
+  eventAccountingMode?: EventAccountingMode;
 };
 
 export type ChatDefaults = {

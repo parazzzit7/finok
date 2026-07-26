@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
-import { formatMoney, investmentPurchaseDebit, investmentSaleCredit, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
+import { applyEventAccounting, formatMoney, investmentPurchaseDebit, investmentSaleCredit, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
 import { Analytics } from "@/components/Analytics";
 import { AccountForm, ACCOUNT_TYPES } from "@/components/AccountForm";
@@ -36,6 +36,7 @@ import { commitPendingOperation } from "@/services/operationCommitService";
 import { parseWithAi } from "@/services/aiChatService";
 import { chooseChatRoute, type ChatRoute } from "@/services/chatRouting";
 import { parseReceipt } from "@/services/receiptService";
+import { EventManager } from "@/components/EventManager";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 const OVERVIEW_MODE_WIDGETS: Record<OverviewMode, DashboardWidgetId[]> = {
@@ -50,6 +51,8 @@ function overviewModeWidgets(mode: OverviewMode) { return OVERVIEW_MODE_WIDGETS[
 export default function Home() {
   const finance = useFinance();
   const [showTransactionForm, setShowTransactionForm] = useState(false);
+  const [transactionView,setTransactionView]=useState<"operations"|"events">("operations");
+  const [initialEventId,setInitialEventId]=useState<string|undefined>();
   const [quickTransaction,setQuickTransaction]=useState<{accountId:string;type:"income"|"expense"|"transfer"}|null>(null);
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
   const [selectedTransactionAccountId, setSelectedTransactionAccountId] = useState<string | null>(null);
@@ -93,7 +96,8 @@ export default function Home() {
         .filter((id): id is string => Boolean(id))
         .map(id => [id, product.cancellation!] as const))
   );
-  const visibleTransactions = netExpenseTransactions(operationTransactions).flatMap(tx => transactionAnalyticsEntries(tx, productTransactionCancellations.get(tx.id)));
+  const accountedTransactions=applyEventAccounting(netExpenseTransactions(operationTransactions),finance.state.events??[],finance.state.eventAccountingMode??"by_operations");
+  const visibleTransactions = accountedTransactions.flatMap(tx => transactionAnalyticsEntries(tx, productTransactionCancellations.get(tx.id)));
   const visiblePortfolio = finance.state.showArchivedData ? finance.state.portfolio : finance.state.portfolio.filter(asset => analyticsAccountIds.has(asset.purchaseAccountId) && (!asset.saleAccountId || analyticsAccountIds.has(asset.saleAccountId)));
 
   const budgetTransactions = useMemo(
@@ -119,7 +123,7 @@ export default function Home() {
   );
 
   const filteredTransactions = useMemo(
-    () => operationTransactions.filter(tx => {
+    () => accountedTransactions.filter(tx => {
       const minAmount = parseOptionalAmount(transactionMinAmount);
       const maxAmount = parseOptionalAmount(transactionMaxAmount);
       const matchesPeriod = (!transactionFrom || tx.date >= transactionFrom) && (!transactionTo || tx.date <= transactionTo);
@@ -132,7 +136,7 @@ export default function Home() {
       return matchesPeriod && matchesAccount && matchesCategory && matchesType && matchesAmount;
     }),
     [
-      operationTransactions,
+      accountedTransactions,
       transactionFrom,
       transactionTo,
       transactionAccountId,
@@ -297,6 +301,8 @@ export default function Home() {
 
         {tab === "transactions" && (
           <>
+            <div className="subtabs"><button className={transactionView==="operations"?"active":""} onClick={()=>setTransactionView("operations")}>Операции</button><button className={transactionView==="events"?"active":""} onClick={()=>setTransactionView("events")}>События</button></div>
+            {transactionView==="operations"&&<>
             <div className="filter-toggle-row">
               <button
                 className={showTransactionFilters ? "small-button active" : "small-button"}
@@ -376,6 +382,8 @@ export default function Home() {
                 setSelectedTransactionAccountId(accountId ?? null);
               }}
             />
+            </>}
+            {transactionView==="events"&&<EventManager events={finance.state.events??[]} transactions={finance.state.transactions} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={(eventId,type)=>{setInitialEventId(eventId);setQuickTransaction({accountId:activeAccounts[0]?.id??"",type});setShowTransactionForm(true)}}/>}
           </>
         )}
 
@@ -394,10 +402,12 @@ export default function Home() {
           accounts={activeAccounts}
           categories={finance.state.categories}
           transactions={finance.state.transactions}
+          events={finance.state.events??[]}
           initialAccountId={quickTransaction?.accountId}
           initialType={quickTransaction?.type}
+          initialEventId={initialEventId}
           onSubmit={finance.addTransaction}
-          onClose={() => {setShowTransactionForm(false);setQuickTransaction(null)}}
+          onClose={() => {setShowTransactionForm(false);setQuickTransaction(null);setInitialEventId(undefined)}}
         />
       )}
 
@@ -429,6 +439,7 @@ export default function Home() {
           accounts={activeAccounts}
           categories={finance.state.categories}
           transactions={finance.state.transactions}
+          events={finance.state.events??[]}
           initialTransaction={editingTransaction}
           onSubmit={tx => finance.updateTransaction(editingTransaction.id, tx)}
           onClose={() => setEditingTransactionId(null)}
@@ -492,10 +503,11 @@ function SettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){
     {id:"forecast",label:"Прогноз",description:"Повторяющиеся события и подписки"},
     {id:"additional",label:"Дополнительные",description:"Журнал изменений"}
   ];
-  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClear={finance.clearFinancialData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
+  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<><EventAccountingSettings finance={finance}/><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClear={finance.clearFinancialData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
   return <div className="settings-workspace"><section className="panel settings-menu"><div className="panel-title"><div><h2>Настройки</h2><small>Выберите раздел</small></div></div><nav className="settings-section-list">{sections.map(item=><button onClick={()=>setSection(item.id)} key={item.id}><span><b>{item.label}</b><small>{item.description}</small></span><ChevronRight size={20}/></button>)}</nav></section><div className="standalone-settings"><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></div></div>
 }
 function SettingsInfo({title,text}:{title:string;text:string}){return <section className="panel settings-info"><div className="panel-title"><div><h2>{title}</h2><small>{text}</small></div></div></section>}
+function EventAccountingSettings({finance}:{finance:ReturnType<typeof useFinance>}){const mode=finance.state.eventAccountingMode??"by_operations";return <section className="panel settings-panel"><div className="panel-title"><div><h2>Учёт событий</h2><small>Определяет, как связанные операции влияют на общую аналитику</small></div></div><div className="event-mode-options"><label className={mode==="as_event"?"active":""}><input type="radio" name="event-mode" checked={mode==="as_event"} onChange={()=>finance.setEventAccountingMode("as_event")}/><span><strong>Как отдельное событие</strong><small>В аналитике остаётся только итоговый финансовый результат события.</small></span></label><label className={mode==="by_operations"?"active":""}><input type="radio" name="event-mode" checked={mode==="by_operations"} onChange={()=>finance.setEventAccountingMode("by_operations")}/><span><strong>По операциям</strong><small>Каждый связанный доход и расход учитывается самостоятельно.</small></span></label></div></section>}
 function ChatDefaultsSettings({finance}:{finance:ReturnType<typeof useFinance>}){const defaults=finance.state.chatDefaults??{currency:finance.state.baseCurrency};return <section className="panel settings-panel chat-defaults"><div className="panel-title"><div><h2>Параметры по умолчанию</h2><small>Применяются, только если вы не назвали значение в сообщении</small></div></div><div className="settings-grid"><label>Счёт<select value={defaults.accountId??""} onChange={event=>finance.setChatDefaults({...defaults,accountId:event.target.value||undefined})}><option value="">Не выбран</option>{finance.state.accounts.filter(item=>!item.archived).map(item=><option value={item.id} key={item.id}>{item.icon} {item.name}</option>)}</select></label><label>Валюта<select value={defaults.currency} onChange={event=>finance.setChatDefaults({...defaults,currency:event.target.value})}>{SUPPORTED_CURRENCIES.map(currency=><option key={currency}>{currency}</option>)}</select></label><div className="chat-default-date"><span>Дата</span><strong>Сегодня автоматически</strong><small>Явно названная дата всегда имеет приоритет</small></div></div></section>}
 
 function Accounts({
@@ -1169,6 +1181,7 @@ function parseOptionalAmount(value: string) {
 }
 
 function transactionHasAccountEntry(tx: Transaction, accountId: string) {
+  if (tx.relatedAccountIds?.includes(accountId)) return true;
   if (tx.parts?.length) return tx.parts.some(part => part.accountId === accountId);
   return tx.accountId === accountId || tx.destinationAccountId === accountId;
 }
@@ -1197,7 +1210,7 @@ function AuditHistory({events,title="История изменений"}:{events
 }
 
 function auditActionLabel(action:AuditEvent["action"]){return({create:"Создано",update:"Изменено",archive:"Перенесено в архив",restore:"Восстановлено",cancel:"Отменено",refund:"Возврат",import:"Импортировано"})[action]}
-function auditEntityLabel(type:string){return({transaction:"Операция",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия",adjustment:"Корректировка",reconciliation:"Сверка счёта",category:"Категория",categorizationRule:"Правило категоризации",forecast:"Прогноз",goal:"Финансовая цель",scenario:"Сценарий"} as Record<string,string>)[type]??"Объект"}
+function auditEntityLabel(type:string){return({transaction:"Операция",event:"Событие",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия",adjustment:"Корректировка",reconciliation:"Сверка счёта",category:"Категория",categorizationRule:"Правило категоризации",forecast:"Прогноз",goal:"Финансовая цель",scenario:"Сценарий"} as Record<string,string>)[type]??"Объект"}
 function auditEventTitle(event:AuditEvent){const value=(event.nextValue??event.previousValue) as Record<string,unknown>|undefined;const name=value&&(value.name??value.title??value.comment);return `${auditEntityLabel(event.entityType)}${name?` «${String(name)}»`:""}: ${auditActionLabel(event.action).toLocaleLowerCase("ru-RU")}`}
 function auditChangeSummary(event:AuditEvent){if(!event.previousValue||!event.nextValue||typeof event.previousValue!=="object"||typeof event.nextValue!=="object")return"";const before=event.previousValue as Record<string,unknown>;const after=event.nextValue as Record<string,unknown>;const labels:Record<string,string>={name:"Название",title:"Название",amount:"Сумма",initialBalance:"Начальный баланс",archived:"Архив",recordStatus:"Статус",annualRate:"Ставка",limit:"Лимит",month:"Месяц",currentPrice:"Текущая цена",date:"Дата",type:"Тип",currency:"Валюта",priority:"Приоритет",enabled:"Включено"};const fields=Object.keys(after).filter(key=>labels[key]&&JSON.stringify(before[key])!==JSON.stringify(after[key]));return fields.slice(0,4).map(key=>`${labels[key]}: ${auditValue(before[key])} → ${auditValue(after[key])}`).join(" · ")}
 function auditValue(value:unknown){if(value===undefined||value===null||value==="")return"не указано";if(value===true)return"да";if(value===false)return"нет";const labels:Record<string,string>={active:"активно",cancelled:"отменено",archived:"в архиве",refunded:"возвращено",income:"доход",expense:"расход",reimbursement:"возмещение расхода",transfer:"перевод"};return labels[String(value)]??String(value)}

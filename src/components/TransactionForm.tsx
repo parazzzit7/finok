@@ -2,7 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Account, Category, OperationPart, Transaction, TransactionType } from "@/lib/types";
+import { Account, Category, FinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
 
 type DraftPart = {
@@ -19,9 +19,11 @@ type Props = {
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
+  events: FinancialEvent[];
   initialTransaction?: Transaction;
   initialAccountId?: string;
   initialType?: Exclude<TransactionType, "investment">;
+  initialEventId?: string;
   onSubmit: (data: {
     type: TransactionType;
     amount: number;
@@ -35,11 +37,12 @@ type Props = {
     transferExchangeRate?: number;
     parts: OperationPart[];
     linkedExpenseId?: string;
+    eventId?: string;
   }) => void;
   onClose: () => void;
 };
 
-export function TransactionForm({ accounts, categories, transactions, initialTransaction, initialAccountId, initialType: requestedType, onSubmit, onClose }: Props) {
+export function TransactionForm({ accounts, categories, transactions, events, initialTransaction, initialAccountId, initialType: requestedType, initialEventId, onSubmit, onClose }: Props) {
   const preferredAccount = accounts.find(account => account.id === initialAccountId) ?? accounts[0];
   const firstAccount = preferredAccount?.id ?? "";
   const secondAccount = accounts[1]?.id ?? firstAccount;
@@ -78,6 +81,7 @@ export function TransactionForm({ accounts, categories, transactions, initialTra
   const [comment, setComment] = useState(initialTransaction?.comment ?? "");
   const reimbursableExpenses=useMemo(()=>transactions.filter(tx=>tx.type==="expense"&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&remainingExpenseAmount(tx,transactions)>0),[transactions]);
   const [linkedExpenseId,setLinkedExpenseId]=useState(initialTransaction?.linkedExpenseId??reimbursableExpenses[0]?.id??"");
+  const [eventId,setEventId]=useState(initialTransaction?.eventId??initialEventId??"");
   const linkedExpense=transactions.find(tx=>tx.id===linkedExpenseId);
   const reimbursementLimit=linkedExpense?remainingExpenseAmount(linkedExpense,transactions.filter(tx=>tx.id!==initialTransaction?.id)):0;
 
@@ -135,6 +139,7 @@ export function TransactionForm({ accounts, categories, transactions, initialTra
       transferExchangeRate: savedTransferRate,
       parts: normalizedParts
       ,linkedExpenseId:type==="reimbursement"?linkedExpenseId:undefined
+      ,eventId:(type==="income"||type==="expense")&&eventId?eventId:undefined
     });
     onClose();
   }
@@ -171,6 +176,10 @@ export function TransactionForm({ accounts, categories, transactions, initialTra
         <label>Название
           <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Необязательно" />
         </label>
+
+        {(type==="income"||type==="expense")&&<label>Событие
+          <select value={eventId} onChange={event=>setEventId(event.target.value)}><option value="">Без события</option>{events.filter(item=>item.status==="active").map(item=><option value={item.id} key={item.id}>{item.name} · {item.date}</option>)}</select>
+        </label>}
 
         {type === "transfer" ? (
           <TransferFields

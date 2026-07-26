@@ -428,6 +428,26 @@ h2 { font-size: 17px; }
 .refund-button { border: 0; border-radius: 12px; padding: 10px 14px; background: #e5f7ed; color: #24734a; font-weight: 800; }
 .reimbursement-label { color:var(--green)!important;font-weight:700; }
 .form-error { color:var(--red);font-weight:800; }
+.event-workspace,.event-list { display:grid;gap:14px; }
+.event-create { margin-top:14px; }
+.event-form-grid { display:grid;grid-template-columns:1.4fr 1fr 1.6fr auto;gap:10px;align-items:end; }
+.event-list-head { display:flex;justify-content:space-between;align-items:center; }
+.event-card { display:grid;gap:14px; }
+.event-card-head { display:flex;justify-content:space-between;align-items:flex-start;gap:12px; }
+.event-card-head>div:first-child { display:grid;gap:4px; }.event-card-head small{color:var(--muted)}
+.event-actions,.event-operation-actions { display:flex;flex-wrap:wrap;gap:8px;align-items:center; }
+.event-edit { display:grid;grid-template-columns:1.2fr 1fr 1.5fr auto;gap:8px; }
+.event-kpis { display:grid;grid-template-columns:repeat(3,1fr);gap:10px; }
+.event-kpis span { display:grid;gap:5px;padding:12px;border-radius:14px;background:var(--surface-soft);color:var(--muted);font-size:12px; }
+.event-kpis strong { font-size:18px; }
+.event-operation-actions select { flex:1;min-width:220px; }
+.event-operations { display:grid; }
+.event-operations>div:not(.empty) { display:grid;grid-template-columns:32px 1fr auto auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line); }
+.event-operations>div>div { display:grid;gap:3px; }.event-operations small{color:var(--muted)}
+.event-mode-options { display:grid;grid-template-columns:1fr 1fr;gap:10px; }
+.event-mode-options label { display:flex;gap:10px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:14px;cursor:pointer; }
+.event-mode-options label.active { border-color:var(--accent);background:#f3f1ff; }.event-mode-options span{display:grid;gap:4px}.event-mode-options small{color:var(--muted);line-height:1.4}
+@media(max-width:700px){.event-form-grid,.event-edit,.event-mode-options{grid-template-columns:1fr}.event-kpis{grid-template-columns:1fr}.event-card-head{display:grid}.event-operations>div:not(.empty){grid-template-columns:28px 1fr auto}.event-operations .delete{grid-column:2/-1}.event-operation-actions>*{width:100%}}
 .audit-history { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 .audit-history summary { cursor: pointer; font-weight: 700; color: var(--muted); }
 .audit-list { display: grid; gap: 8px; margin-top: 10px; }
