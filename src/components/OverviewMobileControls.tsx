@@ -1,102 +1,12 @@
 "use client";
-
 import { useState } from "react";
-import { CalendarDays, ChevronDown, Settings2, SlidersHorizontal, X } from "lucide-react";
-import { Account, Category, DashboardWidgetId } from "@/lib/types";
+import { CalendarDays, ChevronDown, Plus, Settings2, SlidersHorizontal, X } from "lucide-react";
+import { Account, CalendarSettings, Category, DashboardSection, DashboardWidgetId } from "@/lib/types";
+import { DASHBOARD_TEMPLATES } from "@/lib/dashboardSections";
+import { accountingMonthRange, weekRange } from "@/lib/calendarSettings";
 import { OverviewSettings } from "@/components/SettingsPanel";
 
-export type OverviewMode = "main" | "investments" | "budget" | "all";
-
-const MODES: Array<{ id: OverviewMode; icon: string; label: string }> = [
-  { id: "main", icon: "📊", label: "Основное" },
-  { id: "investments", icon: "📈", label: "Инвестиции" },
-  { id: "budget", icon: "🎯", label: "Бюджет" },
-  { id: "all", icon: "💼", label: "Всё" }
-];
-
-type Props = {
-  mode: OverviewMode;
-  onMode: (mode: OverviewMode) => void;
-  from: string;
-  to: string;
-  accountId: string;
-  categoryId: string;
-  accounts: Account[];
-  categories: Category[];
-  hiddenWidgets: DashboardWidgetId[];
-  onChangeWidget: (widget: DashboardWidgetId, visible: boolean) => void;
-  onShowAllWidgets: () => void;
-  onApply: (filter: { from: string; to: string; accountId: string; categoryId: string }) => void;
-};
-
-export function OverviewMobileControls(props: Props) {
-  const [sheet, setSheet] = useState<"filters" | "widgets" | null>(null);
-  const [draft, setDraft] = useState({ from: props.from, to: props.to, accountId: props.accountId, categoryId: props.categoryId });
-  const account = props.accounts.find(item => item.id === props.accountId);
-  const period = periodLabel(props.from, props.to);
-
-  function openFilters() {
-    setDraft({ from: props.from, to: props.to, accountId: props.accountId, categoryId: props.categoryId });
-    setSheet("filters");
-  }
-
-  function quickPeriod(kind: "today" | "week" | "month" | "year") {
-    const today = localDate(new Date());
-    const start = new Date(`${today}T12:00:00`);
-    if (kind === "week") start.setDate(start.getDate() - 6);
-    if (kind === "month") start.setDate(1);
-    if (kind === "year") start.setMonth(0, 1);
-    props.onApply({ ...draft, from: kind === "today" ? today : localDate(start), to: today, accountId: props.accountId, categoryId: props.categoryId });
-  }
-
-  return <>
-    <section className="overview-sticky-controls">
-      <div className="overview-control-title"><strong>Обзор</strong><button onClick={() => setSheet("widgets")}><Settings2 size={17}/> Настроить</button></div>
-      <div className="overview-primary-filters">
-        <button onClick={openFilters}><CalendarDays size={17}/><span>{period}</span><ChevronDown size={15}/></button>
-        <button onClick={openFilters}><span>{account?.icon ?? "🏦"}</span><span>{account?.name ?? "Все счета"}</span><ChevronDown size={15}/></button>
-        <button className="filter-icon-button" aria-label="Открыть фильтры" onClick={openFilters}><SlidersHorizontal size={18}/></button>
-      </div>
-      <div className="quick-periods" aria-label="Быстрый выбор периода">
-        <button onClick={() => quickPeriod("today")}>Сегодня</button>
-        <button onClick={() => quickPeriod("week")}>Неделя</button>
-        <button onClick={() => quickPeriod("month")}>Месяц</button>
-        <button onClick={() => quickPeriod("year")}>Год</button>
-      </div>
-      <div className="overview-mode-carousel">
-        {MODES.map(item => <button key={item.id} className={props.mode === item.id ? "active" : ""} onClick={() => props.onMode(item.id)}>{item.icon} {item.label}</button>)}
-      </div>
-    </section>
-
-    {sheet && <div className="overview-sheet-backdrop" onMouseDown={() => setSheet(null)}>
-      <section className="overview-bottom-sheet" onMouseDown={event => event.stopPropagation()}>
-        <header><div><h2>{sheet === "filters" ? "Фильтры обзора" : "Настроить обзор"}</h2><small>{sheet === "filters" ? "Выберите данные для всех графиков" : "Изменения сразу применяются к ленте"}</small></div><button aria-label="Закрыть" onClick={() => setSheet(null)}><X size={21}/></button></header>
-        {sheet === "filters" ? <>
-          <div className="overview-sheet-fields">
-            <label>С даты<input type="date" value={draft.from} onChange={event => setDraft(value => ({ ...value, from: event.target.value }))}/></label>
-            <label>По дату<input type="date" value={draft.to} onChange={event => setDraft(value => ({ ...value, to: event.target.value }))}/></label>
-            <label>Счёт<select value={draft.accountId} onChange={event => setDraft(value => ({ ...value, accountId: event.target.value }))}><option value="all">Все счета</option>{props.accounts.map(item => <option key={item.id} value={item.id}>{item.icon} {item.name}{item.archived ? " (архив)" : ""}</option>)}</select></label>
-            <label>Категория<select value={draft.categoryId} onChange={event => setDraft(value => ({ ...value, categoryId: event.target.value }))}><option value="all">Все категории</option>{props.categories.map(item => <option key={item.id} value={item.id}>{item.icon} {item.name}</option>)}</select></label>
-          </div>
-          <div className="overview-sheet-actions"><button onClick={() => setDraft({ from: "", to: "", accountId: "all", categoryId: "all" })}>Сбросить</button><button className="primary" onClick={() => { props.onApply(draft); setSheet(null); }}>Применить</button></div>
-        </> : <OverviewSettings hiddenWidgets={props.hiddenWidgets} onChange={props.onChangeWidget} onShowAll={props.onShowAllWidgets}/>} 
-      </section>
-    </div>}
-  </>;
-}
-
-function localDate(date: Date) {
-  const offset = date.getTimezoneOffset() * 60000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
-}
-
-function periodLabel(from: string, to: string) {
-  if (!from && !to) return "Всё время";
-  if (from && to && from.slice(0, 7) === to.slice(0, 7) && from.endsWith("-01")) return new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric" }).format(new Date(`${from}T12:00:00`));
-  if (from === to) return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(new Date(`${from}T12:00:00`));
-  return `${shortDate(from)} — ${shortDate(to)}`;
-}
-
-function shortDate(value: string) {
-  return value ? new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00`)) : "…";
-}
+type Props={sectionId:string;sections:DashboardSection[];onSection:(id:string)=>void;onAddSection:(name:string,template:string)=>void;onRenameSection:(id:string,name:string)=>void;onMoveSection:(id:string,direction:-1|1)=>void;onDeleteSection:(id:string)=>void;onSectionWidgets:(id:string,widgets:DashboardWidgetId[])=>void;from:string;to:string;accountId:string;categoryId:string;accounts:Account[];categories:Category[];calendarSettings:CalendarSettings;onApply:(filter:{from:string;to:string;accountId:string;categoryId:string})=>void};
+export function OverviewMobileControls(props:Props){const [sheet,setSheet]=useState<"filters"|"manage"|null>(null);const [draft,setDraft]=useState({from:props.from,to:props.to,accountId:props.accountId,categoryId:props.categoryId});const [template,setTemplate]=useState("investments");const [name,setName]=useState("");const section=props.sections.find(item=>item.id===props.sectionId)??props.sections[0];const account=props.accounts.find(item=>item.id===props.accountId);function openFilters(){setDraft({from:props.from,to:props.to,accountId:props.accountId,categoryId:props.categoryId});setSheet("filters")}function quick(kind:"today"|"week"|"month"|"year"){const now=new Date();const today=localDate(now);let from=today;if(kind==="week")from=weekRange(now,props.calendarSettings.firstDayOfWeek).from;if(kind==="month")from=accountingMonthRange(now,props.calendarSettings.firstDayOfMonth).from;if(kind==="year")from=String(now.getFullYear())+"-01-01";props.onApply({...draft,from,to:today,accountId:props.accountId,categoryId:props.categoryId})}return <><section className="overview-sticky-controls"><div className="overview-topline"><div className="overview-primary-filters"><button onClick={openFilters}><CalendarDays size={16}/><span>{periodLabel(props.from,props.to)}</span><ChevronDown size={14}/></button><button onClick={openFilters}><span>{account?.icon??"🏦"}</span><span>{account?.name??"Все счета"}</span><ChevronDown size={14}/></button><button className="filter-icon-button" onClick={openFilters} aria-label="Фильтры"><SlidersHorizontal size={17}/></button></div><button className="overview-manage" onClick={()=>setSheet("manage")}><Settings2 size={17}/></button></div><div className="quick-periods"><button onClick={()=>quick("today")}>Сегодня</button><button onClick={()=>quick("week")}>Неделя</button><button onClick={()=>quick("month")}>Месяц</button><button onClick={()=>quick("year")}>Год</button></div><div className="overview-sections">{props.sections.map(item=><button key={item.id} className={item.id===section?.id?"active":""} onClick={()=>props.onSection(item.id)}>{item.name}</button>)}<button className="section-add" onClick={()=>setSheet("manage")}><Plus size={15}/></button></div></section>{sheet&&<div className="overview-sheet-backdrop" onMouseDown={()=>setSheet(null)}><section className="overview-bottom-sheet" onMouseDown={event=>event.stopPropagation()}><header><div><h2>{sheet==="filters"?"Фильтры обзора":"Разделы обзора"}</h2><small>{sheet==="filters"?"Период, счёт и категория":"Основное остаётся всегда, остальные разделы настраиваются"}</small></div><button onClick={()=>setSheet(null)}><X size={21}/></button></header>{sheet==="filters"?<><div className="overview-sheet-fields"><label>С даты<input type="date" value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})}/></label><label>По дату<input type="date" value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/></label><label>Счёт<select value={draft.accountId} onChange={e=>setDraft({...draft,accountId:e.target.value})}><option value="all">Все счета</option>{props.accounts.map(item=><option key={item.id} value={item.id}>{item.icon} {item.name}</option>)}</select></label><label>Категория<select value={draft.categoryId} onChange={e=>setDraft({...draft,categoryId:e.target.value})}><option value="all">Все категории</option>{props.categories.map(item=><option key={item.id} value={item.id}>{item.icon} {item.name}</option>)}</select></label></div><div className="overview-sheet-actions"><button onClick={()=>setDraft({from:"",to:"",accountId:"all",categoryId:"all"})}>Сбросить</button><button className="primary" onClick={()=>{props.onApply(draft);setSheet(null)}}>Применить</button></div></>:<div className="dashboard-section-manager"><div className="section-create"><select value={template} onChange={e=>{setTemplate(e.target.value);setName(DASHBOARD_TEMPLATES.find(item=>item.id===e.target.value)?.name??"")}}>{DASHBOARD_TEMPLATES.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><input value={name} onChange={e=>setName(e.target.value)} placeholder="Название раздела"/><button className="primary-button" onClick={()=>{props.onAddSection(name,template);setName("")}}>Создать</button></div>{props.sections.map(item=><div className="section-manage-row" key={item.id}><input value={item.name} disabled={item.system} onChange={e=>props.onRenameSection(item.id,e.target.value)}/>{!item.system&&<><button onClick={()=>props.onMoveSection(item.id,-1)}>↑</button><button onClick={()=>props.onMoveSection(item.id,1)}>↓</button><button className="delete" onClick={()=>props.onDeleteSection(item.id)}>×</button></>}<details><summary>Графики</summary><OverviewSettings hiddenWidgets={allWidgets().filter(widget=>!item.widgets.includes(widget))} onChange={(widget,visible)=>props.onSectionWidgets(item.id,visible?Array.from(new Set([...item.widgets,widget])):item.widgets.filter(value=>value!==widget))} onShowAll={()=>props.onSectionWidgets(item.id,allWidgets())}/></details></div>)}</div>}</section></div>}</>}
+const allWidgets=():DashboardWidgetId[]=>["categories","cashflow","expenseKinds","investments","goals","budget","savingsRate","budgetForecast","budgetPace","calendar","weekday","categoryStats","expenseChange","fixedRatio","anomalies","netWorth","currencyAllocation","capitalStructure","runway","currencyEffect"];
+function localDate(date:Date){return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,10)}function periodLabel(from:string,to:string){if(!from&&!to)return"Всё время";if(from===to)return short(from);return short(from)+" — "+short(to)}function short(value:string){return value?new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short"}).format(new Date(value+"T12:00:00")):"…"}

@@ -23,7 +23,7 @@ import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { CategoryManager, CategorizationRuleManager } from "@/components/CategoryManager";
 import { FinancialPlanning } from "@/components/FinancialPlanning";
-import { OverviewMobileControls, type OverviewMode } from "@/components/OverviewMobileControls";
+import { OverviewMobileControls } from "@/components/OverviewMobileControls";
 import { MobileSettings } from "@/components/MobileSettings";
 import { calculateProductValue } from "@/lib/productMath";
 import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
@@ -41,14 +41,6 @@ import { useMarketQuotes } from "@/hooks/useMarketQuotes";
 import { exchangeName } from "@/lib/quotes";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
-const OVERVIEW_MODE_WIDGETS: Record<OverviewMode, DashboardWidgetId[]> = {
-  main: ["categories", "cashflow", "expenseKinds", "savingsRate", "netWorth", "capitalStructure"],
-  investments: ["investments", "currencyAllocation", "currencyEffect", "capitalStructure", "netWorth"],
-  budget: ["budget", "budgetForecast", "budgetPace", "goals", "savingsRate", "fixedRatio", "categoryStats", "expenseChange", "calendar", "weekday", "anomalies", "runway"],
-  all: ALL_DASHBOARD_WIDGETS
-};
-
-function overviewModeWidgets(mode: OverviewMode) { return OVERVIEW_MODE_WIDGETS[mode]; }
 
 export default function Home() {
   const finance = useFinance();
@@ -66,7 +58,7 @@ export default function Home() {
   const [showPortfolioForm, setShowPortfolioForm] = useState(false);
   const [sellingAssetId, setSellingAssetId] = useState<string | null>(null);
   const [pricingAssetId, setPricingAssetId] = useState<string | null>(null);
-  const [overviewMode, setOverviewMode] = useState<OverviewMode>("main");
+  const [overviewSectionId,setOverviewSectionId]=useState("main");
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
   const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts" | "settings">("overview");
   const month = new Date().toISOString().slice(0, 7);
@@ -87,7 +79,8 @@ export default function Home() {
   const pricingAsset = pricingAssetId ? finance.state.portfolio.find(asset => asset.id === pricingAssetId) : undefined;
   const selectedTransaction = selectedTransactionId ? finance.state.transactions.find(tx => tx.id === selectedTransactionId) : undefined;
   const editingTransaction = editingTransactionId ? finance.state.transactions.find(tx => tx.id === editingTransactionId) : undefined;
-  const visibleDashboardWidgets = overviewModeWidgets(overviewMode).filter(widget => !finance.state.hiddenDashboardWidgets.includes(widget));
+  const overviewSections=finance.state.dashboardSections??[];const activeOverviewSection=overviewSections.find(item=>item.id===overviewSectionId)??overviewSections[0];
+  const visibleDashboardWidgets = (activeOverviewSection?.widgets??ALL_DASHBOARD_WIDGETS).filter(widget => !finance.state.hiddenDashboardWidgets.includes(widget));
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
   const analyticsAccounts = finance.state.showArchivedData ? finance.state.accounts : activeAccounts;
   const analyticsAccountIds = new Set(analyticsAccounts.map(account => account.id));
@@ -215,17 +208,21 @@ export default function Home() {
         {tab === "overview" && (
           <>
             <OverviewMobileControls
-              mode={overviewMode}
-              onMode={setOverviewMode}
+              sectionId={activeOverviewSection?.id??"main"}
+              sections={overviewSections}
+              onSection={setOverviewSectionId}
+              onAddSection={finance.addDashboardSection}
+              onRenameSection={finance.renameDashboardSection}
+              onMoveSection={finance.moveDashboardSectionBy}
+              onDeleteSection={id=>{finance.removeDashboardSection(id);if(id===overviewSectionId)setOverviewSectionId("main")}}
+              onSectionWidgets={finance.updateDashboardSectionWidgets}
               from={overviewFrom}
               to={overviewTo}
               accountId={overviewAccountId}
               categoryId={overviewCategoryId}
               accounts={analyticsAccounts}
               categories={finance.state.categories}
-              hiddenWidgets={finance.state.hiddenDashboardWidgets}
-              onChangeWidget={finance.setDashboardWidgetVisible}
-              onShowAllWidgets={finance.showAllDashboardWidgets}
+              calendarSettings={finance.state.calendarSettings!}
               onApply={filter => {
                 setOverviewFrom(filter.from);
                 setOverviewTo(filter.to);
@@ -268,7 +265,7 @@ export default function Home() {
               visibleWidgets={visibleDashboardWidgets}
             />
 
-            <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("transactions"); }} />
+            <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} calendarSettings={finance.state.calendarSettings!} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("transactions"); }} />
 
             <FinancialPlanning state={{...finance.state,transactions:visibleTransactions}} balances={finance.balances} onAddScenario={finance.addScenario} onDeleteScenario={finance.deleteScenario}/>
 
@@ -387,7 +384,7 @@ export default function Home() {
               }}
             />
             </>}
-            {transactionView==="events"&&<EventManager events={finance.state.events??[]} transactions={finance.state.transactions} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={(eventId,type)=>{setInitialEventId(eventId);setQuickTransaction({accountId:activeAccounts[0]?.id??"",type});setShowTransactionForm(true)}}/>}
+            {transactionView==="events"&&<EventManager events={finance.state.events??[]} transactions={finance.state.transactions} categories={finance.state.categories} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={(eventId,type)=>{setInitialEventId(eventId);setQuickTransaction({accountId:activeAccounts[0]?.id??"",type});setShowTransactionForm(true)}}/>}
           </>
         )}
 
@@ -478,6 +475,7 @@ export default function Home() {
       {showPortfolioForm && (
         <PortfolioPurchaseForm
           accounts={activeAccounts}
+          portfolio={finance.state.portfolio}
           onSubmit={finance.addInvestmentAsset}
           onClose={() => setShowPortfolioForm(false)}
         />
@@ -507,11 +505,12 @@ function SettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){
     {id:"forecast",label:"Прогноз",description:"Повторяющиеся события и подписки"},
     {id:"additional",label:"Дополнительные",description:"Журнал изменений"}
   ];
-  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<><EventAccountingSettings finance={finance}/><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClear={finance.clearFinancialData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
+  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<><CalendarPreferences finance={finance}/><OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/></>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<div className="operation-settings-accordions"><details open><summary>Учёт событий</summary><EventAccountingSettings finance={finance}/></details><details><summary>Категории</summary><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></details></div>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} onConfigureSync={finance.configureSync} onSync={finance.syncNow}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
   return <div className="settings-workspace"><section className="panel settings-menu"><div className="panel-title"><div><h2>Настройки</h2><small>Выберите раздел</small></div></div><nav className="settings-section-list">{sections.map(item=><button onClick={()=>setSection(item.id)} key={item.id}><span><b>{item.label}</b><small>{item.description}</small></span><ChevronRight size={20}/></button>)}</nav></section><div className="standalone-settings"><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></div></div>
 }
 function SettingsInfo({title,text}:{title:string;text:string}){return <section className="panel settings-info"><div className="panel-title"><div><h2>{title}</h2><small>{text}</small></div></div></section>}
 function EventAccountingSettings({finance}:{finance:ReturnType<typeof useFinance>}){const mode=finance.state.eventAccountingMode??"by_operations";return <section className="panel settings-panel"><div className="panel-title"><div><h2>Учёт событий</h2><small>Определяет, как связанные операции влияют на общую аналитику</small></div></div><div className="event-mode-options"><label className={mode==="as_event"?"active":""}><input type="radio" name="event-mode" checked={mode==="as_event"} onChange={()=>finance.setEventAccountingMode("as_event")}/><span><strong>Как отдельное событие</strong><small>В аналитике остаётся только итоговый финансовый результат события.</small></span></label><label className={mode==="by_operations"?"active":""}><input type="radio" name="event-mode" checked={mode==="by_operations"} onChange={()=>finance.setEventAccountingMode("by_operations")}/><span><strong>По операциям</strong><small>Каждый связанный доход и расход учитывается самостоятельно.</small></span></label></div></section>}
+function CalendarPreferences({finance}:{finance:ReturnType<typeof useFinance>}){const settings=finance.state.calendarSettings!;return <section className="panel settings-panel"><div className="panel-title"><div><h2>Границы календаря</h2><small>Применяются к быстрым периодам и календарям</small></div></div><div className="settings-grid"><label>Первый день недели<select value={settings.firstDayOfWeek} onChange={e=>finance.setCalendarSettings({...settings,firstDayOfWeek:Number(e.target.value) as 0|1})}><option value={1}>Понедельник</option><option value={0}>Воскресенье</option></select></label><label>Первый день месяца<select value={settings.firstDayOfMonth} onChange={e=>finance.setCalendarSettings({...settings,firstDayOfMonth:Number(e.target.value)})}>{Array.from({length:28},(_,index)=><option key={index+1} value={index+1}>{index+1}</option>)}</select></label></div></section>}
 function ChatDefaultsSettings({finance}:{finance:ReturnType<typeof useFinance>}){const defaults=finance.state.chatDefaults??{currency:finance.state.baseCurrency};return <section className="panel settings-panel chat-defaults"><div className="panel-title"><div><h2>Параметры по умолчанию</h2><small>Применяются, только если вы не назвали значение в сообщении</small></div></div><div className="settings-grid"><label>Счёт<select value={defaults.accountId??""} onChange={event=>finance.setChatDefaults({...defaults,accountId:event.target.value||undefined})}><option value="">Не выбран</option>{finance.state.accounts.filter(item=>!item.archived).map(item=><option value={item.id} key={item.id}>{item.icon} {item.name}</option>)}</select></label><label>Валюта<select value={defaults.currency} onChange={event=>finance.setChatDefaults({...defaults,currency:event.target.value})}>{SUPPORTED_CURRENCIES.map(currency=><option key={currency}>{currency}</option>)}</select></label><div className="chat-default-date"><span>Дата</span><strong>Сегодня автоматически</strong><small>Явно названная дата всегда имеет приоритет</small></div></div></section>}
 
 function Accounts({

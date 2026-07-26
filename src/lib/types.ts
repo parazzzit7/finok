@@ -11,6 +11,8 @@ export type ChatMessage = { id:string;author:"user"|"system";text:string;status?
 export type CancellationInfo = { id: string; cancelledAt: string; effectiveDate: string; reason: string };
 export type RefundInfo = { id:string; refundedAt:string; effectiveDate:string; amount:number; reason:string };
 export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies" | "netWorth" | "currencyAllocation" | "capitalStructure" | "runway" | "currencyEffect";
+export type DashboardSection={id:string;name:string;widgets:DashboardWidgetId[];order:number;system?:boolean;template?:string};
+export type CalendarSettings={firstDayOfWeek:0|1;firstDayOfMonth:number};
 
 export type ExchangeRate = {
   id: string;
@@ -63,7 +65,7 @@ export type Category = {
 };
 
 export type CategorizationRule = { id:string; name:string; priority:number; enabled:boolean; categoryId:string; text?:string; recipient?:string; minAmount?:number; maxAmount?:number; accountId?:string; currency?:string; transactionType?:"income"|"expense"|"transfer" };
-export type FinancialEvent = { id:string; name:string; date:string; description?:string; status:"active"|"archived"; createdAt:string };
+export type FinancialEvent = { id:string; name:string; date:string; description?:string; categoryId?:string; status:"active"|"archived"; createdAt:string };
 export type EventAccountingMode = "as_event"|"by_operations";
 
 export type FinancialGoal = {
@@ -280,6 +282,8 @@ export type FinanceState = {
   chatDefaults?: ChatDefaults;
   events?: FinancialEvent[];
   eventAccountingMode?: EventAccountingMode;
+  dashboardSections?:DashboardSection[];
+  calendarSettings?:CalendarSettings;
 };
 
 export type ChatDefaults = {

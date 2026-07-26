@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Account, Category, FinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
+import { nameSuggestions } from "@/lib/suggestions";
 
 type DraftPart = {
   id: string;
@@ -77,6 +78,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   const [lastTransferInput, setLastTransferInput] = useState<"from" | "to" | "rate">("from");
   const [categoryId, setCategoryId] = useState(initialTransaction?.categoryId ?? "");
   const [title, setTitle] = useState(initialTransaction?.title ?? "");
+  const titleSuggestions=nameSuggestions(transactions.filter(item=>item.type===type).map(item=>item.title||item.comment||""),title);
   const [date, setDate] = useState(initialTransaction?.date ?? new Date().toISOString().slice(0, 10));
   const [comment, setComment] = useState(initialTransaction?.comment ?? "");
   const reimbursableExpenses=useMemo(()=>transactions.filter(tx=>tx.type==="expense"&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&remainingExpenseAmount(tx,transactions)>0),[transactions]);
@@ -174,7 +176,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
         </div>
 
         <label>Название
-          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Необязательно" />
+          <input list="transaction-title-suggestions" value={title} onChange={e => setTitle(e.target.value)} placeholder="Необязательно" /><datalist id="transaction-title-suggestions">{titleSuggestions.map(value=><option key={value} value={value}/>)}</datalist>
         </label>
 
         {(type==="income"||type==="expense")&&<label>Событие

@@ -21,14 +21,14 @@ export type FinanceBackup = {
   scenarios?: FinanceState["scenarios"];
   chatMessages?: NonNullable<FinanceState["chatMessages"]>;
   events?: NonNullable<FinanceState["events"]>;
-  settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds" | "chatDefaults"|"eventAccountingMode">;
+  settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds" | "chatDefaults"|"eventAccountingMode"|"dashboardSections"|"calendarSettings">;
 };
 
 type ValidationResult = { ok: true; backup: FinanceBackup } | { ok: false; errors: string[] };
 const collections = ["accounts", "operations", "investments", "budgets", "goals", "forecasts", "products", "categories", "exchangeRates"] as const;
 
 export function createBackup(state: FinanceState): FinanceBackup {
-  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios,chatMessages:state.chatMessages??[],events:state.events??[], settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds, chatDefaults: state.chatDefaults,eventAccountingMode:state.eventAccountingMode??"by_operations" } };
+  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios,chatMessages:state.chatMessages??[],events:state.events??[], settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds, chatDefaults: state.chatDefaults,eventAccountingMode:state.eventAccountingMode??"by_operations",dashboardSections:state.dashboardSections,calendarSettings:state.calendarSettings } };
 }
 
 export function validateBackup(input: unknown): ValidationResult {

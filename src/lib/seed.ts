@@ -1,4 +1,6 @@
 import { FinanceState } from "./types";
+import { defaultDashboardSections } from "./dashboardSections";
+import { DEFAULT_CALENDAR_SETTINGS } from "./calendarSettings";
 
 const month = new Date().toISOString().slice(0, 7);
 const today = new Date().toISOString().slice(0, 10);
@@ -75,4 +77,6 @@ export const seedState: FinanceState = {
   ,chatDefaults: { accountId: "card", currency: "RUB", mode:"auto" }
   ,events: []
   ,eventAccountingMode: "by_operations"
+  ,dashboardSections:defaultDashboardSections()
+  ,calendarSettings:DEFAULT_CALENDAR_SETTINGS
 };

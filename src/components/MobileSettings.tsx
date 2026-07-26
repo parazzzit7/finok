@@ -4,16 +4,19 @@ import { useEffect, useState } from "react";
 import { Bell, Cloud, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import type { Forecast } from "@/lib/types";
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferences, requestNotificationPermission, scheduleForecastNotifications } from "@/lib/mobileNotifications";
+import { bytesLabel, CacheKind, CACHE_LABELS, selectedCacheKeys } from "@/lib/cacheManager";
 
 const PREFS_KEY = "finok-notification-preferences-v1";
 
-export function MobileSettings({ forecasts, syncStatus, syncKey, onConfigureSync, onSync, onClear }: { forecasts: Forecast[]; syncStatus: string; syncKey: string; onConfigureSync: (key: string) => Promise<boolean>; onSync: () => Promise<void>; onClear: () => Promise<void> }) {
+export function MobileSettings({ forecasts, syncStatus, syncKey, onConfigureSync, onSync }: { forecasts: Forecast[]; syncStatus: string; syncKey: string; onConfigureSync: (key: string) => Promise<boolean>; onSync: () => Promise<void> }) {
   const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   const [message, setMessage] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [code, setCode] = useState(syncKey);
+  const [cacheKinds,setCacheKinds]=useState<CacheKind[]>(["quotes","temporary","suggestions","offline"]);const [cacheSizes,setCacheSizes]=useState<Record<CacheKind,number>>({quotes:0,temporary:0,suggestions:0,offline:0});
 
   useEffect(() => setCode(syncKey), [syncKey]);
+  useEffect(()=>{void inspectCache().then(setCacheSizes)},[]);
 
   useEffect(() => {
     try {
@@ -53,14 +56,11 @@ export function MobileSettings({ forecasts, syncStatus, syncKey, onConfigureSync
     </section>
     <section className="panel settings-panel"><div className="panel-title"><div><h2><Smartphone size={20}/> Приложение iPhone</h2><small>Нативная оболочка Capacitor подготовлена для Xcode и App Store</small></div></div><p className="settings-note">Bundle ID: <code>app.finok.mobile</code>. Для сборки откройте проект командой <code>npm run ios:open</code>.</p></section>
     <section className="panel settings-panel danger-zone">
-      <div className="panel-title"><div><h2><Trash2 size={20}/> Очистить кэш приложения</h2><small>Полное удаление финансовых данных на всех синхронизированных устройствах</small></div></div>
-      <p>Будут удалены все счета, операции, активы, банковские продукты, бюджеты, цели, прогнозы и журнал изменений. Категории, валютные настройки и код синхронизации сохранятся.</p>
-      <button className="clear-data-button" onClick={async()=>{
-        if(!window.confirm("Удалить все финансовые данные FinOK? Это действие нельзя отменить."))return;
-        if(!window.confirm("Подтвердите ещё раз: очистить счета, операции и активы также в облачной синхронизации?"))return;
-        await onClear();
-        setMessage("Все финансовые данные удалены. Пустое состояние будет синхронизировано с другими устройствами.");
-      }}><Trash2 size={18}/> Очистить кэш</button>
+      <div className="panel-title"><div><h2><Trash2 size={20}/> Очистить кэш приложения</h2><small>Удаляются только безопасно восстанавливаемые данные</small></div></div><div className="cache-kind-list">{(Object.keys(CACHE_LABELS) as CacheKind[]).map(kind=><label key={kind}><input type="checkbox" checked={cacheKinds.includes(kind)} onChange={e=>setCacheKinds(value=>e.target.checked?[...value,kind]:value.filter(item=>item!==kind))}/><span><b>{CACHE_LABELS[kind]}</b><small>{bytesLabel(cacheSizes[kind])}</small></span></label>)}</div><p>Счета, операции, события, активы и настройки останутся без изменений.</p>
+      <button className="clear-data-button" disabled={!cacheKinds.length} onClick={async()=>{if(!window.confirm("Очистить выбранные временные данные? Финансовые записи не будут затронуты."))return;await clearSelectedCache(cacheKinds);setCacheSizes(await inspectCache());setMessage("Выбранный кэш очищен. Пользовательские данные сохранены.")}}><Trash2 size={18}/> Очистить выбранное</button>
     </section>
   </>;
 }
+
+async function inspectCache(){const sizes:Record<CacheKind,number>={quotes:0,temporary:0,suggestions:0,offline:0};for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i)??"";const bytes=new Blob([localStorage.getItem(key)??""]).size;if(key.startsWith("finok-suggestions"))sizes.suggestions+=bytes;else if(key.startsWith("finok-quote"))sizes.quotes+=bytes;else if(key.startsWith("finok-temp"))sizes.temporary+=bytes}if("caches" in window){for(const key of await caches.keys()){if(key.startsWith("finok-")){const cache=await caches.open(key);const requests=await cache.keys();sizes.offline+=requests.length*1024}}}return sizes}
+async function clearSelectedCache(kinds:CacheKind[]){const storage=Array.from({length:localStorage.length},(_,index)=>localStorage.key(index)??"");const cacheKeys="caches" in window?await caches.keys():[];const selected=selectedCacheKeys(kinds,storage,cacheKeys);selected.storage.forEach(key=>localStorage.removeItem(key));await Promise.all(selected.caches.map(key=>caches.delete(key)));if(kinds.includes("quotes"))await fetch("/api/quotes",{method:"DELETE"}).catch(()=>undefined)}

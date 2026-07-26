@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountType, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
 import { loadDeviceState, saveDeviceState } from "@/lib/deviceStorage";
 import { defaultCategoryColor, defaultCategoryIcon } from "@/lib/categoryAppearance";
 import { reimbursedExpenseAmount, remainingExpenseAmount, transactionBaseAmount } from "@/lib/money";
+import { createDashboardSection, deleteDashboardSection, moveDashboardSection, normalizeDashboardSections } from "@/lib/dashboardSections";
+import { normalizeCalendarSettings } from "@/lib/calendarSettings";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -265,11 +267,17 @@ export function useFinance() {
   const setCategoryExpenseKind = (id: string, expenseKind: "fixed" | "variable") =>
     setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
 
-  const addEvent=(event:Omit<FinancialEvent,"id"|"createdAt"|"status">)=>setState(s=>{const created={...event,id:crypto.randomUUID(),status:"active" as const,createdAt:new Date().toISOString()};return addAudit({...s,events:[...(s.events??[]),created]},"event",created.id,"create",undefined,created)});
-  const updateEvent=(id:string,patch:Partial<Pick<FinancialEvent,"name"|"date"|"description">>)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,"update",previous,next):s});
+  const addEvent=(event:Omit<FinancialEvent,"id"|"createdAt"|"status">)=>setState(s=>{let categories=s.categories;let categoryId=event.categoryId;const existing=categories.find(item=>item.name.toLocaleLowerCase("ru-RU")==="события");if(!categoryId){if(existing)categoryId=existing.id;else{categoryId=crypto.randomUUID();categories=[...categories,{id:categoryId,name:"События",type:"expense" as const,icon:"🗓️",color:"#6D5DFC",order:categories.length}]}}const created={...event,categoryId,id:crypto.randomUUID(),status:"active" as const,createdAt:new Date().toISOString()};return addAudit({...s,categories,events:[...(s.events??[]),created]},"event",created.id,"create",undefined,created)});
+  const updateEvent=(id:string,patch:Partial<Pick<FinancialEvent,"name"|"date"|"description"|"categoryId">>)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,"update",previous,next):s});
   const archiveEvent=(id:string,archived:boolean)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,status:archived?"archived" as const:"active" as const}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,archived?"archive":"restore",previous,next):s});
   const deleteEvent=(id:string)=>setState(s=>({...s,events:(s.events??[]).filter(item=>item.id!==id),transactions:s.transactions.map(item=>item.eventId===id?{...item,eventId:undefined}:item)}));
   const setEventAccountingMode=(eventAccountingMode:EventAccountingMode)=>setState(s=>({...s,eventAccountingMode}));
+  const addDashboardSection=(name:string,template:string)=>setState(s=>({...s,dashboardSections:createDashboardSection(s.dashboardSections??[],name,template,crypto.randomUUID())}));
+  const renameDashboardSection=(id:string,name:string)=>setState(s=>({...s,dashboardSections:normalizeDashboardSections(s.dashboardSections).map(item=>item.id===id&&!item.system?{...item,name:name.trim()||item.name}:item)}));
+  const moveDashboardSectionBy=(id:string,direction:-1|1)=>setState(s=>({...s,dashboardSections:moveDashboardSection(s.dashboardSections??[],id,direction)}));
+  const removeDashboardSection=(id:string)=>setState(s=>({...s,dashboardSections:deleteDashboardSection(s.dashboardSections??[],id)}));
+  const updateDashboardSectionWidgets=(id:string,widgets:DashboardWidgetId[])=>setState(s=>({...s,dashboardSections:normalizeDashboardSections(s.dashboardSections).map(item=>item.id===id?{...item,widgets}:item)}));
+  const setCalendarSettings=(calendarSettings:CalendarSettings)=>setState(s=>({...s,calendarSettings:normalizeCalendarSettings(calendarSettings)}));
   const setTransactionEvent=(transactionId:string,eventId?:string)=>setState(s=>({...s,transactions:s.transactions.map(item=>item.id===transactionId&&(item.type==="income"||item.type==="expense")?{...item,eventId}:item)}));
 
   const addGoal = (goal: Omit<FinancialGoal, "id">) =>
@@ -524,6 +532,7 @@ export function useFinance() {
     ,setChatMessages
     ,deleteChatMessage
     ,clearChatMessages
+    ,addDashboardSection,renameDashboardSection,moveDashboardSectionBy,removeDashboardSection,updateDashboardSectionWidgets,setCalendarSettings
   };
 }
 
@@ -561,7 +570,9 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
       mode: state.chatDefaults?.mode??"auto"
     },
     events,
-    eventAccountingMode:state.eventAccountingMode??"by_operations"
+    eventAccountingMode:state.eventAccountingMode??"by_operations",
+    dashboardSections:normalizeDashboardSections(state.dashboardSections),
+    calendarSettings:normalizeCalendarSettings(state.calendarSettings)
   };
 }
 

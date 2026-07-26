@@ -3,15 +3,15 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Account, Budget, Category, DashboardWidgetId, FinancialProduct, Forecast, Transaction } from "@/lib/types";
+import { Account, Budget, CalendarSettings, Category, DashboardWidgetId, FinancialProduct, Forecast, Transaction } from "@/lib/types";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 
-type Props = { transactions: Transaction[]; categories: Category[]; budgets: Budget[]; anchorMonth: string; visibleWidgets: DashboardWidgetId[]; onSelectDate: (date: string) => void };
+type Props = { transactions: Transaction[]; categories: Category[]; budgets: Budget[]; anchorMonth: string; visibleWidgets: DashboardWidgetId[]; calendarSettings:CalendarSettings; onSelectDate: (date: string) => void };
 const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 const moneyTick = (value: number) => new Intl.NumberFormat("ru-RU", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 const expenseKind = (category?: Category) => category?.expenseKind ?? (category && /(дом|жиль|аренд|коммун|связ|интернет|подпис|кредит|ипотек|страх)/i.test(category.name) ? "fixed" : "variable");
 
-export function AdvancedAnalytics({ transactions, categories, budgets, anchorMonth, visibleWidgets, onSelectDate }: Props) {
+export function AdvancedAnalytics({ transactions, categories, budgets, anchorMonth, visibleWidgets, calendarSettings,onSelectDate }: Props) {
   const visible = new Set(visibleWidgets);
   const expenses = transactions.filter(tx => tx.type === "expense");
   const monthExpenses = expenses.filter(tx => tx.date.startsWith(anchorMonth));
@@ -45,7 +45,7 @@ export function AdvancedAnalytics({ transactions, categories, budgets, anchorMon
     {visible.has("savingsRate") && <Chart title="Коэффициент сбережений" subtitle="Сохранённая доля дохода по месяцам" wide><ResponsiveContainer width="100%" height={250}><LineChart data={monthlySeries}><Grid /><XAxis dataKey="month" /><YAxis tickFormatter={v => `${v}%`} /><Tooltip formatter={v => `${Number(v).toFixed(1)}%`} /><Line dataKey="savings" name="Сбережения" stroke="#00a884" strokeWidth={3} /></LineChart></ResponsiveContainer></Chart>}
     {visible.has("budgetForecast") && <Chart title="План, факт и прогноз бюджета" subtitle={`Прогноз на конец ${anchorMonth}`} wide>{categoryBudget.length ? <><ResponsiveContainer width="100%" height={300}><BarChart data={categoryBudget}><Grid /><XAxis dataKey="name" tick={{ fontSize: 11 }} /><YAxis tickFormatter={moneyTick} /><Tooltip formatter={v => formatMoney(Number(v))} /><Legend /><Bar dataKey="limit" name="Лимит" fill="#dcd7ff" /><Bar dataKey="actual" name="Потрачено" fill="#6d5dfc" /><Bar dataKey="projected" name="Прогноз" fill="#e85d75" /></BarChart></ResponsiveContainer><div className="forecast-budget-list">{categoryBudget.filter(x => x.overrun > 0).map(x => <span key={x.name}><b>{x.name}</b> ожидаемый перерасход {formatMoney(x.overrun)}</span>)}</div></> : <Empty />}</Chart>}
     {visible.has("budgetPace") && <Chart title="Остаток бюджета по дням" subtitle="Идеальная и фактическая траектории" wide>{totalLimit ? <ResponsiveContainer width="100%" height={260}><LineChart data={pace}><Grid /><XAxis dataKey="day" /><YAxis tickFormatter={moneyTick} /><Tooltip formatter={v => formatMoney(Number(v))} /><Legend /><Line dataKey="ideal" name="Идеальный остаток" stroke="#a9a1ff" dot={false} /><Line dataKey="actual" name="Фактический остаток" stroke="#6d5dfc" strokeWidth={3} dot={false} /></LineChart></ResponsiveContainer> : <Empty text="Задайте лимиты на выбранный месяц." />}</Chart>}
-    {visible.has("calendar") && <CalendarHeatmap month={anchorMonth} expenses={monthExpenses} onSelect={onSelectDate} />}
+    {visible.has("calendar") && <CalendarHeatmap month={anchorMonth} expenses={monthExpenses} firstDay={calendarSettings.firstDayOfWeek} onSelect={onSelectDate} />}
     {visible.has("weekday") && <WeekdayChart expenses={expenses} />}
     {visible.has("categoryStats") && <CategoryStats expenses={monthExpenses} categories={categories} />}
     {visible.has("expenseChange") && <ExpenseChange transactions={transactions} categories={categories} month={anchorMonth} />}
@@ -54,11 +54,11 @@ export function AdvancedAnalytics({ transactions, categories, budgets, anchorMon
   </div>;
 }
 
-function CalendarHeatmap({ month, expenses, onSelect }: { month: string; expenses: Transaction[]; onSelect: (date: string) => void }) {
+function CalendarHeatmap({ month, expenses,firstDay, onSelect }: { month: string; expenses: Transaction[];firstDay:0|1; onSelect: (date: string) => void }) {
   const [year, number] = month.split("-").map(Number); const count = new Date(year, number, 0).getDate();
   const totals = Array.from({ length: count }, (_, i) => expenses.filter(tx => Number(tx.date.slice(8, 10)) === i + 1).reduce((s, tx) => s + transactionBaseAmount(tx), 0));
-  const max = Math.max(...totals, 1); const first = (new Date(year, number - 1, 1).getDay() + 6) % 7;
-  return <Chart title="Финансовый календарь" subtitle="Нажмите на день, чтобы открыть операции"><div className="calendar-weekdays">{"Пн Вт Ср Чт Пт Сб Вс".split(" ").map(x => <span key={x}>{x}</span>)}</div><div className="finance-calendar">{Array.from({ length: first }, (_, i) => <i key={`blank-${i}`} />)}{totals.map((value, i) => <button key={i} title={formatMoney(value)} onClick={() => onSelect(`${month}-${String(i + 1).padStart(2, "0")}`)} style={{ background: value ? `rgba(109,93,252,${.18 + value / max * .82})` : undefined }}><b>{i + 1}</b><small>{value ? moneyTick(value) : "—"}</small></button>)}</div></Chart>;
+  const max = Math.max(...totals, 1); const first = (new Date(year, number - 1, 1).getDay()-firstDay+7)%7;const names=firstDay===1?"Пн Вт Ср Чт Пт Сб Вс":"Вс Пн Вт Ср Чт Пт Сб";
+  return <Chart title="Финансовый календарь" subtitle="Нажмите на день, чтобы открыть операции"><div className="calendar-weekdays">{names.split(" ").map(x => <span key={x}>{x}</span>)}</div><div className="finance-calendar">{Array.from({ length: first }, (_, i) => <i key={`blank-${i}`} />)}{totals.map((value, i) => <button key={i} title={formatMoney(value)} onClick={() => onSelect(`${month}-${String(i + 1).padStart(2, "0")}`)} style={{ background: value ? `rgba(109,93,252,${.18 + value / max * .82})` : undefined }}><b>{i + 1}</b><small>{value ? moneyTick(value) : "—"}</small></button>)}</div></Chart>;
 }
 
 function WeekdayChart({ expenses }: { expenses: Transaction[] }) {

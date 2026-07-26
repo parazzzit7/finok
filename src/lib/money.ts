@@ -27,7 +27,7 @@ export function applyEventAccounting(transactions:Transaction[],events:Financial
     const net=operations.reduce((sum,tx)=>sum+(tx.type==="income"?transactionBaseAmount(tx):-transactionBaseAmount(tx)),0);
     if(Math.abs(net)<0.000001)continue;
     const accounts=Array.from(new Set(operations.flatMap(tx=>tx.parts?.map(part=>part.accountId)??[tx.accountId])));
-    result.push({id:`event-summary:${event.id}`,type:net>0?"income":"expense",amount:Math.abs(net),baseAmount:Math.abs(net),accountId:accounts[0]??"event",relatedAccountIds:accounts,title:event.name,date:event.date,comment:`Итог события · ${operations.length} операций`,eventId:event.id,isEventSummary:true,recordStatus:"active"});
+    result.push({id:`event-summary:${event.id}`,type:net>0?"income":"expense",amount:Math.abs(net),baseAmount:Math.abs(net),accountId:accounts[0]??"event",relatedAccountIds:accounts,title:event.name,date:event.date,categoryId:event.categoryId,comment:`Итог события · ${operations.length} операций`,eventId:event.id,isEventSummary:true,recordStatus:"active"});
   }
   return result;
 }

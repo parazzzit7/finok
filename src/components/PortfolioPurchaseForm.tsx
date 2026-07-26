@@ -1,9 +1,10 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { Account, ExchangeId, PortfolioAssetType, QuoteProviderPreference } from "@/lib/types";
+import { Account, ExchangeId, InvestmentAsset, PortfolioAssetType, QuoteProviderPreference } from "@/lib/types";
 import { convertViaRub, formatMoney } from "@/lib/money";
 import { EXCHANGES } from "@/lib/quotes";
+import { nameSuggestions } from "@/lib/suggestions";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -23,6 +24,7 @@ export const portfolioAssetIcon = (type: PortfolioAssetType) =>
 
 type Props = {
   accounts: Account[];
+  portfolio:InvestmentAsset[];
   onSubmit: (asset: {
     assetType: PortfolioAssetType;
     name: string;
@@ -48,7 +50,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
+export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }: Props) {
   const [assetType, setAssetType] = useState<PortfolioAssetType>("stock");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -67,6 +69,7 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
   const [isin,setIsin]=useState("");
   const [figi,setFigi]=useState("");
   const [quoteProvider,setQuoteProvider]=useState<QuoteProviderPreference>("auto");
+  const suggestions=nameSuggestions(portfolio.filter(item=>item.assetType===assetType).map(item=>item.name),name);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -137,7 +140,7 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
         </div>
 
         <label>Название
-          <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Например: AAPL, ОФЗ, BTC, USD, золото" />
+          <input autoFocus list="asset-name-suggestions" value={name} onChange={e => setName(e.target.value)} placeholder="Например: AAPL, ОФЗ, BTC, USD, золото" /><datalist id="asset-name-suggestions">{suggestions.map(value=><option key={value} value={value}/>)}</datalist>
         </label>
 
         <div className="form-grid">
