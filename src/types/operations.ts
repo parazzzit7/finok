@@ -3,6 +3,7 @@ import { Account, Category, InvestmentAsset, PortfolioAssetType, Transaction } f
 export type OperationIntent =
   | "expense"
   | "income"
+  | "reimbursement"
   | "transfer"
   | "investment_buy"
   | "investment_sell"
@@ -19,6 +20,7 @@ export type PendingOperationStatus = "collecting_fields" | "awaiting_confirmatio
 export type ChatOperationType =
   | "expense"
   | "income"
+  | "reimbursement"
   | "transfer"
   | "investment_buy"
   | "investment_sell"
@@ -51,6 +53,7 @@ export type PendingOperationFields = {
   feeAmount?: number;
   feeCurrency?: string;
   comment?: string;
+  linkedExpenseId?:string;
 };
 
 export type PendingOperation = {
@@ -110,4 +113,5 @@ export type ChatContext = {
 export type OperationCommitActions = {
   addTransaction: (tx: Omit<Transaction, "id">) => string;
   addInvestmentAsset: (asset: Omit<InvestmentAsset, "id" | "status">) => string;
+  sellInvestmentAsset?: (id:string,sale:{saleAmount:number;saleCommission:number;saleCurrency:string;saleCommissionCurrency:string;saleExchangeRate:number;saleCommissionExchangeRate:number;saleAccountExchangeRate:number;saleAccountAmount:number;saleBaseAmount:number;saleAccountId:string;saleDate:string;saleComment?:string;saleQuantity?:number})=>void;
 };

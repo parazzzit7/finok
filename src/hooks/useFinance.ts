@@ -11,6 +11,7 @@ import { defaultCategoryColor, defaultCategoryIcon } from "@/lib/categoryAppeara
 import { reimbursedExpenseAmount, remainingExpenseAmount, transactionBaseAmount } from "@/lib/money";
 import { createDashboardSection, deleteDashboardSection, moveDashboardSection, normalizeDashboardSections } from "@/lib/dashboardSections";
 import { normalizeCalendarSettings } from "@/lib/calendarSettings";
+import { applyTransactionImport, TransactionImportPlan } from "@/lib/transactionImport";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -227,8 +228,7 @@ export function useFinance() {
       });const next=transactions.find(item=>item.id===id);return addAudit({...s,transactions},"transaction",id,"update",previous,next);
     });
 
-  const addAccount = (account: Omit<Account, "id">) =>
-    setState(s => {const created={...account,id:crypto.randomUUID()};return addAudit({...s,accounts:[...s.accounts,created]},"account",created.id,"create",undefined,created)});
+  const addAccount = (account: Omit<Account, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...account,id};return addAudit({...s,accounts:[...s.accounts,created]},"account",created.id,"create",undefined,created)});return id};
 
   const archiveAccount = (id: string, archived: boolean) =>
     setState(s => {const previous=s.accounts.find(a=>a.id===id);const next=previous?{...previous,archived,archivedAt:archived?new Date().toISOString():undefined}:undefined;return next?addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a)},"account",id,archived?"archive":"restore",previous,next):s});
@@ -253,8 +253,7 @@ export function useFinance() {
     return true;
   };
 
-  const addCategory = (category: Omit<Category, "id">) =>
-    setState(s => {const created={...category,id:crypto.randomUUID(),order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});
+  const addCategory = (category: Omit<Category, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...category,id,order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});return id};
 
   const updateCategory=(id:string,patch:Partial<Omit<Category,"id">>)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,"update",previous,next):s});
   const archiveCategory=(id:string,archived:boolean)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,archived}:undefined;return next?addAudit({...s,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,archived?"archive":"restore",previous,next):s});
@@ -267,7 +266,7 @@ export function useFinance() {
   const setCategoryExpenseKind = (id: string, expenseKind: "fixed" | "variable") =>
     setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
 
-  const addEvent=(event:Omit<FinancialEvent,"id"|"createdAt"|"status">)=>setState(s=>{let categories=s.categories;let categoryId=event.categoryId;const existing=categories.find(item=>item.name.toLocaleLowerCase("ru-RU")==="события");if(!categoryId){if(existing)categoryId=existing.id;else{categoryId=crypto.randomUUID();categories=[...categories,{id:categoryId,name:"События",type:"expense" as const,icon:"🗓️",color:"#6D5DFC",order:categories.length}]}}const created={...event,categoryId,id:crypto.randomUUID(),status:"active" as const,createdAt:new Date().toISOString()};return addAudit({...s,categories,events:[...(s.events??[]),created]},"event",created.id,"create",undefined,created)});
+  const addEvent=(event:Omit<FinancialEvent,"id"|"createdAt"|"status">)=>{const id=crypto.randomUUID();setState(s=>{let categories=s.categories;let categoryId=event.categoryId;const existing=categories.find(item=>item.name.toLocaleLowerCase("ru-RU")==="события");if(!categoryId){if(existing)categoryId=existing.id;else{categoryId=crypto.randomUUID();categories=[...categories,{id:categoryId,name:"События",type:"expense" as const,icon:"🗓️",color:"#6D5DFC",order:categories.length}]}}const created={...event,categoryId,id,status:"active" as const,createdAt:new Date().toISOString()};return addAudit({...s,categories,events:[...(s.events??[]),created]},"event",created.id,"create",undefined,created)});return id};
   const updateEvent=(id:string,patch:Partial<Pick<FinancialEvent,"name"|"date"|"description"|"categoryId">>)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,"update",previous,next):s});
   const archiveEvent=(id:string,archived:boolean)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,status:archived?"archived" as const:"active" as const}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,archived?"archive":"restore",previous,next):s});
   const deleteEvent=(id:string)=>setState(s=>({...s,events:(s.events??[]).filter(item=>item.id!==id),transactions:s.transactions.map(item=>item.eventId===id?{...item,eventId:undefined}:item)}));
@@ -321,8 +320,7 @@ export function useFinance() {
   const setReserveAccountIds = (reserveAccountIds: string[]) =>
     setState(s => ({ ...s, reserveAccountIds }));
 
-  const addForecast = (forecast: Omit<Forecast, "id">) =>
-    setState(s => {const created={...forecast,id:crypto.randomUUID()};return addAudit({...s,forecasts:[created,...s.forecasts]},"forecast",created.id,"create",undefined,created)});
+  const addForecast = (forecast: Omit<Forecast, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...forecast,id};return addAudit({...s,forecasts:[created,...s.forecasts]},"forecast",created.id,"create",undefined,created)});return id};
 
   const resolveForecastOccurrence=(forecastId:string,occurrenceDate:string,action:"completed"|"skipped"|"postponed",actualAmount?:number,actualDate?:string)=>setState(s=>{const forecast=s.forecasts.find(item=>item.id===forecastId);const existing=forecast?.occurrenceActions?.find(item=>item.occurrenceDate===occurrenceDate);if(!forecast||(existing&&existing.action!=="postponed"))return s;let transactionId:string|undefined;let transactions=s.transactions;if(action==="completed"){const account=s.accounts.find(item=>item.id===forecast.accountId);if(!account)return s;transactionId=crypto.randomUUID();const amount=actualAmount??forecast.amount;const date=actualDate??existing?.actualDate??occurrenceDate;const exchangeRate=rateToRub(account.currency,date,s.exchangeRates)??1;const transaction=normalizeTransaction({id:transactionId,type:forecast.type,amount,baseAmount:amount*exchangeRate,accountId:forecast.accountId,categoryId:forecast.categoryId,date,title:forecast.comment,comment:"Создано из повторяющегося прогноза"},s.accounts);transactions=[transaction,...transactions]}
     const decision={id:existing?.id??crypto.randomUUID(),occurrenceDate,action,actualAmount,actualDate:actualDate??existing?.actualDate,transactionId,createdAt:new Date().toISOString()};const next={...forecast,occurrenceActions:[...(forecast.occurrenceActions??[]).filter(item=>item.occurrenceDate!==occurrenceDate),decision]};return addAudit({...s,transactions,forecasts:s.forecasts.map(item=>item.id===forecastId?next:item)},"forecast",forecastId,"update",forecast,next,action==="completed"?"Создана фактическая операция":action==="postponed"?"Событие перенесено":"Событие пропущено")});
@@ -436,6 +434,7 @@ export function useFinance() {
     const safety=createBackup(state);let old:FinanceBackup[]=[];try{const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))old=parsed}catch{old=[]}localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...old].slice(0,3)));
     const next=normalizeState(mode==="replace"?backupToState(backup):mergeBackup(state,backup));setState(addAudit(next,"backup",backup.exportedAt,"import",undefined,{mode,exportedAt:backup.exportedAt},mode==="replace"?"Замена данных":"Объединение данных"));
   };
+  const importTransactions=(plan:TransactionImportPlan)=>setState(s=>addAudit(applyTransactionImport(s,plan),"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,accounts:plan.accounts.length,categories:plan.categories.length,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV"));
 
   const clearFinancialData = async () => {
     localStorage.removeItem(LOCAL_BACKUPS_KEY);
@@ -528,6 +527,7 @@ export function useFinance() {
     exportCsv,
     exportBackup,
     importBackup
+    ,importTransactions
     ,clearFinancialData
     ,setChatMessages
     ,deleteChatMessage

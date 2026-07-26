@@ -1,8 +1,9 @@
 import { PendingOperation, PendingOperationFields } from "../types/operations";
 
 const REQUIRED_FIELDS: Record<PendingOperation["operationType"], Array<keyof PendingOperationFields>> = {
-  expense: ["amount", "currency", "accountId", "categoryId", "operationDate"],
-  income: ["amount", "currency", "accountId", "categoryId", "operationDate"],
+  expense: ["amount", "currency", "accountId", "operationDate"],
+  income: ["amount", "currency", "accountId", "operationDate"],
+  reimbursement:["amount","currency","accountId","linkedExpenseId","operationDate"],
   transfer: ["amount", "currency", "accountId", "destinationAccountId", "operationDate"],
   investment_buy: ["assetSymbol", "totalAmount", "paymentCurrency", "accountId", "operationDate"],
   investment_sell: ["assetSymbol", "totalAmount", "paymentCurrency", "accountId", "operationDate"],
@@ -21,6 +22,7 @@ export const MISSING_FIELD_LABELS: Record<string, string> = {
   categoryId: "категория",
   operationDate: "дата",
   assetSymbol: "актив"
+  ,linkedExpenseId:"исходный расход"
 };
 
 export function validatePendingOperation(operation: PendingOperation) {

@@ -54,18 +54,22 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
           direction: "out"
         }]
       });
+    } else if(operation.operationType==="investment_sell"){
+      if(!fields.assetId||!fields.totalAmount||!fields.accountId||!fields.operationDate||!actions.sellInvestmentAsset)return{ok:false,message:"Не хватает актива, суммы или счёта для продажи.",operation};
+      const currency=fields.paymentCurrency??fields.currency??"RUB";actions.sellInvestmentAsset(fields.assetId,{saleAmount:fields.totalAmount,saleCommission:fields.feeAmount??0,saleCurrency:currency,saleCommissionCurrency:fields.feeCurrency??currency,saleExchangeRate:1,saleCommissionExchangeRate:1,saleAccountExchangeRate:1,saleAccountAmount:fields.totalAmount-(fields.feeAmount??0),saleBaseAmount:fields.totalAmount-(fields.feeAmount??0),saleAccountId:fields.accountId,saleDate:fields.operationDate,saleComment:fields.comment,saleQuantity:fields.quantity});
     } else {
       if (!fields.amount || !fields.accountId || !fields.operationDate) {
         return { ok: false, message: "Не хватает данных для сохранения операции.", operation };
       }
 
       repository.addTransaction({
-        type: operation.operationType === "income" ? "income" : operation.operationType === "transfer" ? "transfer" : "expense",
+        type: operation.operationType === "income" ? "income" : operation.operationType === "reimbursement"?"reimbursement":operation.operationType === "transfer" ? "transfer" : "expense",
         amount: fields.amount,
         baseAmount: fields.amount,
         accountId: fields.accountId,
         destinationAccountId: fields.destinationAccountId,
         categoryId: fields.categoryId,
+        linkedExpenseId:fields.linkedExpenseId,
         title: fields.comment,
         date: fields.operationDate,
         comment: fields.comment,
@@ -82,7 +86,7 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
 
 function buildMoneyParts(operation: PendingOperation) {
   const fields = operation.fields;
-  const direction: OperationPart["direction"] = operation.operationType === "income" ? "in" : "out";
+  const direction: OperationPart["direction"] = operation.operationType === "income"||operation.operationType==="reimbursement" ? "in" : "out";
   const parts: OperationPart[] = [{
     id: crypto.randomUUID(),
     operationGroupId: operation.id,

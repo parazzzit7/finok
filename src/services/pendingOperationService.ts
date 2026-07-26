@@ -72,7 +72,8 @@ function resolveIntent(pending: PendingOperation | null, parsed: ChatParseResult
 function toOperationType(intent: OperationIntent): PendingOperation["operationType"] {
   if (intent === "crypto_buy") return "investment_buy";
   if (intent === "crypto_sell") return "investment_sell";
-  if(intent==="refund"||intent==="dividend"||intent==="coupon")return "income";
+  if(intent==="refund")return "reimbursement";
+  if(intent==="dividend"||intent==="coupon")return "income";
   if(intent==="tax"||intent==="loan_repayment"||intent==="adjustment")return "expense";
   if(intent==="deposit_contribution")return "transfer";
   return intent;
