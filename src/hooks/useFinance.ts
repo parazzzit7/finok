@@ -434,7 +434,7 @@ export function useFinance() {
     const safety=createBackup(state);let old:FinanceBackup[]=[];try{const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))old=parsed}catch{old=[]}localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...old].slice(0,3)));
     const next=normalizeState(mode==="replace"?backupToState(backup):mergeBackup(state,backup));setState(addAudit(next,"backup",backup.exportedAt,"import",undefined,{mode,exportedAt:backup.exportedAt},mode==="replace"?"Замена данных":"Объединение данных"));
   };
-  const importTransactions=(plan:TransactionImportPlan)=>setState(s=>addAudit(applyTransactionImport(s,plan),"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,accounts:plan.accounts.length,categories:plan.categories.length,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV"));
+  const importTransactions=(plan:TransactionImportPlan)=>setState(s=>addAudit(applyTransactionImport(s,plan),"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,adjustments:plan.adjustments.length,accounts:plan.accounts.length,categories:plan.categories.length,recognized:plan.recognizedRows,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV/TSV"));
 
   const clearFinancialData = async () => {
     localStorage.removeItem(LOCAL_BACKUPS_KEY);
