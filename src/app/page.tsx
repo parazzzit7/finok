@@ -37,6 +37,8 @@ import { parseWithAi } from "@/services/aiChatService";
 import { chooseChatRoute, type ChatRoute } from "@/services/chatRouting";
 import { parseReceipt } from "@/services/receiptService";
 import { EventManager } from "@/components/EventManager";
+import { useMarketQuotes } from "@/hooks/useMarketQuotes";
+import { exchangeName } from "@/lib/quotes";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 const OVERVIEW_MODE_WIDGETS: Record<OverviewMode, DashboardWidgetId[]> = {
@@ -50,6 +52,7 @@ function overviewModeWidgets(mode: OverviewMode) { return OVERVIEW_MODE_WIDGETS[
 
 export default function Home() {
   const finance = useFinance();
+  const marketQuotes=useMarketQuotes(finance.state.portfolio,finance.updateInvestmentPrice);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [transactionView,setTransactionView]=useState<"operations"|"events">("operations");
   const [initialEventId,setInitialEventId]=useState<string|undefined>();
@@ -296,6 +299,7 @@ export default function Home() {
             onBuyAsset={() => setShowPortfolioForm(true)}
             onSellAsset={setSellingAssetId}
             onPriceAsset={setPricingAssetId}
+            marketQuotes={marketQuotes}
           />
         )}
 
@@ -518,6 +522,7 @@ function Accounts({
   onBuyAsset,
   onSellAsset
   ,onPriceAsset
+  ,marketQuotes
 }: {
   finance: ReturnType<typeof useFinance>;
   onAdd: () => void;
@@ -526,6 +531,7 @@ function Accounts({
   onBuyAsset: () => void;
   onSellAsset: (id: string) => void;
   onPriceAsset: (id: string) => void;
+  marketQuotes:ReturnType<typeof useMarketQuotes>;
 }) {
   const [subTab, setSubTab] = useState<"active" | "portfolio" | "products" | "archive">("active");
   const [reconcileAccountId,setReconcileAccountId]=useState<string|null>(null);
@@ -583,7 +589,7 @@ function Accounts({
 
       {subTab === "products" && <Products finance={finance} onAdd={onAddProduct} />}
 
-      {subTab === "portfolio" && <Portfolio finance={finance} onBuy={onBuyAsset} onSell={onSellAsset} onPrice={onPriceAsset} />}
+      {subTab === "portfolio" && <Portfolio finance={finance} onBuy={onBuyAsset} onSell={onSellAsset} onPrice={onPriceAsset} marketQuotes={marketQuotes}/>}
 
       {subTab === "archive" && (
         <section className="panel">
@@ -841,12 +847,15 @@ function Portfolio({
   onBuy,
   onSell
   ,onPrice
+  ,marketQuotes
 }: {
   finance: ReturnType<typeof useFinance>;
   onBuy: () => void;
   onSell: (id: string) => void;
   onPrice: (id: string) => void;
+  marketQuotes:ReturnType<typeof useMarketQuotes>;
 }) {
+  useEffect(()=>{void marketQuotes.refresh(false)},[]);
   const [portfolioView, setPortfolioView] = useState<"overview" | "assets">("overview");
   const [assetTab, setAssetTab] = useState<PortfolioAssetType|"all">("all");
   const [statusTab, setStatusTab] = useState<"open" | "sold">("open");
@@ -880,6 +889,7 @@ function Portfolio({
       {portfolioView === "overview" && <PortfolioOverview portfolio={(finance.state.showArchivedData ? finance.state.portfolio : finance.state.portfolio.filter(asset => !finance.state.accounts.find(account => account.id === asset.purchaseAccountId)?.archived && (!asset.saleAccountId || !finance.state.accounts.find(account => account.id === asset.saleAccountId)?.archived))).filter(asset=>asset.recordStatus!=="cancelled")} />}
       {portfolioView === "assets" && <>
       <div className="asset-filter-bar"><div><strong>{assetTab==="all"?"Все активы":portfolioTabs.find(item=>item.value===assetTab)?.label}</strong><small>{statusTab==="open"?"В портфеле":"Проданные"}</small></div><button className="small-button" onClick={()=>setShowAssetFilters(true)}><SlidersHorizontal size={16}/> Фильтр</button></div>
+      <div className="quote-refresh-bar"><span>{marketQuotes.loading?"Загружаем котировки…":marketQuotes.error??"Котировки обновляются автоматически"}</span><button className="small-button" disabled={marketQuotes.loading} onClick={()=>void marketQuotes.refresh(true)}>{marketQuotes.loading?"Обновление…":"Обновить котировки"}</button></div>
 
       <div className="summary-grid">
         <article className="summary primary-card">
@@ -924,6 +934,7 @@ function Portfolio({
                     <div>
                       <strong>{asset.name}</strong>
                       <small>{portfolioAssetTypeLabel(asset.assetType)} · {asset.status === "open" ? "В портфеле" : "Продан"}</small>
+                      <small>{exchangeName(asset.exchangeId)}{asset.ticker?` · ${asset.ticker}`:""}</small>
                       {asset.recordStatus==="cancelled"&&<small className="cancelled-label">Отменён · {asset.cancellation?.effectiveDate} · {asset.cancellation?.reason}</small>}
                       {asset.status === "sold" && asset.saleDate && <small>продажа {formatDate(asset.saleDate)}</small>}
                     </div>
@@ -991,10 +1002,11 @@ function Portfolio({
                       <><div>
                         <span>Статус</span>
                         <b>В портфеле</b>
-                      </div><div><span>Осталось</span><b>{asset.quantity !== undefined ? formatQuantity(remainingQuantity) : "Вся позиция"}</b></div><div><span>Текущая стоимость</span><b>{currentValue !== undefined ? formatMoney(currentValue) : "Укажите цену"}</b></div></>
+                      </div><div><span>Осталось</span><b>{asset.quantity !== undefined ? formatQuantity(remainingQuantity) : "Вся позиция"}</b></div><div><span>Текущая цена</span><b>{asset.currentPrice!==undefined?formatMoney(asset.currentPrice,asset.currentPriceCurrency??asset.currency):"Укажите цену"}</b></div><div><span>Изменение</span><b className={(asset.currentPriceChange??0)>=0?"income":"expense"}>{asset.currentPriceChange===undefined?"—":`${asset.currentPriceChange>=0?"+":""}${asset.currentPriceChange.toFixed(2)}%`}</b></div><div><span>Текущая стоимость</span><b>{currentValue !== undefined ? formatMoney(currentValue) : "Укажите цену"}</b></div><div><span>Обновлено</span><b>{asset.currentPriceUpdatedAt?new Date(asset.currentPriceUpdatedAt).toLocaleString("ru-RU"):"—"}</b></div><div><span>Источник</span><b>{asset.quoteSource==="t-invest"?"T‑Инвестиции":asset.quoteSource==="moex"?"MOEX ISS":"Ручная цена"}</b></div></>
                     )}
                   </div>
                   {asset.comment && <small className="product-comment">{asset.comment}</small>}
+                  {asset.quoteError&&<div className="quote-error">Не удалось обновить: {asset.quoteError} Последняя сохранённая цена оставлена без изменений.</div>}
                   <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="investment"&&event.entityId===asset.id)}/>
                   <div className="portfolio-actions">
                     {asset.status === "open" && asset.recordStatus!=="cancelled" && <button className="small-button" onClick={() => onSell(asset.id)}>Продать</button>}

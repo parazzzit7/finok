@@ -1,8 +1,9 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { Account, PortfolioAssetType } from "@/lib/types";
+import { Account, ExchangeId, PortfolioAssetType, QuoteProviderPreference } from "@/lib/types";
 import { convertViaRub, formatMoney } from "@/lib/money";
+import { EXCHANGES } from "@/lib/quotes";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -38,6 +39,11 @@ type Props = {
     currency: string;
     purchaseDate: string;
     comment?: string;
+    exchangeId?: ExchangeId;
+    ticker?: string;
+    isin?: string;
+    figi?: string;
+    quoteProvider?: QuoteProviderPreference;
   }) => void;
   onClose: () => void;
 };
@@ -56,6 +62,11 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
   const [accountRate, setAccountRate] = useState(accounts[0]?.currency === "RUB" ? "1" : "");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [comment, setComment] = useState("");
+  const [exchangeId,setExchangeId]=useState<ExchangeId|"">("");
+  const [ticker,setTicker]=useState("");
+  const [isin,setIsin]=useState("");
+  const [figi,setFigi]=useState("");
+  const [quoteProvider,setQuoteProvider]=useState<QuoteProviderPreference>("auto");
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -88,6 +99,7 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
       currency,
       purchaseDate: date,
       comment: comment.trim() || undefined
+      ,exchangeId:exchangeId||undefined,ticker:ticker.trim().toUpperCase()||undefined,isin:isin.trim().toUpperCase()||undefined,figi:figi.trim()||undefined,quoteProvider
     });
     onClose();
   }
@@ -127,6 +139,24 @@ export function PortfolioPurchaseForm({ accounts, onSubmit, onClose }: Props) {
         <label>Название
           <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Например: AAPL, ОФЗ, BTC, USD, золото" />
         </label>
+
+        <div className="form-grid">
+          <label>Торговая площадка
+            <select value={exchangeId} onChange={e=>setExchangeId(e.target.value as ExchangeId|"")}><option value="">Не выбрана</option>{EXCHANGES.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
+          </label>
+          <label>Тикер
+            <input value={ticker} onChange={e=>setTicker(e.target.value)} placeholder="Например, SBER" autoCapitalize="characters"/>
+          </label>
+          <label>ISIN
+            <input value={isin} onChange={e=>setIsin(e.target.value)} placeholder="Необязательно" autoCapitalize="characters"/>
+          </label>
+          <label>FIGI
+            <input value={figi} onChange={e=>setFigi(e.target.value)} placeholder="Необязательно"/>
+          </label>
+          <label>Источник котировок
+            <select value={quoteProvider} onChange={e=>setQuoteProvider(e.target.value as QuoteProviderPreference)}><option value="auto">Автоматически</option><option value="t-invest">T‑Инвестиции</option><option value="moex">MOEX ISS</option></select>
+          </label>
+        </div>
 
         <div className="form-grid">
           <label>Сумма покупки ({currency})

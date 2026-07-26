@@ -383,7 +383,7 @@ export function useFinance() {
       })
     }));
 
-  const updateInvestmentPrice = (id: string, price: { currentPrice: number; currentPriceCurrency: string; currentPriceExchangeRate: number; currentPriceUpdatedAt: string }) =>
+  const updateInvestmentPrice = (id: string, price: Partial<InvestmentAsset>) =>
     setState(s=>{const previous=s.portfolio.find(a=>a.id===id);const next=previous?{...previous,...price}:undefined;return next?addAudit({...s,portfolio:s.portfolio.map(a=>a.id===id?next:a)},"investment",id,"update",previous,next,"Изменение текущей цены"):s});
 
   const deleteInvestmentAsset = (id: string, reason = "Отмена инвестиционной записи") =>
@@ -635,6 +635,7 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
     currentPriceCurrency: asset.currentPriceCurrency,
     currentPriceExchangeRate: asset.currentPriceExchangeRate,
     currentPriceUpdatedAt: asset.currentPriceUpdatedAt,
+    currentPriceChange:asset.currentPriceChange,exchangeId:asset.exchangeId,ticker:asset.ticker,isin:asset.isin,figi:asset.figi,providerInstrumentId:asset.providerInstrumentId,quoteProvider:asset.quoteProvider??"auto",quoteSource:asset.quoteSource,quoteError:asset.quoteError,
     sales: legacySales,
     saleAmount: asset.saleAmount,
     saleCommission: asset.saleCommission,

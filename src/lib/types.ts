@@ -206,6 +206,15 @@ export type InvestmentAsset = {
   currentPriceCurrency?: string;
   currentPriceExchangeRate?: number;
   currentPriceUpdatedAt?: string;
+  currentPriceChange?: number;
+  exchangeId?: ExchangeId;
+  ticker?: string;
+  isin?: string;
+  figi?: string;
+  providerInstrumentId?: string;
+  quoteProvider?: QuoteProviderPreference;
+  quoteSource?: QuoteProviderId;
+  quoteError?: string;
   sales?: InvestmentSale[];
   saleAmount?: number;
   saleCommission?: number;
@@ -226,6 +235,10 @@ export type InvestmentAsset = {
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
 };
+
+export type ExchangeId = "MOEX" | "SPB" | "NYSE" | "NASDAQ" | "LSE" | "EURONEXT" | "XETRA" | "HKEX" | "SSE" | "SZSE" | "TSE_JPX";
+export type QuoteProviderId = "t-invest" | "moex";
+export type QuoteProviderPreference = "auto" | QuoteProviderId;
 
 export type InvestmentSale = {
   id: string;
