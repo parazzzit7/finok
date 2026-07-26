@@ -2206,7 +2206,7 @@ function Transactions({
 
           return (
             <div className={`transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":tx.recordStatus==="refunded"?" refunded-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
-              <span className="transaction-icon">{tx.type === "transfer" ? "↔️" : category?.icon ?? "💰"}</span>
+              <span className="transaction-icon" style={category?.color?{background:`${category.color}20`,color:category.color}:undefined}>{tx.type === "transfer" ? "↔️" : category?.icon ?? "💰"}</span>
               <div className="transaction-main">
                 <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : category?.name ?? "Без категории")}</strong>
                 <small>{tx.date}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>

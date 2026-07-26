@@ -7,6 +7,7 @@ import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
 import { loadDeviceState, saveDeviceState } from "@/lib/deviceStorage";
+import { defaultCategoryColor, defaultCategoryIcon } from "@/lib/categoryAppearance";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -517,7 +518,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
 
   return {
     accounts,
-    categories: (state.categories ?? seedState.categories).map((category,index)=>({...category,order:category.order??index,archived:category.archived??false})),
+    categories: (state.categories ?? seedState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false})),
     transactions: (state.transactions ?? []).map(tx => normalizeTransaction(tx, accounts)),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],

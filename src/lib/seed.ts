@@ -9,11 +9,11 @@ export const seedState: FinanceState = {
     { id: "card", name: "Основная карта", type: "debit", currency: "RUB", initialBalance: 68000, icon: "💳" }
   ],
   categories: [
-    { id: "salary", name: "Зарплата", type: "income", icon: "💼" },
-    { id: "food", name: "Еда", type: "expense", icon: "🍔" },
-    { id: "transport", name: "Транспорт", type: "expense", icon: "🚕" },
-    { id: "home", name: "Дом", type: "expense", icon: "🏠" },
-    { id: "fun", name: "Развлечения", type: "expense", icon: "🎮" }
+    { id: "salary", name: "Зарплата", type: "income", icon: "💼", color: "#00A884" },
+    { id: "food", name: "Еда", type: "expense", icon: "🍔", color: "#6D5DFC" },
+    { id: "transport", name: "Транспорт", type: "expense", icon: "🚕", color: "#4C9AFF" },
+    { id: "home", name: "Дом", type: "expense", icon: "🏠", color: "#FF9F43" },
+    { id: "fun", name: "Развлечения", type: "expense", icon: "🎮", color: "#9B59B6" }
   ],
   transactions: [
     {
