@@ -20,14 +20,14 @@ export type FinanceBackup = {
   categorizationRules?: FinanceState["categorizationRules"];
   scenarios?: FinanceState["scenarios"];
   chatMessages?: NonNullable<FinanceState["chatMessages"]>;
-  settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds">;
+  settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds" | "chatDefaults">;
 };
 
 type ValidationResult = { ok: true; backup: FinanceBackup } | { ok: false; errors: string[] };
 const collections = ["accounts", "operations", "investments", "budgets", "goals", "forecasts", "products", "categories", "exchangeRates"] as const;
 
 export function createBackup(state: FinanceState): FinanceBackup {
-  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios,chatMessages:state.chatMessages??[], settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds } };
+  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios,chatMessages:state.chatMessages??[], settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds, chatDefaults: state.chatDefaults } };
 }
 
 export function validateBackup(input: unknown): ValidationResult {
@@ -54,6 +54,7 @@ export function validateBackup(input: unknown): ValidationResult {
   if(backup.categorizationRules!==undefined)validateEntities(backup.categorizationRules,"categorizationRules",["id","name","categoryId"],errors,["priority"]);
   if(backup.scenarios!==undefined)validateEntities(backup.scenarios,"scenarios",["id","name","kind","createdAt"],errors);
   if (!Array.isArray(backup.settings.hiddenDashboardWidgets) || typeof backup.settings.showArchivedData !== "boolean" || typeof backup.settings.baseCurrency !== "string" || !Array.isArray(backup.settings.reserveAccountIds)) errors.push("Настройки имеют некорректную структуру.");
+  if (backup.settings.chatDefaults !== undefined && (typeof backup.settings.chatDefaults.currency !== "string" || (backup.settings.chatDefaults.accountId !== undefined && typeof backup.settings.chatDefaults.accountId !== "string"))) errors.push("Настройки чата имеют некорректную структуру.");
   const accountIds = new Set(backup.accounts.map(item => item.id));
   const categoryIds = new Set(backup.categories.map(item=>item.id));
   backup.operations.forEach((item, index) => { if (!accountIds.has(item.accountId)) errors.push(`operations[${index}] ссылается на отсутствующий счёт ${item.accountId}.`);if(item.destinationAccountId&&!accountIds.has(item.destinationAccountId))errors.push(`operations[${index}] содержит отсутствующий счёт назначения.`);if(item.categoryId&&!categoryIds.has(item.categoryId))errors.push(`operations[${index}] содержит отсутствующую категорию.`);if(item.parts!==undefined){if(!Array.isArray(item.parts))errors.push(`operations[${index}].parts должен быть массивом.`);else{validateEntities(item.parts,`operations[${index}].parts`,["id","accountId","currency","direction"],errors,["amount","exchangeRate","baseAmount"]);item.parts.forEach(part=>{if(!accountIds.has(part.accountId))errors.push(`operations[${index}].parts содержит отсутствующий счёт.`)})}} });

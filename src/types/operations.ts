@@ -103,6 +103,8 @@ export type ChatContext = {
   knownAssets: InvestmentAsset[];
   currentDate: Date;
   timeZone: string;
+  defaultAccountId?: string;
+  defaultCurrency?: string;
 };
 
 export type OperationCommitActions = {

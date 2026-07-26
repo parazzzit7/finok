@@ -5,7 +5,8 @@ import { resolveOperationDate } from "./dateResolver";
 import { normalizeCurrency, normalizeText, parseNumberLike } from "./textUtils";
 import { isCancellationText, isConfirmationText } from "./pendingOperationService";
 
-const NUMBER_TOKEN = String.raw`(?:\d[\d\s]*(?:[,.]\d+)?|[а-я]+)`;
+const NUMBER_WORD = String.raw`(?:ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать|тринадцать|четырнадцать|пятнадцать|шестнадцать|семнадцать|восемнадцать|девятнадцать|двадцать|тридцать|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|сто|двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|тысяч(?:а|и)?|миллион(?:а|ов)?)`;
+const NUMBER_TOKEN = String.raw`(?:\d[\d\s]*(?:[,.]\d+)?|${NUMBER_WORD}(?:\s+${NUMBER_WORD}){0,5})`;
 
 export function parseChatOperationMessage(text: string, pending: PendingOperation | null, context: ChatContext): ChatParseResult {
   const normalized = normalizeText(text);
@@ -17,7 +18,9 @@ export function parseChatOperationMessage(text: string, pending: PendingOperatio
   const fields = extractFields(normalized, intent, context);
   const correctedFields = {
     ...resolveExtractedIds(fields.extractedFields, context),
-    ...extractCorrections(normalized, context)
+    ...extractCorrections(normalized, context),
+    ...explicitDefaultOverrides(fields),
+    ...defaultResolvedIds(fields.extractedFields, context)
   };
 
   return {
@@ -44,6 +47,8 @@ function detectIntent(text: string): OperationIntent {
   if (/(продал|продала).*(акци|облигац|фонд)/.test(text)) return "investment_sell";
   if (/(купил|купила|обменял|обменяла).*(\$|usd|доллар|€|eur|евро|юан|cny|тенге|kzt)/.test(text)) return "currency_buy";
   if (/(перевел|перевела|перевод|перекинул|перекинула)/.test(text)) return "transfer";
+  if (/(снял|сняла|снятие).*(налич|банкомат)/.test(text)) return "cash_withdrawal";
+  if (/(внес|внесла|положил|положила).*(налич|карт|счет|счёт)/.test(text)) return "cash_deposit";
   if (/(получил|получила|заработал|заработала|пришло|зачислили|доход|зарплат|аванс|пополн)/.test(text)) return "income";
   if (/(долг|одолжил|одолжила|занял|заняла)/.test(text)) return "debt";
   return "expense";
@@ -59,6 +64,9 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
     extractedFields.operationDate = date.date;
     explicitlyMentionedFields.push("operationDate");
     confidence.operationDate = 0.95;
+  } else {
+    extractedFields.operationDate = formatLocalDate(context.currentDate);
+    confidence.operationDate = 0.7;
   }
 
   const category = resolveCategory(text, context.categories, intent);
@@ -74,6 +82,9 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
     extractedFields.accountName = account.account.name;
     explicitlyMentionedFields.push("accountName");
     confidence.accountName = 0.9;
+  } else if(context.defaultAccountId) {
+    const fallback=context.accounts.find(item=>item.id===context.defaultAccountId&&!item.archived);
+    if(fallback){extractedFields.accountName=fallback.name;confidence.accountName=0.7}
   }
 
   const destinationQuery = extractDestinationAccountQuery(text);
@@ -119,6 +130,9 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
       extractedFields.currency = mentionedCurrency;
       explicitlyMentionedFields.push("currency");
       confidence.currency = 0.8;
+    } else if(!total.currency&&!mentionedCurrency&&context.defaultCurrency) {
+      extractedFields.currency=context.defaultCurrency;
+      confidence.currency=0.7;
     }
     const quantity = extractQuantity(text);
     if (quantity !== undefined) {
@@ -129,7 +143,7 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
     const fee = extractFee(text);
     if (fee.amount !== undefined) {
       extractedFields.feeAmount = fee.amount;
-      extractedFields.feeCurrency = fee.currency ?? total.currency;
+      extractedFields.feeCurrency = fee.currency ?? total.currency ?? context.defaultCurrency;
       explicitlyMentionedFields.push("feeAmount");
       confidence.feeAmount = 0.9;
     }
@@ -150,11 +164,18 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
       extractedFields.currency = mentionedCurrency;
       explicitlyMentionedFields.push("currency");
       confidence.currency = 0.8;
+    } else if(!amount.currency&&!mentionedCurrency&&context.defaultCurrency) {
+      extractedFields.currency=context.defaultCurrency;
+      confidence.currency=0.7;
     }
   }
 
   return { extractedFields, explicitlyMentionedFields: [...new Set(explicitlyMentionedFields)], confidence };
 }
+
+function defaultResolvedIds(fields:ChatParseResult["extractedFields"],context:ChatContext){const resolved:Record<string,unknown>={};if(!fields.accountName&&context.defaultAccountId&&context.accounts.some(item=>item.id===context.defaultAccountId&&!item.archived))resolved.accountId=context.defaultAccountId;return resolved}
+function formatLocalDate(date:Date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`}
+function explicitDefaultOverrides(fields:ReturnType<typeof extractFields>){const corrected:Record<string,unknown>={};if(fields.explicitlyMentionedFields.includes("operationDate"))corrected.operationDate=fields.extractedFields.operationDate;if(fields.explicitlyMentionedFields.includes("currency")){corrected.currency=fields.extractedFields.currency;corrected.paymentCurrency=fields.extractedFields.currency}return corrected}
 
 function extractCorrections(text: string, context: ChatContext) {
   const correctedFields: Record<string, unknown> = {};
@@ -264,13 +285,14 @@ function resolveCategory(text: string, categories: ChatContext["categories"], in
   const byName = available.find(category => text.includes(normalizeText(category.name)));
   if (byName) return byName;
 
-  const aliases: Record<string, string[]> = {
-    food: ["еда", "еду", "продукт", "кафе", "ресторан", "обед", "ужин"],
-    transport: ["транспорт", "такси", "метро", "автобус", "бензин"],
-    home: ["дом", "квартир", "аренд", "жкх", "коммунал"],
-    fun: ["развлеч", "кино", "игр", "театр"],
-    salary: ["зарплат", "аванс", "работ"]
-  };
-
-  return available.find(category => aliases[category.id]?.some(alias => text.includes(alias)));
+  const groups: Array<{names:string[];words:string[]}>= [
+    {names:["еда","продукты","кафе","рестораны"],words:["еда","еду","продукт","пятероч","перекрест","магнит","лавка","самокат","кафе","кофе","ресторан","обед","ужин","доставк"]},
+    {names:["транспорт","такси","автомобиль"],words:["транспорт","такси","яндекс go","метро","автобус","бензин","заправк","парковк"]},
+    {names:["дом","жилье","аренда","жкх"],words:["дом","квартир","аренд","жкх","коммунал","электрич","вода"]},
+    {names:["развлечения","досуг"],words:["развлеч","кино","игр","театр","концерт"]},
+    {names:["подписки"],words:["spotify","netflix","youtube","chatgpt","подписк"]},
+    {names:["зарплата","доход"],words:["зарплат","аванс","работ","преми"]}
+  ];
+  for(const group of groups){if(!group.words.some(word=>text.includes(word)))continue;const match=available.find(category=>group.names.some(name=>normalizeText(category.name).includes(name)));if(match)return match}
+  return undefined;
 }

@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 const SYSTEM_PROMPT = `Ты — финансовый парсер FinOK. Раздели сообщение на отдельные реальные финансовые операции и извлеки поля.
 Используй только названия счетов, категорий и активов из переданного контекста; не выдумывай их. Относительные даты вычисляй от currentDate в timeZone.
 Для покупки актива totalAmount — полная стоимость покупки, feeAmount — комиссия отдельно. Для обычной операции используй amount.
-Если поле не указано или неоднозначно, верни null. Всегда сохраняй исходную часть фразы в comment. Не создавай операции и не давай советов.`;
+Если пользователь не назвал счёт, валюту или дату, используй defaults. Для остальных неуказанных или неоднозначных полей верни null. Всегда сохраняй исходную часть фразы в comment. Не создавай операции и не давай советов.`;
 
 export async function POST(request: Request) {
   const key = process.env.OPENAI_API_KEY;
@@ -18,7 +18,9 @@ export async function POST(request: Request) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 18_000);
   try {
-    const models = [...new Set([process.env.OPENAI_CHAT_MODEL || "gpt-5.6-luna", process.env.OPENAI_FALLBACK_MODEL || "gpt-4o-mini"])];
+    const economyModel=process.env.OPENAI_ECONOMY_MODEL||process.env.OPENAI_CHAT_MODEL||"gpt-5.6-luna";
+    const premiumModel=process.env.OPENAI_PREMIUM_MODEL||"gpt-5.6-sol";
+    const models = [...new Set([body.tier==="premium"?premiumModel:economyModel, economyModel, process.env.OPENAI_FALLBACK_MODEL || "gpt-4o-mini"])];
     let response: Response | undefined;
     let selectedModel = models[0];
     for (const model of models) {

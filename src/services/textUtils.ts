@@ -30,16 +30,35 @@ export function parseNumberLike(value: string) {
     тринадцать: 13,
     четырнадцать: 14,
     пятнадцать: 15,
+    шестнадцать: 16,
+    семнадцать: 17,
+    восемнадцать: 18,
+    девятнадцать: 19,
     двадцать: 20,
     тридцать: 30,
     сорок: 40,
     пятьдесят: 50,
-    сто: 100
+    шестьдесят: 60,
+    семьдесят: 70,
+    восемьдесят: 80,
+    девяносто: 90,
+    сто: 100,
+    двести: 200,
+    триста: 300,
+    четыреста: 400,
+    пятьсот: 500,
+    шестьсот: 600,
+    семьсот: 700,
+    восемьсот: 800,
+    девятьсот: 900
   };
 
   if (words[normalized] !== undefined) return words[normalized];
   const numeric = Number(normalized.replace(/\s+/g, ""));
-  return Number.isFinite(numeric) ? numeric : undefined;
+  if (Number.isFinite(numeric)) return numeric;
+  const tokens=normalized.split(" ").filter(Boolean);let total=0;let group=0;let recognized=false;
+  for(const token of tokens){if(words[token]!==undefined){group+=words[token];recognized=true;continue}if(/^(тысяч|тысяча|тысячи)$/.test(token)){total+=(group||1)*1_000;group=0;recognized=true;continue}if(/^(миллион|миллиона|миллионов)$/.test(token)){total+=(group||1)*1_000_000;group=0;recognized=true;continue}return undefined}
+  return recognized?total+group:undefined;
 }
 
 export function normalizeCurrency(value?: string) {

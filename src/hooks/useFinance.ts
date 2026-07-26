@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { seedState } from "@/lib/seed";
-import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountType, AuditAction, Budget, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, ExchangeRate, FinanceState, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
@@ -287,6 +287,9 @@ export function useFinance() {
   const setBaseCurrency = (baseCurrency: string) =>
     setState(s => ({ ...s, baseCurrency }));
 
+  const setChatDefaults = (chatDefaults: ChatDefaults) =>
+    setState(s => ({ ...s, chatDefaults }));
+
   const upsertExchangeRate = (rate: Omit<ExchangeRate, "id">) =>
     setState(s => {
       const existing = s.exchangeRates.find(item => item.currency === rate.currency && item.date === rate.date);
@@ -479,6 +482,7 @@ export function useFinance() {
     showAllDashboardWidgets,
     setShowArchivedData,
     setBaseCurrency,
+    setChatDefaults,
     upsertExchangeRate,
     deleteExchangeRate,
     setReserveAccountIds,
@@ -530,7 +534,11 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     reconciliations: state.reconciliations ?? [],
     categorizationRules: state.categorizationRules ?? [],
     scenarios: state.scenarios ?? [],
-    chatMessages: (state.chatMessages ?? []).map(item=>({...item,createdAt:item.createdAt??new Date().toISOString()}))
+    chatMessages: (state.chatMessages ?? []).map(item=>({...item,createdAt:item.createdAt??new Date().toISOString()})),
+    chatDefaults: {
+      accountId: accounts.some(item=>item.id===state.chatDefaults?.accountId&&!item.archived) ? state.chatDefaults?.accountId : undefined,
+      currency: state.chatDefaults?.currency ?? state.baseCurrency ?? "RUB"
+    }
   };
 }
 

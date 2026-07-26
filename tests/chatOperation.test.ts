@@ -38,11 +38,12 @@ test("scenario 1: crypto purchase asks only account, then confirms", () => {
   assert.equal(second.status, "awaiting_confirmation");
 });
 
-test("scenario 2: expense keeps amount/category and asks account/date", () => {
+test("scenario 2: expense keeps amount/category and defaults date to today", () => {
   const first = applyMessage("Потратил 500 рублей на еду");
   assert.equal(first.fields.amount, 500);
   assert.equal(first.fields.categoryId, "food");
-  assert.deepEqual(first.missingFields.sort(), ["accountId", "operationDate"].sort());
+  assert.equal(first.fields.operationDate,"2026-07-23");
+  assert.deepEqual(first.missingFields, ["accountId"]);
 
   const second = applyMessage("С карты, сегодня", first);
   assert.equal(second.fields.accountId, "card");
@@ -63,7 +64,7 @@ test("scenario 4: amount is not lost while currency/account/date are added later
   const first = applyMessage("Купил TON за 150");
   assert.equal(first.fields.assetSymbol, "TON");
   assert.equal(first.fields.totalAmount, 150);
-  assert.deepEqual(first.missingFields.sort(), ["accountId", "operationDate", "paymentCurrency"].sort());
+  assert.deepEqual(first.missingFields.sort(), ["accountId", "paymentCurrency"].sort());
 
   const second = applyMessage("Рубли, основная карта, 5 июля", first);
   assert.equal(second.fields.totalAmount, 150);
@@ -115,4 +116,21 @@ test("scenario 7: repeated confirmation is idempotent", () => {
 test("recognizes financial semantics and amounts expressed in thousands",()=>{
   const dividend=parseChatOperationMessage("Получил дивиденды 80 тысяч на карту",null,context);assert.equal(dividend.intent,"dividend");assert.equal(dividend.extractedFields.amount,80000);
   const tax=parseChatOperationMessage("Заплатил налог 5 тысяч с карты",null,context);assert.equal(tax.intent,"tax");assert.equal(tax.extractedFields.amount,5000);
+});
+
+test("uses configured account, currency and today's date when omitted",()=>{
+  const withDefaults={...context,defaultAccountId:"card",defaultCurrency:"RUB"};
+  const parsed=parseChatOperationMessage("Потратил пятьсот на кофе",null,withDefaults);
+  const operation=mergePendingOperation(null,parsed);
+  assert.equal(operation.fields.amount,500);
+  assert.equal(operation.fields.accountId,"card");
+  assert.equal(operation.fields.currency,"RUB");
+  assert.equal(operation.fields.operationDate,"2026-07-23");
+  assert.equal(operation.fields.categoryId,"food");
+  assert.equal(operation.status,"awaiting_confirmation");
+});
+
+test("understands compound spoken numbers offline",()=>{
+  const parsed=parseChatOperationMessage("Потратил двадцать пять тысяч рублей на еду",null,{...context,defaultAccountId:"card"});
+  assert.equal(parsed.extractedFields.amount,25000);
 });

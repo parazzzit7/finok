@@ -7,6 +7,8 @@ export type AiParseRequest = {
   accounts: Array<{ id: string; name: string; currency: string }>;
   categories: Array<{ id: string; name: string; type: string }>;
   assets: Array<{ id: string; name: string; symbol?: string; assetType: string }>;
+  tier?: "economy" | "premium";
+  defaults?: { accountName?: string; currency?: string; operationDate: string };
 };
 
 type AiOperation = {
@@ -66,14 +68,18 @@ export const AI_OPERATION_SCHEMA = {
   }
 } as const;
 
-export function buildAiParseRequest(text: string, context: ChatContext): AiParseRequest {
+export function buildAiParseRequest(text: string, context: ChatContext, tier:"economy"|"premium"="economy"): AiParseRequest {
+  const defaultAccount=context.accounts.find(item=>item.id===context.defaultAccountId&&!item.archived);
+  const operationDate=`${context.currentDate.getFullYear()}-${String(context.currentDate.getMonth()+1).padStart(2,"0")}-${String(context.currentDate.getDate()).padStart(2,"0")}`;
   return {
     text,
     currentDate: context.currentDate.toISOString(),
     timeZone: context.timeZone,
     accounts: context.accounts.filter(item => !item.archived).map(item => ({ id: item.id, name: item.name, currency: item.currency })),
     categories: context.categories.filter(item => !item.archived).map(item => ({ id: item.id, name: item.name, type: item.type })),
-    assets: context.knownAssets.filter(item => item.status !== "sold").map(item => ({ id: item.id, name: item.name, assetType: item.assetType }))
+    assets: context.knownAssets.filter(item => item.status !== "sold").map(item => ({ id: item.id, name: item.name, assetType: item.assetType })),
+    tier,
+    defaults:{accountName:defaultAccount?.name,currency:context.defaultCurrency,operationDate}
   };
 }
 

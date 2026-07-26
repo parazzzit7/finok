@@ -258,6 +258,12 @@ export type FinanceState = {
   categorizationRules?: CategorizationRule[];
   scenarios?: Scenario[];
   chatMessages?: ChatMessage[];
+  chatDefaults?: ChatDefaults;
+};
+
+export type ChatDefaults = {
+  accountId?: string;
+  currency: string;
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "refund" | "import";
