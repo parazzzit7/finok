@@ -39,7 +39,7 @@ export function prepareTransactionImport(rows:Record<string,string>[],mapping:Im
   return{accounts:newAccounts,categories:categories.filter(item=>!state.categories.some(old=>old.id===item.id)),transactions,adjustments,issues,duplicates,sourceRows:rows.length,recognizedRows};
 }
 
-export function applyTransactionImport(state:FinanceState,plan:TransactionImportPlan):FinanceState{return{...state,accounts:[...state.accounts,...plan.accounts],categories:[...state.categories,...plan.categories],transactions:[...plan.transactions,...state.transactions],adjustments:[...(state.adjustments??[]),...plan.adjustments]}}
+export function applyTransactionImport(state:FinanceState,plan:TransactionImportPlan):FinanceState{const moneyOk=(plan as TransactionImportPlan&{moneyOk?:{reconciliation:Array<{ok:boolean}>}}).moneyOk;if(moneyOk&&!moneyOk.reconciliation.every(item=>item.ok))throw new Error("Импорт Money OK отменён: snapshot reconciliation не пройден.");return{...state,accounts:[...state.accounts,...plan.accounts],categories:[...state.categories,...plan.categories],transactions:[...plan.transactions,...state.transactions],adjustments:[...(state.adjustments??[]),...plan.adjustments]}}
 export function transactionFingerprint(tx:Pick<Transaction,"date"|"type"|"amount"|"accountId"|"destinationAccountId"|"title"|"comment">){return[tx.date,tx.type,round(tx.amount),tx.accountId,tx.destinationAccountId??"",normalize(tx.title??""),normalize(tx.comment??"")].join("|")}
 function value(row:Record<string,string>,column?:string){return column?row[column]??"":""}function optional(value:string){return value.trim()||undefined}
 function preserve(value:string){return value.trim()?value:undefined}

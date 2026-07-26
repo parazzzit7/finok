@@ -10,6 +10,7 @@ const ACCOUNT_TYPES: Array<{ value: AccountType; label: string; icon: string }> 
   { value: "savings", label: "Накопительный", icon: "💰" },
   { value: "deposit", label: "Вклад", icon: "🏦" },
   { value: "investment", label: "Инвестиции", icon: "📈" }
+  ,{ value: "other", label: "Другой счёт", icon: "👛" }
 ];
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];

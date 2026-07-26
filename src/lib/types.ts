@@ -1,5 +1,5 @@
 export type TransactionType = "income" | "expense" | "reimbursement" | "transfer" | "investment";
-export type AccountType = "cash" | "debit" | "credit" | "savings" | "deposit" | "investment";
+export type AccountType = "cash" | "debit" | "credit" | "savings" | "deposit" | "investment" | "other";
 export type ForecastRepeat = "once" | "weekly" | "monthly" | "yearly";
 export type FinancialProductType = "loan" | "deposit";
 export type InterestFrequency = "daily" | "monthly" | "yearly";
@@ -108,6 +108,11 @@ export type Transaction = {
   eventId?: string;
   relatedAccountIds?: string[];
   isEventSummary?: boolean;
+  importSource?: "moneyok" | string;
+  externalImportId?: string;
+  sourceFileHash?: string;
+  sourceRecordIndex?: number;
+  legacyCounterparty?: string;
 };
 
 export type TransactionRevision = {
