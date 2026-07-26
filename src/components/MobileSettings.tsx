@@ -5,15 +5,17 @@ import { Bell, Cloud, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import type { Forecast } from "@/lib/types";
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferences, requestNotificationPermission, scheduleForecastNotifications } from "@/lib/mobileNotifications";
 import { bytesLabel, CacheKind, CACHE_LABELS, selectedCacheKeys } from "@/lib/cacheManager";
+import { USER_DATA_LABELS, UserDataKind } from "@/lib/dataCleanup";
 
 const PREFS_KEY = "finok-notification-preferences-v1";
 
-export function MobileSettings({ forecasts, syncStatus, syncKey, onConfigureSync, onSync }: { forecasts: Forecast[]; syncStatus: string; syncKey: string; onConfigureSync: (key: string) => Promise<boolean>; onSync: () => Promise<void> }) {
+export function MobileSettings({ forecasts, syncStatus, syncKey, dataCounts, onConfigureSync, onSync, onClearUserData }: { forecasts: Forecast[]; syncStatus: string; syncKey: string; dataCounts:Record<UserDataKind,number>; onConfigureSync: (key: string) => Promise<boolean>; onSync: () => Promise<void>;onClearUserData:(kinds:UserDataKind[])=>void }) {
   const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   const [message, setMessage] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [code, setCode] = useState(syncKey);
   const [cacheKinds,setCacheKinds]=useState<CacheKind[]>(["quotes","temporary","suggestions","offline"]);const [cacheSizes,setCacheSizes]=useState<Record<CacheKind,number>>({quotes:0,temporary:0,suggestions:0,offline:0});
+  const [dataKinds,setDataKinds]=useState<UserDataKind[]>([]);
 
   useEffect(() => setCode(syncKey), [syncKey]);
   useEffect(()=>{void inspectCache().then(setCacheSizes)},[]);
@@ -58,6 +60,13 @@ export function MobileSettings({ forecasts, syncStatus, syncKey, onConfigureSync
     <section className="panel settings-panel danger-zone">
       <div className="panel-title"><div><h2><Trash2 size={20}/> Очистить кэш приложения</h2><small>Удаляются только безопасно восстанавливаемые данные</small></div></div><div className="cache-kind-list">{(Object.keys(CACHE_LABELS) as CacheKind[]).map(kind=><label key={kind}><input type="checkbox" checked={cacheKinds.includes(kind)} onChange={e=>setCacheKinds(value=>e.target.checked?[...value,kind]:value.filter(item=>item!==kind))}/><span><b>{CACHE_LABELS[kind]}</b><small>{bytesLabel(cacheSizes[kind])}</small></span></label>)}</div><p>Счета, операции, события, активы и настройки останутся без изменений.</p>
       <button className="clear-data-button" disabled={!cacheKinds.length} onClick={async()=>{if(!window.confirm("Очистить выбранные временные данные? Финансовые записи не будут затронуты."))return;await clearSelectedCache(cacheKinds);setCacheSizes(await inspectCache());setMessage("Выбранный кэш очищен. Пользовательские данные сохранены.")}}><Trash2 size={18}/> Очистить выбранное</button>
+    </section>
+    <section className="panel settings-panel danger-zone user-data-cleanup">
+      <div className="panel-title"><div><h2><Trash2 size={20}/> Удалить данные приложения</h2><small>Необратимое удаление выбранных пользовательских данных</small></div></div>
+      <div className="cache-kind-list">{(Object.keys(USER_DATA_LABELS) as UserDataKind[]).map(kind=><label key={kind}><input type="checkbox" checked={dataKinds.includes(kind)} onChange={e=>setDataKinds(value=>e.target.checked?[...value,kind]:value.filter(item=>item!==kind))}/><span><b>{USER_DATA_LABELS[kind]}</b><small>{dataCounts[kind]}</small></span></label>)}</div>
+      <div className="data-cleanup-actions"><button className="small-button" onClick={()=>setDataKinds(Object.keys(USER_DATA_LABELS) as UserDataKind[])}>Выбрать всё</button><button className="small-button" onClick={()=>setDataKinds([])}>Снять выбор</button></div>
+      <p>При удалении счетов также удаляются связанные операции, продукты, активы, прогнозы и цели. Перед очисткой рекомендуется экспортировать резервную копию.</p>
+      <button className="clear-data-button" disabled={!dataKinds.length} onClick={()=>{const labels=dataKinds.map(kind=>USER_DATA_LABELS[kind]).join(", ");if(!window.confirm(`Удалить без возможности восстановления: ${labels}?`))return;if(dataKinds.length===Object.keys(USER_DATA_LABELS).length&&!window.confirm("Вы выбрали ВСЕ данные FinOK. Подтвердить полный сброс?"))return;onClearUserData(dataKinds);setDataKinds([]);setMessage("Выбранные данные приложения удалены.")}}><Trash2 size={18}/> Удалить выбранные данные</button>
     </section>
   </>;
 }

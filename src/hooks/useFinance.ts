@@ -12,6 +12,7 @@ import { reimbursedExpenseAmount, remainingExpenseAmount, transactionBaseAmount 
 import { createDashboardSection, deleteDashboardSection, moveDashboardSection, normalizeDashboardSections } from "@/lib/dashboardSections";
 import { normalizeCalendarSettings } from "@/lib/calendarSettings";
 import { applyTransactionImport, TransactionImportPlan } from "@/lib/transactionImport";
+import { clearUserData, UserDataKind } from "@/lib/dataCleanup";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -460,6 +461,7 @@ export function useFinance() {
       ,chatMessages: []
     }));
   };
+  const clearSelectedUserData=(kinds:UserDataKind[])=>setState(current=>clearUserData(current,kinds));
 
   const setChatMessages = (messages: NonNullable<FinanceState["chatMessages"]> | ((current: NonNullable<FinanceState["chatMessages"]>) => NonNullable<FinanceState["chatMessages"]>)) =>
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
@@ -528,7 +530,7 @@ export function useFinance() {
     exportBackup,
     importBackup
     ,importTransactions
-    ,clearFinancialData
+    ,clearFinancialData,clearSelectedUserData
     ,setChatMessages
     ,deleteChatMessage
     ,clearChatMessages
