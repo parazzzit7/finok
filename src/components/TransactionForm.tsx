@@ -3,7 +3,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Account, Category, OperationPart, Transaction, TransactionType } from "@/lib/types";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, remainingExpenseAmount } from "@/lib/money";
 
 type DraftPart = {
   id: string;
@@ -18,6 +18,7 @@ type DraftPart = {
 type Props = {
   accounts: Account[];
   categories: Category[];
+  transactions: Transaction[];
   initialTransaction?: Transaction;
   initialAccountId?: string;
   initialType?: Exclude<TransactionType, "investment">;
@@ -33,11 +34,12 @@ type Props = {
     comment?: string;
     transferExchangeRate?: number;
     parts: OperationPart[];
+    linkedExpenseId?: string;
   }) => void;
   onClose: () => void;
 };
 
-export function TransactionForm({ accounts, categories, initialTransaction, initialAccountId, initialType: requestedType, onSubmit, onClose }: Props) {
+export function TransactionForm({ accounts, categories, transactions, initialTransaction, initialAccountId, initialType: requestedType, onSubmit, onClose }: Props) {
   const preferredAccount = accounts.find(account => account.id === initialAccountId) ?? accounts[0];
   const firstAccount = preferredAccount?.id ?? "";
   const secondAccount = accounts[1]?.id ?? firstAccount;
@@ -54,7 +56,7 @@ export function TransactionForm({ accounts, categories, initialTransaction, init
   const [type, setType] = useState<Exclude<TransactionType, "investment">>(initialType);
   const [parts, setParts] = useState<DraftPart[]>(
     initialParts?.filter(part => part.direction !== "in" || initialType !== "transfer") ?? [
-      { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: preferredAccount?.currency ?? "RUB", sourceRate: preferredAccount?.currency === "RUB" ? "1" : "", accountRate: preferredAccount?.currency === "RUB" ? "1" : "", direction: "out" }
+      { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: preferredAccount?.currency ?? "RUB", sourceRate: preferredAccount?.currency === "RUB" ? "1" : "", accountRate: preferredAccount?.currency === "RUB" ? "1" : "", direction: initialType === "income" || initialType === "reimbursement" ? "in" : "out" }
     ]
   );
   const [destinationPart, setDestinationPart] = useState<DraftPart>(
@@ -74,9 +76,13 @@ export function TransactionForm({ accounts, categories, initialTransaction, init
   const [title, setTitle] = useState(initialTransaction?.title ?? "");
   const [date, setDate] = useState(initialTransaction?.date ?? new Date().toISOString().slice(0, 10));
   const [comment, setComment] = useState(initialTransaction?.comment ?? "");
+  const reimbursableExpenses=useMemo(()=>transactions.filter(tx=>tx.type==="expense"&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&remainingExpenseAmount(tx,transactions)>0),[transactions]);
+  const [linkedExpenseId,setLinkedExpenseId]=useState(initialTransaction?.linkedExpenseId??reimbursableExpenses[0]?.id??"");
+  const linkedExpense=transactions.find(tx=>tx.id===linkedExpenseId);
+  const reimbursementLimit=linkedExpense?remainingExpenseAmount(linkedExpense,transactions.filter(tx=>tx.id!==initialTransaction?.id)):0;
 
   const filteredCategories = useMemo(
-    () => categories.filter(c => c.type === type && !c.archived),
+    () => categories.filter(c => c.type === (type === "reimbursement" ? "expense" : type) && !c.archived),
     [categories, type]
   );
 
@@ -103,12 +109,13 @@ export function TransactionForm({ accounts, categories, initialTransaction, init
 
   function addPart() {
     const account = accounts.find(item => item.id === firstAccount);
-    setParts(items => [...items, { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: account?.currency ?? "RUB", sourceRate: account?.currency === "RUB" ? "1" : "", accountRate: account?.currency === "RUB" ? "1" : "", direction: type === "income" ? "in" : "out" }]);
+    setParts(items => [...items, { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: account?.currency ?? "RUB", sourceRate: account?.currency === "RUB" ? "1" : "", accountRate: account?.currency === "RUB" ? "1" : "", direction: type === "income" || type === "reimbursement" ? "in" : "out" }]);
   }
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!normalizedParts.length || !baseAmount || baseAmount <= 0) return;
+    if(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit+0.000001))return;
     if (type === "transfer" && normalizedParts[0]?.accountId === normalizedParts[1]?.accountId) return;
 
     const savedTransferRate = type === "transfer"
@@ -121,19 +128,20 @@ export function TransactionForm({ accounts, categories, initialTransaction, init
       baseAmount,
       accountId: normalizedParts[0].accountId,
       destinationAccountId: type === "transfer" ? normalizedParts[1]?.accountId : undefined,
-      categoryId: type !== "transfer" ? categoryId || filteredCategories[0]?.id : undefined,
+      categoryId: type === "reimbursement" ? linkedExpense?.categoryId : type !== "transfer" ? categoryId || filteredCategories[0]?.id : undefined,
       title: title.trim() || undefined,
       date,
       comment: comment.trim() || undefined,
       transferExchangeRate: savedTransferRate,
       parts: normalizedParts
+      ,linkedExpenseId:type==="reimbursement"?linkedExpenseId:undefined
     });
     onClose();
   }
 
   function setOperationType(value: Exclude<TransactionType, "investment">) {
     setType(value);
-    setParts(items => items.map(item => ({ ...item, direction: value === "income" ? "in" : "out" })));
+    setParts(items => items.map(item => ({ ...item, direction: value === "income"||value==="reimbursement" ? "in" : "out" })));
     setDestinationPart(item => ({ ...item, direction: "in" }));
   }
 
@@ -148,14 +156,14 @@ export function TransactionForm({ accounts, categories, initialTransaction, init
         </div>
 
         <div className="segmented">
-          {(["expense", "income", "transfer"] as const).map(value => (
+          {(["expense", "income", "reimbursement", "transfer"] as const).map(value => (
             <button
               type="button"
               className={type === value ? "active" : ""}
               onClick={() => setOperationType(value)}
               key={value}
             >
-              {value === "expense" ? "Расход" : value === "income" ? "Доход" : "Перевод"}
+              {value === "expense" ? "Расход" : value === "income" ? "Доход" : value === "reimbursement" ? "Возмещение" : "Перевод"}
             </button>
           ))}
         </div>
@@ -186,12 +194,18 @@ export function TransactionForm({ accounts, categories, initialTransaction, init
           />
         ) : (
           <>
-            <label>Категория
+            {type==="reimbursement"&&<label>Исходный расход
+              <select value={linkedExpenseId} onChange={event=>{const id=event.target.value;setLinkedExpenseId(id);const expense=transactions.find(tx=>tx.id===id);if(expense){setCategoryId(expense.categoryId??"");setTitle(`Возмещение: ${expense.title||categories.find(category=>category.id===expense.categoryId)?.name||"расход"}`)}}} required>
+                <option value="">Выберите расход</option>{reimbursableExpenses.map(expense=><option value={expense.id} key={expense.id}>{expense.date} · {expense.title||categories.find(category=>category.id===expense.categoryId)?.name||"Расход"} · осталось {formatMoney(remainingExpenseAmount(expense,transactions))}</option>)}
+              </select>
+              {linkedExpense&&<small>Можно возместить не более {formatMoney(reimbursementLimit)}</small>}
+            </label>}
+            {type!=="reimbursement"&&<label>Категория
               <select value={categoryId} onChange={e => setCategoryId(e.target.value)}>
                 <option value="">Выберите категорию</option>
                 {filteredCategories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
               </select>
-            </label>
+            </label>}
 
           <div className="operation-parts">
             <div className="panel-title">
@@ -226,6 +240,7 @@ export function TransactionForm({ accounts, categories, initialTransaction, init
           <div className="base-total">
             <span>Сумма для аналитики</span>
             <strong>{formatMoney(baseAmount)}</strong>
+            {type==="reimbursement"&&baseAmount>reimbursementLimit&&<small className="form-error">Сумма превышает остаток расхода на {formatMoney(baseAmount-reimbursementLimit)}</small>}
           </div>
         )}
 

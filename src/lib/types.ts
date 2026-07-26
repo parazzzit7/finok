@@ -1,4 +1,4 @@
-export type TransactionType = "income" | "expense" | "transfer" | "investment";
+export type TransactionType = "income" | "expense" | "reimbursement" | "transfer" | "investment";
 export type AccountType = "cash" | "debit" | "credit" | "savings" | "deposit" | "investment";
 export type ForecastRepeat = "once" | "weekly" | "monthly" | "yearly";
 export type FinancialProductType = "loan" | "deposit";
@@ -100,6 +100,7 @@ export type Transaction = {
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
   refund?: RefundInfo;
+  linkedExpenseId?: string;
 };
 
 export type TransactionRevision = {

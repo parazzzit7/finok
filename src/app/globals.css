@@ -426,6 +426,8 @@ h2 { font-size: 17px; }
 .refunded-record .transaction-main strong { text-decoration: line-through; }
 .refunded-label { color: var(--green) !important; font-weight: 700; }
 .refund-button { border: 0; border-radius: 12px; padding: 10px 14px; background: #e5f7ed; color: #24734a; font-weight: 800; }
+.reimbursement-label { color:var(--green)!important;font-weight:700; }
+.form-error { color:var(--red);font-weight:800; }
 .audit-history { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 .audit-history summary { cursor: pointer; font-weight: 700; color: var(--muted); }
 .audit-list { display: grid; gap: 8px; margin-top: 10px; }

@@ -10,6 +10,12 @@ export const formatMoney = (value: number, currency = "RUB") =>
 
 export const transactionBaseAmount = (tx: Transaction) => tx.baseAmount ?? tx.amount;
 
+export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&tx.recordStatus!=="cancelled").reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}
+
+export function remainingExpenseAmount(expense:Transaction,transactions:Transaction[]){return Math.max(0,transactionBaseAmount(expense)-reimbursedExpenseAmount(expense.id,transactions))}
+
+export function netExpenseTransactions(transactions:Transaction[]){return transactions.map(tx=>{if(tx.type!=="expense")return tx;const original=transactionBaseAmount(tx);const remaining=remainingExpenseAmount(tx,transactions);if(remaining===original)return tx;const ratio=original>0?remaining/original:0;return{...tx,amount:tx.amount*ratio,baseAmount:remaining,parts:tx.parts?.map(part=>({...part,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio}))}})}
+
 export function convertViaRub(amount: number, sourceRateToRub: number, targetRateToRub: number) {
   if (!Number.isFinite(amount) || !Number.isFinite(sourceRateToRub) || !Number.isFinite(targetRateToRub) || targetRateToRub <= 0) return 0;
   return amount * sourceRateToRub / targetRateToRub;

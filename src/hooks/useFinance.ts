@@ -8,6 +8,7 @@ import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
 import { loadDeviceState, saveDeviceState } from "@/lib/deviceStorage";
 import { defaultCategoryColor, defaultCategoryIcon } from "@/lib/categoryAppearance";
+import { reimbursedExpenseAmount, remainingExpenseAmount, transactionBaseAmount } from "@/lib/money";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -196,18 +197,20 @@ export function useFinance() {
 
   const addTransaction = (tx: Omit<Transaction, "id">) => {
     const id = crypto.randomUUID();
-    setState(s => { const categorized=applyCategorizationRules(tx,s);const created=normalizeTransaction({ ...categorized, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created,categorized.categoryId&&!tx.categoryId?"Категория назначена правилом":undefined); });
+    setState(s => {if(tx.type==="reimbursement"){const expense=s.transactions.find(item=>item.id===tx.linkedExpenseId&&item.type==="expense");if(!expense||transactionBaseAmount({...tx,id})>remainingExpenseAmount(expense,s.transactions)+0.000001)return s;}const categorized=applyCategorizationRules(tx,s);const created=normalizeTransaction({ ...categorized, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created,categorized.categoryId&&!tx.categoryId?"Категория назначена правилом":undefined); });
     return id;
   };
 
   const deleteTransaction = (id: string, reason = "Отмена пользователем") =>
-    setState(s => {const previous=s.transactions.find(t=>t.id===id);const next=previous?{...previous,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,transactions:s.transactions.map(t=>t.id===id?next:t)},"transaction",id,"cancel",previous,next,reason):s});
+    setState(s => {const previous=s.transactions.find(t=>t.id===id);if(previous?.type==="expense"&&reimbursedExpenseAmount(id,s.transactions)>0)return s;const next=previous?{...previous,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,transactions:s.transactions.map(t=>t.id===id?next:t)},"transaction",id,"cancel",previous,next,reason):s});
 
   const refundTransaction=(id:string,date:string,reason:string)=>setState(s=>{const previous=s.transactions.find(item=>item.id===id);if(!previous||previous.type!=="expense"||previous.recordStatus==="cancelled"||previous.recordStatus==="refunded")return s;const refund={id:crypto.randomUUID(),refundedAt:new Date().toISOString(),effectiveDate:date,amount:previous.amount,reason:reason.trim()||"Возврат покупки"};const next={...previous,recordStatus:"refunded" as const,refund};return addAudit({...s,transactions:s.transactions.map(item=>item.id===id?next:item)},"transaction",id,"refund",previous,next,`Оформлен возврат: ${reason.trim()||"покупка возвращена"}`)});
 
   const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) =>
     setState(s => {
       const previous=s.transactions.find(item=>item.id===id);
+      if(tx.type==="reimbursement"){const expense=s.transactions.find(item=>item.id===tx.linkedExpenseId&&item.type==="expense");if(!expense||transactionBaseAmount({...tx,id})>remainingExpenseAmount(expense,s.transactions.filter(item=>item.id!==id))+0.000001)return s;}
+      if(tx.type==="expense"&&transactionBaseAmount({...tx,id})+0.000001<reimbursedExpenseAmount(id,s.transactions.filter(item=>item.id!==id)))return s;
       const transactions=s.transactions.map(oldTx => {
         if (oldTx.id !== id) return oldTx;
         const { revisions: _revisions, ...snapshot } = oldTx;
