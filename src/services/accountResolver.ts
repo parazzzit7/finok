@@ -1,5 +1,6 @@
 import { Account } from "../lib/types";
 import { normalizeText } from "./textUtils";
+import { canonicalAccountType } from "../lib/accountTypes";
 
 export type AccountResolveResult =
   | { status: "resolved"; account: Account }
@@ -7,10 +8,10 @@ export type AccountResolveResult =
   | { status: "not_found"; query?: string };
 
 const ACCOUNT_ALIASES: Record<string, string[]> = {
-  debit: ["банковская карта", "банковской карты", "основная карта", "основной карты", "карта", "карты", "дебетовая карта", "дебетовой карты", "тинькофф", "tinkoff", "т банк", "т-банк"],
+  debit_card: ["банковская карта", "банковской карты", "основная карта", "основной карты", "карта", "карты", "дебетовая карта", "дебетовой карты", "тинькофф", "tinkoff", "т банк", "т-банк"],
   cash: ["наличные", "наличка", "кэш", "cash"],
-  credit: ["кредитка", "кредитная карта"],
-  savings: ["накопительный", "сбережения"],
+  credit_card: ["кредитка", "кредитная карта"],
+  savings_account: ["накопительный", "сбережения"],
   deposit: ["вклад", "депозит"]
 };
 
@@ -29,7 +30,7 @@ export function resolveAccount(query: string | undefined, accounts: Account[]): 
   const aliasTypes = Object.entries(ACCOUNT_ALIASES)
     .filter(([, aliases]) => aliases.some(alias => text.includes(alias)))
     .map(([type]) => type);
-  const aliasMatches = accounts.filter(account => aliasTypes.includes(account.type));
+  const aliasMatches = accounts.filter(account => aliasTypes.includes(canonicalAccountType(account.type)));
   if (aliasMatches.length === 1) return { status: "resolved", account: aliasMatches[0] };
   if (aliasMatches.length > 1) return { status: "ambiguous", accounts: aliasMatches };
 

@@ -2,14 +2,31 @@ import type { Account, AccountType, Category, ExchangeRate, FinanceState, Financ
 
 export type ImportFileFormat = "csv" | "tsv" | "json" | "xlsx" | "unknown";
 export type ImportEntityKind = "account" | "transaction" | "transfer" | "category" | "loan" | "deposit" | "investment" | "exchangeRate";
-export type ImportCandidateStatus = "ready" | "needsReview" | "duplicate" | "error";
+export type ImportCandidateStatus = "ready" | "needsReview" | "duplicate" | "skipped" | "error";
+export type ImportIssueClass = "autoFixed" | "suggested" | "ambiguous" | "critical";
+export type ImportIssueGroup = "accounts" | "categories" | "amounts" | "dates" | "transfers" | "duplicates" | "other";
 export type ImportField = "entity" | "date" | "amount" | "currency" | "account" | "destinationAccount" | "category" | "icon" | "type" | "title" | "comment" | "accountType" | "balance" | "productType" | "interestRate" | "interestFrequency" | "capitalization" | "startDate" | "endDate" | "assetType" | "assetName" | "quantity" | "unitPrice" | "commission" | "rateToRub" | "allocations" | "payments";
 export type ImportColumnMapping = Partial<Record<ImportField,string>>;
 
 export type ImportFileInput = { name:string; mimeType?:string; text:string };
 export type ParsedImportRow = { index:number; values:Record<string,unknown> };
 export type ParsedImportFile = { fileName:string; fileHash:string; format:ImportFileFormat; headers:string[]; rows:ParsedImportRow[]; errors:string[] };
-export type NormalizedImportFile = ParsedImportFile & { rows:ParsedImportRow[] };
+export type ImportCorrection = {id:string;rowIndexes:number[];field:string;before?:string;after?:string;reason:string;count:number};
+export type NormalizedImportFile = ParsedImportFile & { rows:ParsedImportRow[];rawRows:ParsedImportRow[];corrections:ImportCorrection[];skippedRows:Array<{rowIndex:number;reason:string}> };
+
+export type ImportQuestionOption = {value:string;label:string;description?:string;recommended?:boolean;valid:true};
+export type ImportQuestionContext = {
+  rowIndex:number;
+  rawValues:Record<string,unknown>;
+  transformedValues:Record<string,unknown>;
+  neighborRows:Array<{rowIndex:number;values:Record<string,unknown>}>;
+  sourceValue?:string;
+  date?:string;
+  description?:string;
+  amount?:string;
+  account?:string;
+  currency?:string;
+};
 
 export type ImportQuestion = {
   id:string;
@@ -17,11 +34,22 @@ export type ImportQuestion = {
   field:string;
   prompt:string;
   explanation:string;
-  options?:Array<{value:string;label:string}>;
+  group:ImportIssueGroup;
+  issueClass:"suggested"|"ambiguous"|"critical";
+  confidence:"high"|"medium"|"low";
+  reason:string;
+  impact:string;
+  context:ImportQuestionContext;
+  options:ImportQuestionOption[];
+  recommendation?:ImportQuestionOption;
+  allowManual:true;
+  allowSkip:true;
+  allowDefer:true;
+  applyScope?:"row"|"same_value"|"account"|"category"|"similar";
 };
 export type ImportAnswers = Record<string,string>;
 
-type CandidateBase = { id:string; rowIndex:number; status:ImportCandidateStatus; issues:string[]; confidence:number };
+type CandidateBase = { id:string; rowIndex:number; status:ImportCandidateStatus; issues:string[]; confidence:number; issueClass?:ImportIssueClass };
 export type ImportCandidate =
   | (CandidateBase & { kind:"account"; entity:Account })
   | (CandidateBase & { kind:"category"; entity:Category })
@@ -39,8 +67,12 @@ export type SmartImportPreview = {
   mapping:ImportColumnMapping;
   candidates:ImportCandidate[];
   questions:ImportQuestion[];
+  corrections:ImportCorrection[];
   errors:string[];
   sourceRows:number;
+  readyRows:number;
+  skippedRows:number;
+  issueSummary:Record<ImportIssueClass,number>;
   canCommit:boolean;
 };
 
@@ -67,6 +99,16 @@ export interface ImportCommitService { commit(state:FinanceState,preview:SmartIm
 export interface ImportRollbackService { rollback(state:FinanceState,batchId:string,now?:Date):ImportRollbackResult }
 export interface AiImportStructureProvider { mapImportStructure(request:ImportMapperRequest):Promise<unknown> }
 
-export const ACCOUNT_TYPE_OPTIONS:Array<{value:AccountType;label:string}>=[
-  {value:"cash",label:"Наличные"},{value:"debit",label:"Дебетовый"},{value:"credit",label:"Кредитный"},{value:"savings",label:"Накопительный"},{value:"deposit",label:"Вклад"},{value:"investment",label:"Инвестиционный"},{value:"other",label:"Другой"}
+export const ACCOUNT_TYPE_OPTIONS:Array<{value:AccountType;label:string;description:string;valid:true}>=[
+  {value:"cash",label:"Наличные",description:"Кошелёк или касса",valid:true},
+  {value:"debit_card",label:"Дебетовая карта",description:"Покупки и переводы в пределах остатка",valid:true},
+  {value:"bank_account",label:"Банковский счёт или карта",description:"Точный подтип можно уточнить позже",valid:true},
+  {value:"savings_account",label:"Накопительный счёт",description:"Свободные пополнения и снятия",valid:true},
+  {value:"deposit",label:"Вклад",description:"Ставка и фиксированный срок",valid:true},
+  {value:"credit_card",label:"Кредитная карта",description:"Кредитный лимит и минимальный платёж",valid:true},
+  {value:"loan",label:"Кредит или другой долг",description:"Обязательство с платежами",valid:true},
+  {value:"brokerage",label:"Брокерский счёт",description:"Акции, облигации и фонды",valid:true},
+  {value:"crypto_wallet",label:"Криптокошелёк",description:"Криптовалюты и токены",valid:true},
+  {value:"electronic_wallet",label:"Электронный кошелёк",description:"ЮMoney, PayPal или другой сервис",valid:true},
+  {value:"other",label:"Другой",description:"Тип можно уточнить позже",valid:true}
 ];

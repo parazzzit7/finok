@@ -13,7 +13,7 @@ export class DefaultDuplicateDetector implements DuplicateDetector {
       else if(candidate.kind==="loan"||candidate.kind==="deposit"){const key=`${candidate.entity.type}|${normalize(candidate.entity.name)}|${candidate.entity.startDate}`;duplicate||=productKeys.has(key);productKeys.add(key)}
       else if(candidate.kind==="investment"){const key=`${normalize(candidate.entity.name)}|${candidate.entity.purchaseDate}|${round(candidate.entity.purchaseAmount)}|${candidate.entity.purchaseAccountId}`;duplicate||=investmentKeys.has(key);investmentKeys.add(key)}
       else if(candidate.kind==="exchangeRate"){const key=`${candidate.entity.currency}|${candidate.entity.date}`;duplicate||=rateKeys.has(key);rateKeys.add(key)}
-      ids.add(candidate.entity.id);return duplicate?{...candidate,status:"duplicate" as const,issues:[...candidate.issues,"Такая запись уже существует."]}:candidate;
+      ids.add(candidate.entity.id);return duplicate?{...candidate,status:"duplicate" as const,issueClass:"ambiguous" as const,issues:[...candidate.issues,"Такая запись уже существует и будет пропущена."]}:candidate;
     });
   }
 }

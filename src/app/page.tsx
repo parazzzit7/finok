@@ -38,6 +38,7 @@ import { chooseChatRoute, type ChatRoute } from "@/services/chatRouting";
 import { parseReceipt } from "@/services/receiptService";
 import { ChatEntityCommand, commandSummary, parseEntityCommand } from "@/services/chatEntityCommands";
 import { EventManager } from "@/components/EventManager";
+import { canonicalAccountType, isCreditAccount, isLiquidAccount } from "@/lib/accountTypes";
 import { TransactionImportPanel } from "@/components/TransactionImportPanel";
 import { SmartImportWizard } from "@/components/SmartImportWizard";
 import { useMarketQuotes } from "@/hooks/useMarketQuotes";
@@ -538,10 +539,10 @@ function Onboarding({finance,onManual}:{finance:ReturnType<typeof useFinance>;on
 
 function TodayDashboard({finance,onOpenTransaction,onOpenOperations,onOpenPlan,onOpenMoney}:{finance:ReturnType<typeof useFinance>;onOpenTransaction:(id:string)=>void;onOpenOperations:()=>void;onOpenPlan:()=>void;onOpenMoney:()=>void}){
   const today=new Date().toISOString().slice(0,10);const month=today.slice(0,7);const [year,monthNumber]=month.split("-").map(Number);const monthEnd=`${month}-${String(new Date(year,monthNumber,0).getDate()).padStart(2,"0")}`;
-  const activeAccounts=finance.state.accounts.filter(account=>!account.archived);const liquidAccounts=activeAccounts.filter(account=>["cash","debit","savings"].includes(account.type));
+  const activeAccounts=finance.state.accounts.filter(account=>!account.archived);const liquidAccounts=activeAccounts.filter(isLiquidAccount);
   const toBase=(amount:number,currency:string,date=today)=>convertCurrency(amount,currency,finance.state.baseCurrency,date,finance.state.exchangeRates)??0;
   const cash=liquidAccounts.reduce((sum,account)=>sum+toBase(finance.balances[account.id]??0,account.currency),0);
-  const creditDebt=activeAccounts.filter(account=>account.type==="credit").reduce((sum,account)=>sum+Math.max(0,-toBase(finance.balances[account.id]??0,account.currency)),0);
+  const creditDebt=activeAccounts.filter(isCreditAccount).reduce((sum,account)=>sum+Math.max(0,-toBase(finance.balances[account.id]??0,account.currency)),0);
   const productDebt=finance.state.products.filter(product=>product.type==="loan"&&!product.archived&&product.recordStatus!=="cancelled").reduce((sum,product)=>sum+toBase(calculateProductValue(product,today).total,product.currency),0);
   const deposits=finance.state.products.filter(product=>product.type==="deposit"&&!product.archived&&product.recordStatus!=="cancelled").reduce((sum,product)=>sum+toBase(calculateProductValue(product,today).total,product.currency),0);
   const debt=creditDebt+productDebt;
@@ -666,8 +667,8 @@ function Accounts({
   const [reconcileAccountId,setReconcileAccountId]=useState<string|null>(null);
   const [selectedAccountId,setSelectedAccountId]=useState<string|null>(null);
   const [accountMenuId,setAccountMenuId]=useState<string|null>(null);
-  const activeAccounts = finance.state.accounts.filter(account => !account.archived&&["cash","debit","savings"].includes(account.type));
-  const creditAccounts = finance.state.accounts.filter(account => !account.archived&&account.type==="credit");
+  const activeAccounts = finance.state.accounts.filter(account => !account.archived&&isLiquidAccount(account));
+  const creditAccounts = finance.state.accounts.filter(account => !account.archived&&isCreditAccount(account));
   const archivedAccounts = finance.state.accounts.filter(account => account.archived);
   const archivedProducts = finance.state.products.filter(product => product.archived);
   const activeTotal = activeAccounts.reduce((sum,account)=>sum+(convertCurrency(finance.balances[account.id]??0,account.currency,finance.state.baseCurrency,new Date().toISOString().slice(0,10),finance.state.exchangeRates)??0),0);
@@ -1621,7 +1622,7 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
   );
 }
 
-function missingEntityForOperation(operation:PendingOperation):ChatEntityCommand|null{const fields=operation.fields;if(!fields.accountId&&fields.accountName)return{kind:"account",name:fields.accountName,currency:fields.currency??fields.paymentCurrency??"RUB",accountType:/налич/i.test(fields.accountName)?"cash":"debit"};if(!fields.categoryId&&fields.categoryName&&(operation.operationType==="income"||operation.operationType==="expense"))return{kind:"category",name:fields.categoryName,categoryType:operation.operationType};return null}
+function missingEntityForOperation(operation:PendingOperation):ChatEntityCommand|null{const fields=operation.fields;if(!fields.accountId&&fields.accountName)return{kind:"account",name:fields.accountName,currency:fields.currency??fields.paymentCurrency??"RUB",accountType:/налич/i.test(fields.accountName)?"cash":"debit_card"};if(!fields.categoryId&&fields.categoryName&&(operation.operationType==="income"||operation.operationType==="expense"))return{kind:"category",name:fields.categoryName,categoryType:operation.operationType};return null}
 function resolveRefundExpense(parsed:ReturnType<typeof parseChatOperationMessage>,transactions:Transaction[]){const amount=parsed.extractedFields.amount;const expense=transactions.filter(item=>item.type==="expense"&&item.recordStatus!=="cancelled"&&item.recordStatus!=="refunded").find(item=>!amount||Math.abs(item.amount-amount)<0.01);return expense?{...parsed,correctedFields:{...parsed.correctedFields,linkedExpenseId:expense.id,accountId:expense.accountId,categoryId:expense.categoryId}}:parsed}
 
 function splitChatOperations(text:string){return text.split(/\s*;\s*|\s*,\s*(?=(?:затем\s+)?(?:получ|потрат|куп|прод|перев|заплат|оплат|внес|снял))|\s+затем\s+|\s+потом\s+|\s+и после этого\s+/i).map(item=>item.trim()).filter(Boolean)}
@@ -2006,10 +2007,10 @@ function findChatAccountStrict(text: string, accounts: Account[]) {
   if (byName) return byName;
 
   if (/(наличн|кэш|cash)/.test(text)) return accounts.find(account => account.type === "cash");
-  if (/(кредитк|кредитной карт)/.test(text)) return accounts.find(account => account.type === "credit");
-  if (/(карт|банковск|дебетов)/.test(text)) return accounts.find(account => account.type === "debit" || account.name.toLowerCase().includes("карт"));
+  if (/(кредитк|кредитной карт)/.test(text)) return accounts.find(account => canonicalAccountType(account.type) === "credit_card");
+  if (/(карт|банковск|дебетов)/.test(text)) return accounts.find(account => ["debit_card","bank_account"].includes(canonicalAccountType(account.type)) || account.name.toLowerCase().includes("карт"));
   if (/(вклад|депозит)/.test(text)) return accounts.find(account => account.type === "deposit");
-  if (/(накоп|сбереж)/.test(text)) return accounts.find(account => account.type === "savings");
+  if (/(накоп|сбереж)/.test(text)) return accounts.find(account => canonicalAccountType(account.type) === "savings_account");
 
   return undefined;
 }
@@ -2113,10 +2114,10 @@ function findChatAccount(text: string, accounts: Account[]) {
   if (byName) return byName;
 
   if (/(наличн|кэш|cash)/.test(text)) return accounts.find(account => account.type === "cash");
-  if (/(кредитк|кредитной карт)/.test(text)) return accounts.find(account => account.type === "credit");
-  if (/(карт|банковск|дебетов)/.test(text)) return accounts.find(account => account.type === "debit" || account.name.toLowerCase().includes("карт"));
+  if (/(кредитк|кредитной карт)/.test(text)) return accounts.find(account => canonicalAccountType(account.type) === "credit_card");
+  if (/(карт|банковск|дебетов)/.test(text)) return accounts.find(account => ["debit_card","bank_account"].includes(canonicalAccountType(account.type)) || account.name.toLowerCase().includes("карт"));
   if (/(вклад|депозит)/.test(text)) return accounts.find(account => account.type === "deposit");
-  if (/(накоп|сбереж)/.test(text)) return accounts.find(account => account.type === "savings");
+  if (/(накоп|сбереж)/.test(text)) return accounts.find(account => canonicalAccountType(account.type) === "savings_account");
 
   return accounts[0];
 }

@@ -14,7 +14,7 @@ export const defaultCategories: FinanceState["categories"] = [
 ];
 
 export const emptyState: FinanceState = {
-  stateSchemaVersion: 3,
+  stateSchemaVersion: 4,
   dataMode: "uninitialized",
   onboardingCompleted: false,
   accounts: [],
@@ -48,12 +48,12 @@ export const emptyState: FinanceState = {
 
 /** Isolated sample workspace. It is never merged into user data. */
 export const seedState: FinanceState = {
-  stateSchemaVersion: 3,
+  stateSchemaVersion: 4,
   dataMode: "demo",
   onboardingCompleted: true,
   accounts: [
     { id: "cash", name: "Наличные", type: "cash", currency: "RUB", initialBalance: 12000, icon: "💵" },
-    { id: "card", name: "Основная карта", type: "debit", currency: "RUB", initialBalance: 68000, icon: "💳" }
+    { id: "card", name: "Основная карта", type: "debit_card", purpose:"everyday", currency: "RUB", initialBalance: 68000, icon: "💳" }
   ],
   categories: defaultCategories,
   transactions: [

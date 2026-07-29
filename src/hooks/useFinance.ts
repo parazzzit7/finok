@@ -17,6 +17,7 @@ import { DefaultImportCommitService } from "@/services/importCommitService";
 import { DefaultImportRollbackService } from "@/services/importRollbackService";
 import { SmartImportPreview } from "@/types/import";
 import { markPwaValueAchieved } from "@/lib/pwaInstall";
+import { migrateAccount } from "@/lib/accountTypes";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -492,7 +493,7 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
-  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:3,dataMode:"user",onboardingCompleted:true}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:4,dataMode:"user",onboardingCompleted:true}));
   const startDemoMode = () => setState(normalizeState(seedState));
   const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
@@ -571,7 +572,7 @@ export function useFinance() {
 }
 
 function normalizeState(state: Partial<FinanceState>): FinanceState {
-  const accounts = (state.accounts ?? []).map(account => ({
+  const accounts = (state.accounts ?? []).map(account => migrateAccount({
     ...account,
     type: account.type ?? accountTypeFromIcon(account.icon)
   }));
@@ -579,7 +580,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 3,
+    stateSchemaVersion: 4,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
@@ -723,8 +724,8 @@ function applyCategorizationRules<T extends Omit<Transaction,"id">>(transaction:
 
 function accountTypeFromIcon(icon: string): AccountType {
   if (icon === "💵") return "cash";
-  if (icon === "💰") return "savings";
+  if (icon === "💰") return "savings_account";
   if (icon === "🏦") return "deposit";
-  if (icon === "📈") return "investment";
-  return "debit";
+  if (icon === "📈") return "brokerage";
+  return "debit_card";
 }

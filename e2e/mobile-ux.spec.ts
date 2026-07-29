@@ -169,8 +169,15 @@ test.describe("daily mobile flows",()=>{
 
   test("проверяет, записывает и откатывает batch импорта",async({page})=>{
     await openData(page);const wizard=page.getByTestId("smart-import-wizard");await wizard.locator('input[type="file"]').setInputFiles({name:"playwright-expenses.csv",mimeType:"text/csv",buffer:Buffer.from("Дата;Сумма;Счёт;Категория;Тип;Валюта\n2026-07-20;-321;Основная карта;Еда;Расход;RUB")});
-    await expect(wizard.getByText("Сопоставьте колонки")).toBeVisible();await wizard.getByRole("button",{name:"Продолжить"}).click();await expect(wizard.getByText("Будут записаны только проверенные элементы")).toBeVisible();await wizard.getByRole("button",{name:"Подтвердить импорт"}).click();await expect(wizard.getByRole("heading",{name:"Готово"})).toBeVisible();
+    await expect(wizard.getByText("Сопоставление колонок")).toBeVisible();await wizard.getByRole("button",{name:"Показать результат"}).click();await expect(wizard.getByText("Запишутся только готовые элементы")).toBeVisible();await wizard.getByRole("button",{name:/Подтвердить импорт/}).click();await expect(wizard.getByRole("heading",{name:"Готово"})).toBeVisible();
     await wizard.getByText(/История импортов/).click();page.once("dialog",dialog=>dialog.accept());await wizard.getByRole("button",{name:"Откатить"}).click();await expect(wizard.getByText(/отменён/).first()).toBeVisible();
+  });
+
+  test("группирует одинаковые неоднозначности и не создаёт тупиков",async({page},testInfo)=>{
+    test.skip(testInfo.project.name!=="iphone-393","Каноническая проверка умного импорта");await openData(page);const wizard=page.getByTestId("smart-import-wizard");await wizard.locator('input[type="file"]').setInputFiles({name:"grouped.csv",mimeType:"text/csv",buffer:Buffer.from("Дата;Сумма;Счёт;Категория;Тип;Валюта\n14.06.2026;-350;Семейный;Кофе навынос;Расход;RUB\n15.06.2026;-420;Семейный;Кофе навынос;Расход;RUB")});
+    await wizard.getByRole("button",{name:"Показать результат"}).click();await expect(wizard.getByRole("heading",{name:"Что получится после импорта"})).toBeVisible();await expect(wizard.getByText(/Автоматически исправлено/)).toBeVisible();await wizard.locator(".import-decisions>details").filter({hasText:"Счета"}).locator("summary").first().click();await expect(wizard.getByText("2 похожих строк").first()).toBeVisible();await page.screenshot({path:"artifacts/mobile-ux/after/smart-import-review-393.png",fullPage:false});
+    await wizard.getByRole("button",{name:"Выбрать тип счёта"}).click();await expect(page.getByRole("heading",{name:"Тип счёта"})).toBeVisible();await page.getByRole("button",{name:/Не уверен/}).click();
+    await wizard.locator(".import-decisions>details").filter({hasText:"Категории"}).locator("summary").first().click();await wizard.getByRole("button",{name:/Импортировать без категории/}).click();await wizard.getByRole("button",{name:/Применить к 2 строкам/}).click();await expect(wizard.getByText("Нужны решения")).toBeHidden();await expect(wizard.getByRole("button",{name:/Подтвердить импорт/})).toBeEnabled();
   });
 
   test("не допускает горизонтальный overflow во всех основных разделах",async({page})=>{

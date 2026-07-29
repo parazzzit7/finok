@@ -45,8 +45,8 @@ export function normalizeMoneyOkImport(model:MoneyOkImportModel,state:FinanceSta
 
 function completeState(state:FinanceState,accounts:Account[],categories:Category[],transactions:Transaction[],adjustments:BalanceAdjustment[]):FinanceState{return{...state,accounts,categories,transactions,adjustments}}
 function chooseDestinationSnapshot(name:string,map:Map<string,MoneyOkSnapshot[]>){return(map.get(normalize(name))??[])[0]}
-export function inferMoneyOkAccountType(name:string):AccountType{const value=normalize(name);if(/налич|cash/.test(value))return"cash";if(/кредитк|кредит/.test(value))return"credit";if(/вклад|депозит/.test(value))return"deposit";if(/копил|сейв|накоп/.test(value))return"savings";return"other"}
-function accountIcon(type:AccountType){return type==="cash"?"💵":type==="credit"?"💳":type==="deposit"?"🏦":type==="savings"?"💰":"👛"}
+export function inferMoneyOkAccountType(name:string):AccountType{const value=normalize(name);if(/налич|cash/.test(value))return"cash";if(/кредитк|кредит/.test(value))return"credit_card";if(/вклад|депозит/.test(value))return"deposit";if(/копил|сейв|накоп/.test(value))return"savings_account";if(/карт|банк/.test(value))return"debit_card";return"bank_account"}
+function accountIcon(type:AccountType){return type==="cash"?"💵":type==="credit_card"?"💳":type==="deposit"?"🏦":type==="savings_account"?"💰":"👛"}
 function accountKey(name:string,currency:string){return`${normalize(name)}|${currency.toUpperCase()}`}
 function currencyCode(value:string){const upper=value.trim().toUpperCase();return/^[A-Z]{3}$/.test(upper)?upper:upper==="₽"?"RUB":""}
 function parseSignedAmount(value:string){const parsed=parseAmount(value);if(Number.isNaN(parsed))return undefined;return/^\s*[-−]/.test(value)?-parsed:parsed}

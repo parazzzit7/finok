@@ -1,5 +1,23 @@
 export type TransactionType = "income" | "expense" | "reimbursement" | "transfer" | "investment";
-export type AccountType = "cash" | "debit" | "credit" | "savings" | "deposit" | "investment" | "other";
+export type AccountType =
+  | "cash"
+  | "debit_card"
+  | "bank_account"
+  | "credit_card"
+  | "savings_account"
+  | "deposit"
+  | "loan"
+  | "brokerage"
+  | "crypto_wallet"
+  | "electronic_wallet"
+  | "other"
+  // Legacy values remain readable while persisted state and backups migrate to v4.
+  | "debit"
+  | "credit"
+  | "savings"
+  | "investment";
+export type AccountPurpose = "everyday" | "salary" | "savings" | "emergency_fund" | "travel" | "business" | "bills" | "investment" | "custom";
+export type AccountSubtype = "salary_account" | "virtual_card" | "goal_savings" | "consumer_loan" | "mortgage" | "installment" | "other_debt" | "iis" | "investment_portfolio" | "other_investment" | "yoomoney" | "paypal" | "other_wallet";
 export type ForecastRepeat = "once" | "weekly" | "monthly" | "yearly";
 export type FinancialProductType = "loan" | "deposit";
 export type InterestFrequency = "daily" | "monthly" | "yearly";
@@ -42,6 +60,8 @@ export type Account = {
   id: string;
   name: string;
   type: AccountType;
+  purpose?: AccountPurpose;
+  subtype?: AccountSubtype;
   currency: string;
   initialBalance: number;
   icon: string;
@@ -282,7 +302,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2 | 3;
+  stateSchemaVersion?: 2 | 3 | 4;
   dataMode?: "uninitialized" | "user" | "demo";
   onboardingCompleted?: boolean;
   accounts: Account[];

@@ -1,4 +1,5 @@
 import { FinanceState } from "./types";
+import { migrateAccount } from "./accountTypes";
 
 export const BACKUP_VERSION = 1;
 export type BackupMode = "replace" | "merge";
@@ -82,7 +83,7 @@ export function validateBackup(input: unknown): ValidationResult {
 }
 
 export function backupToState(backup: FinanceBackup): FinanceState {
-  return { stateSchemaVersion:3,dataMode:backup.settings.dataMode??"user",onboardingCompleted:backup.settings.onboardingCompleted??true,accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], adjustments:backup.adjustments??[],reconciliations:backup.reconciliations??[],categorizationRules:backup.categorizationRules??[],scenarios:backup.scenarios??[],chatMessages:backup.chatMessages??[],events:backup.events??[],importBatches:backup.importBatches??[],localPatterns:backup.localPatterns??[], ...backup.settings };
+  return { stateSchemaVersion:4,dataMode:backup.settings.dataMode??"user",onboardingCompleted:backup.settings.onboardingCompleted??true,accounts: backup.accounts.map(migrateAccount), transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], adjustments:backup.adjustments??[],reconciliations:backup.reconciliations??[],categorizationRules:backup.categorizationRules??[],scenarios:backup.scenarios??[],chatMessages:backup.chatMessages??[],events:backup.events??[],importBatches:backup.importBatches??[],localPatterns:backup.localPatterns??[], ...backup.settings };
 }
 
 export function mergeBackup(current: FinanceState, backup: FinanceBackup): FinanceState {
