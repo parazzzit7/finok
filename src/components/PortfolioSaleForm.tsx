@@ -81,7 +81,7 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
       <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Продать актив</h2>
-          <button type="button" className="icon-button" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={onClose}>×</button>
         </div>
 
         <div className="sale-context">

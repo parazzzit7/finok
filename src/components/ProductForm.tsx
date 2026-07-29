@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { Account, FinancialProductType, InterestCapitalization, InterestFrequency } from "@/lib/types";
+import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -49,6 +50,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
+  const requestClose=useUnsavedForm(Boolean(name||principal||annualRate||endDate||comment||type!==initialType||currency!=="RUB"),onClose);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -76,11 +78,11 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" onMouseDown={requestClose}>
       <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Новый продукт</h2>
-          <button type="button" className="icon-button" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
         <div className="segmented two">

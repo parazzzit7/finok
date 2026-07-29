@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Account, Category, FinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
 import { nameSuggestions } from "@/lib/suggestions";
+import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 
 type DraftPart = {
   id: string;
@@ -84,8 +85,10 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   const reimbursableExpenses=useMemo(()=>transactions.filter(tx=>tx.type==="expense"&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&remainingExpenseAmount(tx,transactions)>0),[transactions]);
   const [linkedExpenseId,setLinkedExpenseId]=useState(initialTransaction?.linkedExpenseId??reimbursableExpenses[0]?.id??"");
   const [eventId,setEventId]=useState(initialTransaction?.eventId??initialEventId??"");
+  const [showAdvanced,setShowAdvanced]=useState(Boolean(initialTransaction||initialEventId));
   const linkedExpense=transactions.find(tx=>tx.id===linkedExpenseId);
   const reimbursementLimit=linkedExpense?remainingExpenseAmount(linkedExpense,transactions.filter(tx=>tx.id!==initialTransaction?.id)):0;
+  const requestClose=useUnsavedForm(Boolean(title||categoryId||comment||parts.some(part=>part.amount)||destinationPart.amount||type!==initialType||eventId!==(initialTransaction?.eventId??initialEventId??"")),onClose);
 
   const filteredCategories = useMemo(
     () => categories.filter(c => c.type === (type === "reimbursement" ? "expense" : type) && !c.archived),
@@ -121,6 +124,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!normalizedParts.length || !baseAmount || baseAmount <= 0) return;
+    if(type!=="transfer"&&type!=="reimbursement"&&!categoryId)return;
     if(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit+0.000001))return;
     if (type === "transfer" && normalizedParts[0]?.accountId === normalizedParts[1]?.accountId) return;
 
@@ -134,7 +138,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
       baseAmount,
       accountId: normalizedParts[0].accountId,
       destinationAccountId: type === "transfer" ? normalizedParts[1]?.accountId : undefined,
-      categoryId: type === "reimbursement" ? linkedExpense?.categoryId : type !== "transfer" ? categoryId || filteredCategories[0]?.id : undefined,
+      categoryId: type === "reimbursement" ? linkedExpense?.categoryId : type !== "transfer" ? categoryId : undefined,
       title: title.trim() || undefined,
       date,
       comment: comment.trim() || undefined,
@@ -155,11 +159,11 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   const visibleParts = type === "transfer" ? parts.slice(0, 1) : parts;
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" onMouseDown={requestClose}>
       <form className="modal wide-modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{initialTransaction ? "Редактировать операцию" : "Новая операция"}</h2>
-          <button type="button" className="icon-button" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
         <div className="segmented">
@@ -174,14 +178,6 @@ export function TransactionForm({ accounts, categories, transactions, events, in
             </button>
           ))}
         </div>
-
-        <label>Название
-          <input list="transaction-title-suggestions" value={title} onChange={e => setTitle(e.target.value)} placeholder="Необязательно" /><datalist id="transaction-title-suggestions">{titleSuggestions.map(value=><option key={value} value={value}/>)}</datalist>
-        </label>
-
-        {(type==="income"||type==="expense")&&<label>Событие
-          <select value={eventId} onChange={event=>setEventId(event.target.value)}><option value="">Без события</option>{events.filter(item=>item.status==="active").map(item=><option value={item.id} key={item.id}>{item.name} · {item.date}</option>)}</select>
-        </label>}
 
         {type === "transfer" ? (
           <TransferFields
@@ -211,7 +207,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
               </select>
               {linkedExpense&&<small>Можно возместить не более {formatMoney(reimbursementLimit)}</small>}
             </label>}
-            {type!=="reimbursement"&&<label>Категория
+            {type!=="reimbursement"&&<label>Категория <span className="required-mark">Обязательно</span>
               <select value={categoryId} onChange={e => setCategoryId(e.target.value)}>
                 <option value="">Выберите категорию</option>
                 {filteredCategories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
@@ -220,8 +216,8 @@ export function TransactionForm({ accounts, categories, transactions, events, in
 
           <div className="operation-parts">
             <div className="panel-title">
-              <h2>Части операции</h2>
-              <button type="button" className="small-button" onClick={addPart}><Plus size={16} /> Часть</button>
+              <div><h2>{parts.length>1?"Составная операция":"Счёт и сумма"}</h2><small>{parts.length>1?"Суммы будут записаны одной операцией":"Обязательные данные"}</small></div>
+              <button type="button" className="small-button" onClick={addPart}><Plus size={16} /> Разбить</button>
             </div>
             {visibleParts.map((part, index) => (
               <PartFields
@@ -229,7 +225,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
                 canDelete={parts.length > 1}
                 key={part.id}
                 part={part}
-                title={`Часть ${index + 1}`}
+                title={parts.length===1?"Счёт":`Часть ${index + 1}`}
                 onChange={patch => updatePart(part.id, patch)}
                 onDelete={() => setParts(items => items.filter(item => item.id !== part.id))}
               />
@@ -238,14 +234,20 @@ export function TransactionForm({ accounts, categories, transactions, events, in
           </>
         )}
 
-        <div className="form-grid">
-          <label>Дата
-            <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+        <details className="transaction-advanced" open={showAdvanced} onToggle={event=>setShowAdvanced(event.currentTarget.open)}>
+          <summary>Дополнительные параметры <span>Название, дата, комментарий</span></summary>
+          <div className="transaction-advanced-fields"><label>Название
+            <input list="transaction-title-suggestions" value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, продукты" /><datalist id="transaction-title-suggestions">{titleSuggestions.map(value=><option key={value} value={value}/>)}</datalist>
           </label>
-          <label>Комментарий
-            <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
-          </label>
-        </div>
+          {(type==="income"||type==="expense")&&<label>Событие
+            <select value={eventId} onChange={event=>setEventId(event.target.value)}><option value="">Без события</option>{events.filter(item=>item.status==="active").map(item=><option value={item.id} key={item.id}>{item.name} · {item.date}</option>)}</select>
+          </label>}
+          <div className="form-grid"><label>Дата
+              <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+            </label><label>Комментарий
+              <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
+            </label></div></div>
+        </details>
 
         {type !== "transfer" && (
           <div className="base-total">
@@ -255,7 +257,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
           </div>
         )}
 
-        <button className="primary" type="submit">Сохранить</button>
+        <button className="primary" type="submit" disabled={!normalizedParts.length||baseAmount<=0||(type!=="transfer"&&type!=="reimbursement"&&!categoryId)||(type==="transfer"&&normalizedParts[0]?.accountId===normalizedParts[1]?.accountId)||(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit))}>Сохранить операцию</button>
       </form>
     </div>
   );

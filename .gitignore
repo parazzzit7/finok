@@ -8,3 +8,5 @@ out
 .DS_Store
 .data
 .vercel
+playwright-report
+test-results

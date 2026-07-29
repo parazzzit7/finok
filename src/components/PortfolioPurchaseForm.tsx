@@ -5,6 +5,7 @@ import { Account, ExchangeId, InvestmentAsset, PortfolioAssetType, QuoteProvider
 import { convertViaRub, formatMoney } from "@/lib/money";
 import { EXCHANGES } from "@/lib/quotes";
 import { nameSuggestions } from "@/lib/suggestions";
+import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -69,6 +70,7 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
   const [isin,setIsin]=useState("");
   const [figi,setFigi]=useState("");
   const [quoteProvider,setQuoteProvider]=useState<QuoteProviderPreference>("auto");
+  const requestClose=useUnsavedForm(Boolean(name||amount||quantity||commission||comment||exchangeId||ticker||isin||figi||assetType!=="stock"||currency!=="RUB"),onClose);
   const suggestions=nameSuggestions(portfolio.filter(item=>item.assetType===assetType).map(item=>item.name),name);
 
   function submit(e: FormEvent) {
@@ -118,11 +120,11 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
     : 0;
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" onMouseDown={requestClose}>
       <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Купить актив</h2>
-          <button type="button" className="icon-button" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
         <div className="asset-type-grid">

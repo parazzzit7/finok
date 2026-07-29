@@ -322,6 +322,7 @@ export function useFinance() {
     setState(s => ({ ...s, reserveAccountIds }));
 
   const addForecast = (forecast: Omit<Forecast, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...forecast,id};return addAudit({...s,forecasts:[created,...s.forecasts]},"forecast",created.id,"create",undefined,created)});return id};
+  const updateForecast = (id:string,patch:Partial<Omit<Forecast,"id">>) => setState(s=>{const previous=s.forecasts.find(item=>item.id===id);if(!previous)return s;const next={...previous,...patch,id};return addAudit({...s,forecasts:s.forecasts.map(item=>item.id===id?next:item)},"forecast",id,"update",previous,next,"Изменение прогноза")});
 
   const resolveForecastOccurrence=(forecastId:string,occurrenceDate:string,action:"completed"|"skipped"|"postponed",actualAmount?:number,actualDate?:string)=>setState(s=>{const forecast=s.forecasts.find(item=>item.id===forecastId);const existing=forecast?.occurrenceActions?.find(item=>item.occurrenceDate===occurrenceDate);if(!forecast||(existing&&existing.action!=="postponed"))return s;let transactionId:string|undefined;let transactions=s.transactions;if(action==="completed"){const account=s.accounts.find(item=>item.id===forecast.accountId);if(!account)return s;transactionId=crypto.randomUUID();const amount=actualAmount??forecast.amount;const date=actualDate??existing?.actualDate??occurrenceDate;const exchangeRate=rateToRub(account.currency,date,s.exchangeRates)??1;const transaction=normalizeTransaction({id:transactionId,type:forecast.type,amount,baseAmount:amount*exchangeRate,accountId:forecast.accountId,categoryId:forecast.categoryId,date,title:forecast.comment,comment:"Создано из повторяющегося прогноза"},s.accounts);transactions=[transaction,...transactions]}
     const decision={id:existing?.id??crypto.randomUUID(),occurrenceDate,action,actualAmount,actualDate:actualDate??existing?.actualDate,transactionId,createdAt:new Date().toISOString()};const next={...forecast,occurrenceActions:[...(forecast.occurrenceActions??[]).filter(item=>item.occurrenceDate!==occurrenceDate),decision]};return addAudit({...s,transactions,forecasts:s.forecasts.map(item=>item.id===forecastId?next:item)},"forecast",forecastId,"update",forecast,next,action==="completed"?"Создана фактическая операция":action==="postponed"?"Событие перенесено":"Событие пропущено")});
@@ -514,6 +515,7 @@ export function useFinance() {
     deleteExchangeRate,
     setReserveAccountIds,
     addForecast,
+    updateForecast,
     resolveForecastOccurrence,
     deleteForecast,
     setSubscriptionStatus,

@@ -2,6 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { Account, Category, ForecastRepeat } from "@/lib/types";
+import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 
 type Props = {
   accounts: Account[];
@@ -44,6 +45,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
   const [showAdvanced,setShowAdvanced]=useState(false);
   const [hasEndDate,setHasEndDate]=useState(false);
   const [previousAmount,setPreviousAmount]=useState("");
+  const requestClose=useUnsavedForm(Boolean(amount||categoryId||comment||previousAmount||repeat!=="once"||type!=="expense"||hasEndDate),onClose);
 
   const filteredCategories = useMemo(
     () => categories.filter(category => category.type === type && !category.archived),
@@ -74,11 +76,11 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" onMouseDown={requestClose}>
       <form className="modal forecast-bottom-sheet" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Новый прогноз</h2>
-          <button type="button" className="icon-button" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
         <div className="segmented two">
@@ -100,7 +102,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
           </select>
         </label>
 
-        <label>Сумма
+        <label>Сумма <span className="required-mark">Обязательно</span>
           <input autoFocus inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0,00" />
         </label>
 
@@ -130,7 +132,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
         {type==="expense"&&(repeat==="monthly"||repeat==="yearly")&&<label>Предыдущая стоимость<input inputMode="decimal" value={previousAmount} onChange={e=>setPreviousAmount(e.target.value.replace(",","."))} placeholder="Необязательно, для расчёта роста"/></label>}
         </div>}
 
-        <div className="forecast-save-bar"><button className="primary" type="submit">Сохранить прогноз</button></div>
+        <div className="forecast-save-bar"><button className="primary" type="submit" disabled={!amount || Number(amount.replace(",","."))<=0 || !accountId}>Сохранить прогноз</button></div>
       </form>
     </div>
   );

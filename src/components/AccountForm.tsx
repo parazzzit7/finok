@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { AccountType } from "@/lib/types";
+import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 
 const ACCOUNT_TYPES: Array<{ value: AccountType; label: string; icon: string }> = [
   { value: "cash", label: "Наличные", icon: "💵" },
@@ -35,6 +36,7 @@ export function AccountForm({ onSubmit, onClose }: Props) {
   const [initialBalance, setInitialBalance] = useState("");
 
   const selectedType = ACCOUNT_TYPES.find(accountType => accountType.value === type) ?? ACCOUNT_TYPES[1];
+  const requestClose = useUnsavedForm(Boolean(name || initialBalance || currency !== "RUB" || type !== "debit"), onClose);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -54,11 +56,11 @@ export function AccountForm({ onSubmit, onClose }: Props) {
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" onMouseDown={requestClose}>
       <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Новый счёт</h2>
-          <button type="button" className="icon-button" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
         <div className="account-type-grid">
@@ -75,7 +77,7 @@ export function AccountForm({ onSubmit, onClose }: Props) {
           ))}
         </div>
 
-        <label>Название
+        <label>Название <span className="required-mark">Обязательно</span>
           <input
             autoFocus
             value={name}
@@ -90,7 +92,7 @@ export function AccountForm({ onSubmit, onClose }: Props) {
               {CURRENCIES.map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
-          <label>Начальный баланс
+          <label>Начальный баланс <span className="field-hint">Можно изменить сверкой</span>
             <input
               inputMode="decimal"
               value={initialBalance}
@@ -100,7 +102,7 @@ export function AccountForm({ onSubmit, onClose }: Props) {
           </label>
         </div>
 
-        <button className="primary" type="submit">Создать счёт</button>
+        <button className="primary" type="submit" disabled={!name.trim() || Number.isNaN(Number(initialBalance.replace(",", ".")))}>Создать счёт</button>
       </form>
     </div>
   );
