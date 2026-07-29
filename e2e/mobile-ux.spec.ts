@@ -73,6 +73,13 @@ test.describe("mobile navigation and core flows",()=>{
     expect(download.suggestedFilename()).toMatch(/\.csv$/);
   });
 
+  test("previews, commits and rolls back a smart import batch",async({page})=>{
+    await mobileSection(page,"Настройки");await page.getByRole("button",{name:/Данные и безопасность/}).click();const wizard=page.getByTestId("smart-import-wizard");
+    await wizard.locator('input[type="file"]').setInputFiles({name:"playwright-expenses.csv",mimeType:"text/csv",buffer:Buffer.from("Дата;Сумма;Счёт;Категория;Тип;Валюта\n2026-07-20;-321;Основная карта;Еда;Расход;RUB")});
+    await expect(wizard.getByText("Сопоставьте колонки")).toBeVisible();await wizard.getByRole("button",{name:"Продолжить"}).click();await expect(wizard.getByText("Будут записаны только проверенные элементы")).toBeVisible();await wizard.getByRole("button",{name:"Подтвердить импорт"}).click();await expect(wizard.getByRole("heading",{name:"Готово"})).toBeVisible();
+    await wizard.getByText(/История импортов/).click();page.once("dialog",dialog=>dialog.accept());await wizard.getByRole("button",{name:"Откатить"}).click();await expect(wizard.getByText(/отменён/).first()).toBeVisible();
+  });
+
   test("opens and applies overview filters",async({page})=>{
     await page.getByRole("button",{name:"Расширенные фильтры"}).click();
     await expect(page.getByRole("heading",{name:"Фильтры обзора"})).toBeVisible();

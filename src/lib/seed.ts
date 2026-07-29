@@ -6,6 +6,7 @@ const month = new Date().toISOString().slice(0, 7);
 const today = new Date().toISOString().slice(0, 10);
 
 export const seedState: FinanceState = {
+  stateSchemaVersion: 2,
   accounts: [
     { id: "cash", name: "Наличные", type: "cash", currency: "RUB", initialBalance: 12000, icon: "💵" },
     { id: "card", name: "Основная карта", type: "debit", currency: "RUB", initialBalance: 68000, icon: "💳" }
@@ -79,4 +80,7 @@ export const seedState: FinanceState = {
   ,eventAccountingMode: "by_operations"
   ,dashboardSections:defaultDashboardSections()
   ,calendarSettings:DEFAULT_CALENDAR_SETTINGS
+  ,importBatches:[]
+  ,localPatterns:[]
+  ,aiSettings:{plan:"free",localPatternLearning:true,cloudProcessingConsent:false}
 };

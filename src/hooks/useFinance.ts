@@ -13,6 +13,9 @@ import { createDashboardSection, deleteDashboardSection, moveDashboardSection, n
 import { normalizeCalendarSettings } from "@/lib/calendarSettings";
 import { applyTransactionImport, TransactionImportPlan } from "@/lib/transactionImport";
 import { clearUserData, UserDataKind } from "@/lib/dataCleanup";
+import { DefaultImportCommitService } from "@/services/importCommitService";
+import { DefaultImportRollbackService } from "@/services/importRollbackService";
+import { SmartImportPreview } from "@/types/import";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -438,6 +441,23 @@ export function useFinance() {
   };
   const importTransactions=(plan:TransactionImportPlan)=>setState(s=>addAudit(applyTransactionImport(s,plan),"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,adjustments:plan.adjustments.length,accounts:plan.accounts.length,categories:plan.categories.length,recognized:plan.recognizedRows,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV/TSV"));
 
+  const commitSmartImport=(preview:SmartImportPreview)=>{
+    const current=currentState.current;
+    const backup=createBackup(current);
+    const backupKey=`finok-import-backup:${preview.batchId}`;
+    localStorage.setItem(backupKey,JSON.stringify(backup));
+    const result=new DefaultImportCommitService().commit(current,preview);
+    if(result.ok)setState(normalizeState(result.state));
+    else localStorage.removeItem(backupKey);
+    return result;
+  };
+
+  const rollbackSmartImport=(batchId:string)=>{
+    const result=new DefaultImportRollbackService().rollback(currentState.current,batchId);
+    if(result.ok)setState(normalizeState(result.state));
+    return result;
+  };
+
   const clearFinancialData = async () => {
     localStorage.removeItem(LOCAL_BACKUPS_KEY);
     if ("caches" in window) {
@@ -460,6 +480,8 @@ export function useFinance() {
       scenarios: []
       ,events: []
       ,chatMessages: []
+      ,importBatches: []
+      ,localPatterns: []
     }));
   };
   const clearSelectedUserData=(kinds:UserDataKind[])=>setState(current=>clearUserData(current,kinds));
@@ -532,6 +554,8 @@ export function useFinance() {
     exportBackup,
     importBackup
     ,importTransactions
+    ,commitSmartImport
+    ,rollbackSmartImport
     ,clearFinancialData,clearSelectedUserData
     ,setChatMessages
     ,deleteChatMessage
@@ -549,6 +573,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
+    stateSchemaVersion: 2,
     accounts,
     categories: (state.categories ?? seedState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false})),
     transactions: (state.transactions ?? []).map(tx => {const normalized=normalizeTransaction(tx,accounts);return normalized.eventId&&(!eventIds.has(normalized.eventId)||(normalized.type!=="income"&&normalized.type!=="expense"))?{...normalized,eventId:undefined}:normalized}),
@@ -577,6 +602,9 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     eventAccountingMode:state.eventAccountingMode??"by_operations",
     dashboardSections:normalizeDashboardSections(state.dashboardSections),
     calendarSettings:normalizeCalendarSettings(state.calendarSettings)
+    ,importBatches:state.importBatches??[]
+    ,localPatterns:state.localPatterns??[]
+    ,aiSettings:{plan:state.aiSettings?.plan??"free",localPatternLearning:state.aiSettings?.localPatternLearning??true,cloudProcessingConsent:state.aiSettings?.cloudProcessingConsent??false,monthlyReceiptLimit:state.aiSettings?.monthlyReceiptLimit}
   };
 }
 
@@ -591,7 +619,8 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
       parts: tx.parts.map(part => ({
         ...part,
         operationGroupId: part.operationGroupId ?? tx.id
-      }))
+      })),
+      allocations: tx.allocations?.map(allocation=>({...allocation,exchangeRate:allocation.exchangeRate??1,baseAmount:allocation.baseAmount??allocation.amount}))
     };
   }
 
@@ -670,6 +699,7 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
     saleComment: asset.saleComment,
     recordStatus: asset.recordStatus ?? "active",
     cancellation: asset.cancellation
+    ,importBatchId:asset.importBatchId
   };
 }
 

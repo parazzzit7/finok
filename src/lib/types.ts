@@ -19,6 +19,7 @@ export type ExchangeRate = {
   currency: string;
   date: string;
   rateToRub: number;
+  importBatchId?: string;
 };
 
 export type LedgerEntry = {
@@ -46,9 +47,10 @@ export type Account = {
   icon: string;
   archived?: boolean;
   archivedAt?: string;
+  importBatchId?: string;
 };
 
-export type BalanceAdjustment = { id:string; accountId:string; actualBalance:number; calculatedBalance:number; amount:number; currency:string; exchangeRate:number; baseAmount:number; date:string; comment?:string; createdAt:string };
+export type BalanceAdjustment = { id:string; accountId:string; actualBalance:number; calculatedBalance:number; amount:number; currency:string; exchangeRate:number; baseAmount:number; date:string; comment?:string; createdAt:string; importBatchId?:string };
 export type ReconciliationStatus = "not_reconciled" | "matched" | "discrepancy" | "fixed";
 export type AccountReconciliation = { id:string; accountId:string; date:string; actualBalance:number; calculatedBalance:number; difference:number; confirmed:boolean; status:ReconciliationStatus; adjustmentId?:string; comment?:string; createdAt:string };
 
@@ -62,6 +64,7 @@ export type Category = {
   color?: string;
   order?: number;
   archived?: boolean;
+  importBatchId?: string;
 };
 
 export type CategorizationRule = { id:string; name:string; priority:number; enabled:boolean; categoryId:string; text?:string; recipient?:string; minAmount?:number; maxAmount?:number; accountId?:string; currency?:string; transactionType?:"income"|"expense"|"transfer" };
@@ -100,6 +103,7 @@ export type Transaction = {
   comment?: string;
   transferExchangeRate?: number;
   parts?: OperationPart[];
+  allocations?: TransactionAllocation[];
   revisions?: TransactionRevision[];
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
@@ -113,6 +117,7 @@ export type Transaction = {
   sourceFileHash?: string;
   sourceRecordIndex?: number;
   legacyCounterparty?: string;
+  importBatchId?: string;
 };
 
 export type TransactionRevision = {
@@ -133,6 +138,15 @@ export type OperationPart = {
   exchangeRate: number;
   baseAmount: number;
   direction: "in" | "out";
+};
+
+export type TransactionAllocation = {
+  id: string;
+  categoryId: string;
+  amount: number;
+  currency: string;
+  exchangeRate: number;
+  baseAmount: number;
 };
 
 export type Budget = {
@@ -180,6 +194,8 @@ export type FinancialProduct = {
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
   rateHistory?: Array<{date:string;annualRate:number}>;
+  openingExchangeRate?: number;
+  importBatchId?: string;
 };
 
 export type FinancialProductEvent = {
@@ -241,6 +257,7 @@ export type InvestmentAsset = {
   saleComment?: string;
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
+  importBatchId?: string;
 };
 
 export type ExchangeId = "MOEX" | "SPB" | "NYSE" | "NASDAQ" | "LSE" | "EURONEXT" | "XETRA" | "HKEX" | "SSE" | "SZSE" | "TSE_JPX";
@@ -265,6 +282,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
+  stateSchemaVersion?: 2;
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
@@ -289,12 +307,44 @@ export type FinanceState = {
   eventAccountingMode?: EventAccountingMode;
   dashboardSections?:DashboardSection[];
   calendarSettings?:CalendarSettings;
+  importBatches?: ImportBatchRecord[];
+  localPatterns?: LocalUserPattern[];
+  aiSettings?: AiSettings;
 };
 
 export type ChatDefaults = {
   accountId?: string;
   currency: string;
   mode?: "auto" | "local" | "economy" | "premium";
+};
+
+export type AiCapabilityTier = "local" | "economy" | "premium";
+export type AiSettings = {
+  plan: "free" | "plus";
+  localPatternLearning: boolean;
+  cloudProcessingConsent: boolean;
+  monthlyReceiptLimit?: number;
+};
+export type LocalUserPattern = {
+  id: string;
+  kind: "category" | "account" | "merchant" | "import_mapping";
+  key: string;
+  value: string;
+  uses: number;
+  updatedAt: string;
+};
+export type ImportBatchStatus = "completed" | "rolled_back" | "failed";
+export type ImportBatchRecord = {
+  id: string;
+  fileName: string;
+  fileHash: string;
+  createdAt: string;
+  status: ImportBatchStatus;
+  counts: Partial<Record<"accounts"|"transactions"|"transfers"|"categories"|"products"|"investments"|"exchangeRates",number>>;
+  duplicateCount: number;
+  errorCount: number;
+  backupKey: string;
+  rolledBackAt?: string;
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "refund" | "import";
