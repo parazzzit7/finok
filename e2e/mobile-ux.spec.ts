@@ -6,13 +6,8 @@ async function ready(page:Page){
   await expect(page.getByRole("heading",{name:"Обзор"})).toBeVisible();
 }
 
-async function mobileSection(page:Page,name:"Обзор"|"Счета"|"Операции"|"Чат"){
+async function mobileSection(page:Page,name:"Обзор"|"Счета"|"Операции"|"Чат"|"Настройки"){
   await page.locator(".mobile-nav").getByRole("button",{name,exact:true}).click({force:true});
-}
-
-async function moreSection(page:Page,name:"Прогноз"|"Настройки"){
-  await page.locator(".mobile-nav").getByRole("button",{name:"Ещё"}).click({force:true});
-  await page.locator(".mobile-more-sheet").getByRole("button",{name:new RegExp(`^${name}`)}).click();
 }
 
 async function openOperation(page:Page){
@@ -35,8 +30,9 @@ async function createOperation(page:Page,type:"Расход"|"Доход"|"Пе�
 }
 
 async function openForecast(page:Page){
-  await moreSection(page,"Прогноз");
-  await expect(page.getByRole("heading",{name:"Прогнозы"})).toBeVisible();
+  await mobileSection(page,"Операции");
+  await page.locator(".operation-hub-tabs").getByRole("button",{name:"Прогноз"}).click();
+  await expect(page.getByRole("heading",{name:"Прогноз",exact:true})).toBeVisible();
 }
 
 async function createMonthlySubscription(page:Page,name="Тестовая подписка"){
@@ -62,10 +58,19 @@ test.describe("mobile navigation and core flows",()=>{
     await expect(page.getByRole("heading",{name:"Операции",exact:true})).toBeVisible();
     await mobileSection(page,"Чат");
     await expect(page.getByRole("heading",{name:"Чат",exact:true})).toBeVisible();
-    await moreSection(page,"Прогноз");
-    await expect(page.getByRole("heading",{name:"Прогнозы"})).toBeVisible();
-    await moreSection(page,"Настройки");
+    await openForecast(page);
+    await mobileSection(page,"Настройки");
     await expect(page.getByRole("heading",{name:"Настройки"})).toBeVisible();
+  });
+
+  test("exports CSV from data and security settings",async({page})=>{
+    await mobileSection(page,"Настройки");
+    await page.getByRole("button",{name:/Данные и безопасность/}).click();
+    await expect(page.getByRole("heading",{name:"Данные и безопасность"})).toBeVisible();
+    const downloadPromise=page.waitForEvent("download");
+    await page.getByRole("button",{name:"Экспортировать CSV"}).click();
+    const download=await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/\.csv$/);
   });
 
   test("opens and applies overview filters",async({page})=>{
@@ -158,12 +163,12 @@ test.describe("mobile navigation and core flows",()=>{
   });
 
   test("has no horizontal page overflow",async({page})=>{
-    for(const section of ["Обзор","Счета","Операции","Чат"] as const){
+    for(const section of ["Обзор","Счета","Операции","Чат","Настройки"] as const){
       await mobileSection(page,section);
       const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
       expect(overflow,`${section} overflow`).toBeLessThanOrEqual(1);
     }
-    await moreSection(page,"Прогноз");
+    await openForecast(page);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 });
@@ -191,7 +196,8 @@ test("captures redesigned screens and primary forms",async({page},testInfo)=>{
   await page.getByRole("button",{name:/Создать/}).click(); await shot("forecast-form-393");
   await page.getByRole("button",{name:"Закрыть форму"}).click();
   await page.getByRole("button",{name:"Подписки",exact:true}).click(); await shot("subscriptions-393");
-  await moreSection(page,"Настройки"); await shot("settings-393");
+  await mobileSection(page,"Настройки"); await shot("settings-393");
+  await page.getByRole("button",{name:/Данные и безопасность/}).click(); await shot("data-security-393");
 });
 
 test("desktop 1440 navigation and overflow regression",async({page},testInfo)=>{

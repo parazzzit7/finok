@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, MoreHorizontal, Search, X } from "lucide-react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Search, X } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { applyEventAccounting, formatMoney, investmentPurchaseDebit, investmentSaleCredit, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
@@ -50,7 +50,7 @@ export default function Home() {
   const finance = useFinance();
   const marketQuotes=useMarketQuotes(finance.state.portfolio,finance.updateInvestmentPrice);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
-  const [transactionView,setTransactionView]=useState<"operations"|"events">("operations");
+  const [transactionView,setTransactionView]=useState<"operations"|"events"|"forecast">("operations");
   const [initialEventId,setInitialEventId]=useState<string|undefined>();
   const [quickTransaction,setQuickTransaction]=useState<{accountId:string;type:"income"|"expense"|"transfer"}|null>(null);
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
@@ -64,9 +64,8 @@ export default function Home() {
   const [pricingAssetId, setPricingAssetId] = useState<string | null>(null);
   const [overviewSectionId,setOverviewSectionId]=useState("main");
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
-  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [transactionSearch, setTransactionSearch] = useState("");
-  const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "forecasts" | "settings">("overview");
+  const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "settings">("overview");
   const month = new Date().toISOString().slice(0, 7);
   const [budgetMonth, setBudgetMonth] = useState(month);
   const today = new Date().toISOString().slice(0, 10);
@@ -178,9 +177,7 @@ export default function Home() {
         ? "Операции"
         : tab === "chat"
           ? "Чат"
-          : tab === "forecasts"
-            ? "Прогнозы"
-            : "Настройки";
+          : "Настройки";
 
   if (!finance.ready) return <main className="loading">Загрузка…</main>;
 
@@ -193,7 +190,6 @@ export default function Home() {
           <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}><Landmark /><span>Счета</span></button>
           <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle /><span>Чат</span></button>
           <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
-          <button className={tab === "forecasts" ? "active" : ""} onClick={() => setTab("forecasts")}><CalendarClock /><span>Прогноз</span></button>
           <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}><Settings /><span>Настройки</span></button>
         </nav>
         <nav className="mobile-nav" aria-label="Основная мобильная навигация">
@@ -201,19 +197,9 @@ export default function Home() {
           <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}><Landmark /><span>Счета</span></button>
           <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
           <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle /><span>Чат</span></button>
-          <button className={tab === "forecasts" || tab === "settings" || showMoreMenu ? "active" : ""} aria-expanded={showMoreMenu} onClick={() => setShowMoreMenu(value => !value)}><MoreHorizontal /><span>Ещё</span></button>
+          <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}><Settings /><span>Настройки</span></button>
         </nav>
-        <button className="export" onClick={finance.exportCsv}><Download size={17} /> Экспорт CSV</button>
       </aside>
-
-      {showMoreMenu && <div className="mobile-more-backdrop" onMouseDown={() => setShowMoreMenu(false)}>
-        <section className="mobile-more-sheet" aria-label="Дополнительные разделы" onMouseDown={event => event.stopPropagation()}>
-          <header><div><h2>Ещё</h2><small>Прогноз, настройки и данные</small></div><button aria-label="Закрыть меню" onClick={() => setShowMoreMenu(false)}><X size={20}/></button></header>
-          <button className={tab === "forecasts" ? "active" : ""} onClick={() => { setTab("forecasts"); setShowMoreMenu(false); }}><span><CalendarClock size={21}/></span><div><strong>Прогноз</strong><small>События, подписки и будущий баланс</small></div><ChevronRight size={18}/></button>
-          <button className={tab === "settings" ? "active" : ""} onClick={() => { setTab("settings"); setShowMoreMenu(false); }}><span><Settings size={21}/></span><div><strong>Настройки</strong><small>Валюты, категории, данные и безопасность</small></div><ChevronRight size={18}/></button>
-          <button onClick={() => { finance.exportCsv(); setShowMoreMenu(false); }}><span><Download size={21}/></span><div><strong>Экспорт CSV</strong><small>Скачать операции для таблиц</small></div><ChevronRight size={18}/></button>
-        </section>
-      </div>}
 
       <section className="content">
         <header className="app-header">
@@ -225,12 +211,12 @@ export default function Home() {
             {finance.syncStatus === "offline" ? <CloudOff size={16} /> : <Cloud size={16} />}
             {finance.syncStatus === "local" ? "На устройстве" : finance.syncStatus === "connecting" ? "Подключение…" : finance.syncStatus === "synced" ? "Синхронизировано" : "Офлайн"}
           </span>
-          {tab !== "chat" && tab !== "accounts" && tab !== "forecasts" && tab !== "settings" && (
+          {tab !== "chat" && tab !== "accounts" && tab !== "settings" && (
             <button
               className="primary add"
-              onClick={() => setShowTransactionForm(true)}
+              onClick={() => transactionView === "forecast" && tab === "transactions" ? setShowForecastForm(true) : setShowTransactionForm(true)}
             >
-              <Plus size={18} /> Операция
+              <Plus size={18} /> {transactionView === "forecast" && tab === "transactions" ? "Прогноз" : "Операция"}
             </button>
           )}
         </header>
@@ -332,7 +318,7 @@ export default function Home() {
 
         {tab === "transactions" && (
           <>
-            <div className="subtabs"><button className={transactionView==="operations"?"active":""} onClick={()=>setTransactionView("operations")}>Операции</button><button className={transactionView==="events"?"active":""} onClick={()=>setTransactionView("events")}>События</button></div>
+            <div className="subtabs operation-hub-tabs" aria-label="Разделы операций"><button className={transactionView==="operations"?"active":""} onClick={()=>setTransactionView("operations")}>История</button><button className={transactionView==="events"?"active":""} onClick={()=>setTransactionView("events")}>События</button><button className={transactionView==="forecast"?"active":""} onClick={()=>setTransactionView("forecast")}><CalendarClock size={16}/>Прогноз</button></div>
             {transactionView==="operations"&&<>
             <div className="transaction-tools">
               <label className="transaction-search"><Search size={18}/><input type="search" value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="Поиск по названию, счёту или категории" aria-label="Поиск операций"/>{transactionSearch&&<button type="button" aria-label="Очистить поиск" onClick={()=>setTransactionSearch("")}><X size={16}/></button>}</label>
@@ -421,12 +407,11 @@ export default function Home() {
             />
             </>}
             {transactionView==="events"&&<EventManager events={finance.state.events??[]} transactions={finance.state.transactions} categories={finance.state.categories} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={(eventId,type)=>{setInitialEventId(eventId);setQuickTransaction({accountId:activeAccounts[0]?.id??"",type});setShowTransactionForm(true)}}/>}
+            {transactionView==="forecast"&&<Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
           </>
         )}
 
         {tab === "chat" && <Chat finance={finance} />}
-
-        {tab === "forecasts" && <Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
 
         {tab === "settings" && (
           <SettingsWorkspace finance={finance}/>
@@ -542,7 +527,7 @@ function SettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){
     {id:"data",label:"Данные и безопасность",description:"Импорт, экспорт и резервные копии"},
     {id:"additional",label:"Приложение",description:"Синхронизация, уведомления и журнал"}
   ];
-  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<><CalendarPreferences finance={finance}/><OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/></>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<div className="operation-settings-accordions"><details open><summary>Учёт событий</summary><EventAccountingSettings finance={finance}/></details><details><summary>Категории</summary><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></details></div>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки настраиваются непосредственно во вкладке «Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="data"&&<><SettingsInfo title="Данные под вашим контролем" text="Импорт сначала показывает план изменений. Резервную копию можно проверить до восстановления."/><TransactionImportPanel state={finance.state} onImport={finance.importTransactions}/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} dataCounts={userDataCounts(finance.state)} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClearUserData={finance.clearSelectedUserData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
+  if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<><CalendarPreferences finance={finance}/><OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/></>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<div className="operation-settings-accordions"><details open><summary>Учёт событий</summary><EventAccountingSettings finance={finance}/></details><details><summary>Категории</summary><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></details></div>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки находятся во вкладке «Операции → Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="data"&&<><SettingsInfo title="Данные под вашим контролем" text="Импорт сначала показывает план изменений. Экспорт не изменяет данные, а резервную копию можно проверить до восстановления."/><section className="panel settings-panel data-export-panel"><div className="panel-title"><div><h2>Экспорт операций</h2><small>Скачайте операции в CSV для Excel, Numbers или Google Таблиц.</small></div></div><button className="primary data-export-button" onClick={finance.exportCsv}><Download size={18}/>Экспортировать CSV</button></section><TransactionImportPanel state={finance.state} onImport={finance.importTransactions}/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} dataCounts={userDataCounts(finance.state)} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClearUserData={finance.clearSelectedUserData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
   return <div className="settings-workspace"><section className="panel settings-menu"><div className="panel-title"><div><h2>Настройки</h2><small>Выберите раздел</small></div></div><nav className="settings-section-list">{sections.map(item=><button onClick={()=>setSection(item.id)} key={item.id}><span><b>{item.label}</b><small>{item.description}</small></span><ChevronRight size={20}/></button>)}</nav></section></div>
 }
 function SettingsInfo({title,text}:{title:string;text:string}){return <section className="panel settings-info"><div className="panel-title"><div><h2>{title}</h2><small>{text}</small></div></div></section>}
@@ -687,6 +672,7 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
 
   return (
     <>
+      <section className="operation-view-intro" aria-labelledby="forecast-title"><div><h2 id="forecast-title">Прогноз</h2><small>Будущий баланс, ожидаемые события и регулярные списания</small></div></section>
       <div className="subtabs"><button className={forecastTab==="events"?"active":""} onClick={()=>setForecastTab("events")}>События</button><button className={forecastTab==="subscriptions"?"active":""} onClick={()=>setForecastTab("subscriptions")}>Подписки</button></div>
       {forecastTab==="subscriptions"&&<><div className="summary-grid"><article className="summary primary-card"><span>Подписки в месяц</span><strong>{formatMoney(subscriptionMonthlyBase)}</strong></article><article className="summary"><span>Стоимость в год</span><strong>{formatMoney(subscriptionMonthlyBase*12)}</strong></article><article className="summary"><span>Доля от дохода</span><strong>{monthlyIncome>0?`${(subscriptionMonthlyBase/monthlyIncome*100).toFixed(1)}%`:"—"}</strong></article></div><section className="panel"><div className="panel-title"><div><h2>Подписки и регулярные платежи</h2><small>Нажмите на карточку, чтобы посмотреть или изменить</small></div><button className="small-button" onClick={onAdd}><Plus size={16}/>Добавить</button></div><div className="subscription-list">{subscriptions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);const next=forecastOccurrences([item],today,addMonths(today,24))[0]?.date;const monthly=forecastMonthlyAmount(item);const growth=item.previousAmount&&item.previousAmount>0?(item.amount/item.previousAmount-1)*100:undefined;return <button className="subscription-card" key={item.id} onClick={()=>setSelectedSubscriptionId(item.id)}><div><strong>{item.comment||"Регулярный платёж"}</strong><small>{repeatLabel(item.repeat)} · следующее списание {next?formatDate(next):"не запланировано"}</small><small>{account?.name??"Счёт не найден"}</small></div><div><b>{formatMoney(monthly,account?.currency)} / мес.</b><small>{formatMoney(monthly*12,account?.currency)} / год{growth!==undefined?` · рост ${growth>=0?"+":""}${growth.toFixed(1)}%`:" · рост не задан"}</small><span className={`subscription-status ${item.subscriptionStatus??"active"}`}>{item.subscriptionStatus==="paused"?"Приостановлена":item.subscriptionStatus==="cancelled"?"Отменена":"Активна"}</span></div><ChevronRight size={19}/></button>})}{!subscriptions.length&&<div className="empty">Подписок пока нет. Отметьте регулярный расход при создании прогноза.</div>}</div></section>{suggestions.length>0&&<section className="panel"><div className="panel-title"><div><h2>Возможные подписки</h2><small>Похожие расходы повторялись минимум в трёх месяцах</small></div></div><div className="subscription-list">{suggestions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);return <div className="subscription-card" key={item.key}><div><strong>{item.title}</strong><small>{item.months} мес. · средняя сумма {formatMoney(item.amount,account?.currency)}</small></div><button className="small-button" onClick={()=>finance.addForecast({type:"expense",repeat:"monthly",amount:item.amount,accountId:item.accountId,categoryId:item.categoryId,startDate:addMonths(item.lastDate,1),comment:item.title,isSubscription:true,subscriptionStatus:"active"})}>Добавить как подписку</button></div>})}</div></section>}</>}
 
