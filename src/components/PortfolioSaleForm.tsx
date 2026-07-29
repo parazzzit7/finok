@@ -141,7 +141,7 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
           <input value={saleComment} onChange={e => setSaleComment(e.target.value)} placeholder="Необязательно" />
         </label>
 
-        <button className="primary" type="submit">Сохранить продажу</button>
+        <div className="modal-save-dock"><button className="primary" type="submit">Сохранить продажу</button></div>
       </form>
     </div>
   );

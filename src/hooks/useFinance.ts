@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { seedState } from "@/lib/seed";
+import { emptyState, seedState } from "@/lib/seed";
 import { Account, AccountType, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
@@ -16,6 +16,7 @@ import { clearUserData, UserDataKind } from "@/lib/dataCleanup";
 import { DefaultImportCommitService } from "@/services/importCommitService";
 import { DefaultImportRollbackService } from "@/services/importRollbackService";
 import { SmartImportPreview } from "@/types/import";
+import { markPwaValueAchieved } from "@/lib/pwaInstall";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -28,7 +29,7 @@ type SyncDocument = { state: FinanceState; updatedAt: number };
 function syncHeaders(key: string) { return { "X-FinOK-Sync-Key": key }; }
 
 export function useFinance() {
-  const [state, setState] = useState<FinanceState>(seedState);
+  const [state, setState] = useState<FinanceState>(emptyState);
   const [ready, setReady] = useState(false);
   const [syncKey, setSyncKey] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
@@ -205,6 +206,7 @@ export function useFinance() {
   const addTransaction = (tx: Omit<Transaction, "id">) => {
     const id = crypto.randomUUID();
     setState(s => {if(tx.type==="reimbursement"){const expense=s.transactions.find(item=>item.id===tx.linkedExpenseId&&item.type==="expense");if(!expense||transactionBaseAmount({...tx,id})>remainingExpenseAmount(expense,s.transactions)+0.000001)return s;}const categorized=applyCategorizationRules(tx,s);const created=normalizeTransaction({ ...categorized, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created,categorized.categoryId&&!tx.categoryId?"Категория назначена правилом":undefined); });
+    markPwaValueAchieved();
     return id;
   };
 
@@ -439,7 +441,7 @@ export function useFinance() {
     const safety=createBackup(state);let old:FinanceBackup[]=[];try{const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))old=parsed}catch{old=[]}localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...old].slice(0,3)));
     const next=normalizeState(mode==="replace"?backupToState(backup):mergeBackup(state,backup));setState(addAudit(next,"backup",backup.exportedAt,"import",undefined,{mode,exportedAt:backup.exportedAt},mode==="replace"?"Замена данных":"Объединение данных"));
   };
-  const importTransactions=(plan:TransactionImportPlan)=>setState(s=>addAudit(applyTransactionImport(s,plan),"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,adjustments:plan.adjustments.length,accounts:plan.accounts.length,categories:plan.categories.length,recognized:plan.recognizedRows,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV/TSV"));
+  const importTransactions=(plan:TransactionImportPlan)=>{setState(s=>addAudit(applyTransactionImport(s,plan),"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,adjustments:plan.adjustments.length,accounts:plan.accounts.length,categories:plan.categories.length,recognized:plan.recognizedRows,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV/TSV"));markPwaValueAchieved()};
 
   const commitSmartImport=(preview:SmartImportPreview)=>{
     const current=currentState.current;
@@ -447,7 +449,7 @@ export function useFinance() {
     const backupKey=`finok-import-backup:${preview.batchId}`;
     localStorage.setItem(backupKey,JSON.stringify(backup));
     const result=new DefaultImportCommitService().commit(current,preview);
-    if(result.ok)setState(normalizeState(result.state));
+    if(result.ok){setState(normalizeState(result.state));markPwaValueAchieved()}
     else localStorage.removeItem(backupKey);
     return result;
   };
@@ -490,6 +492,9 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:3,dataMode:"user",onboardingCompleted:true}));
+  const startDemoMode = () => setState(normalizeState(seedState));
+  const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
   return {
     state,
@@ -560,12 +565,13 @@ export function useFinance() {
     ,setChatMessages
     ,deleteChatMessage
     ,clearChatMessages
+    ,startUserMode,startDemoMode,leaveDemoMode
     ,addDashboardSection,renameDashboardSection,moveDashboardSectionBy,removeDashboardSection,updateDashboardSectionWidgets,setCalendarSettings
   };
 }
 
 function normalizeState(state: Partial<FinanceState>): FinanceState {
-  const accounts = (state.accounts ?? seedState.accounts).map(account => ({
+  const accounts = (state.accounts ?? []).map(account => ({
     ...account,
     type: account.type ?? accountTypeFromIcon(account.icon)
   }));
@@ -573,9 +579,11 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 2,
+    stateSchemaVersion: 3,
+    dataMode: state.dataMode ?? "user",
+    onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
-    categories: (state.categories ?? seedState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false})),
+    categories: (state.categories ?? emptyState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false})),
     transactions: (state.transactions ?? []).map(tx => {const normalized=normalizeTransaction(tx,accounts);return normalized.eventId&&(!eventIds.has(normalized.eventId)||(normalized.type!=="income"&&normalized.type!=="expense"))?{...normalized,eventId:undefined}:normalized}),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],

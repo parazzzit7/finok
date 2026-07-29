@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
 import { IPhoneInstallGuide } from "@/components/IPhoneInstallGuide";
+import { VisualViewportMetrics } from "@/components/VisualViewportMetrics";
 
 export const metadata: Metadata = {
   title: "FinOK — личные финансы",
@@ -33,7 +34,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ru">
-      <body><ServiceWorkerRegistration /><IPhoneInstallGuide />{children}</body>
+      <body><ServiceWorkerRegistration /><VisualViewportMetrics/><IPhoneInstallGuide />{children}</body>
     </html>
   );
 }

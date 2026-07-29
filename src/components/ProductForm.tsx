@@ -81,7 +81,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
     <div className="modal-backdrop" onMouseDown={requestClose}>
       <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head">
-          <h2>Новый продукт</h2>
+          <h2>{type==="loan"?"У меня кредит":"У меня вклад"}</h2>
           <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
@@ -93,7 +93,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
               onClick={() => setType(value)}
               key={value}
             >
-              {productTypeLabel(value)}
+              {value==="loan"?"У меня кредит":"У меня вклад"}
             </button>
           ))}
         </div>
@@ -122,38 +122,36 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
           <select value={accountId} onChange={e=>setAccountId(e.target.value)}><option value="">Выберите счёт в {currency}</option>{matchingAccounts.map(account=><option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select>
         </label>
 
-        <label>Капитализация процентов
+        <div className="form-grid">
+          <label>Ставка годовых, % <span className="field-hint">Если неизвестна — укажите 0, расчёт будет без процентов</span>
+            <input inputMode="decimal" value={annualRate} onChange={e => setAnnualRate(e.target.value)} placeholder="Например, 12,5" />
+          </label>
+          <label>Дата старта
+            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
+          </label>
+        </div>
+
+        <details className="form-disclosure">
+          <summary>Дополнительные параметры <span>Начисление, капитализация и срок</span></summary>
+          <div className="disclosure-fields"><label>Капитализация процентов
           <select value={capitalization} onChange={e => setCapitalization(e.target.value as InterestCapitalization)}>
             <option value="capitalized">С капитализацией</option>
             <option value="simple">Без капитализации</option>
           </select>
         </label>
-
-        <div className="form-grid">
-          <label>Ставка годовых, %
-            <input inputMode="decimal" value={annualRate} onChange={e => setAnnualRate(e.target.value)} placeholder="12,5" />
-          </label>
-          <label>Начисление
+          <label>Начисление процентов
             <select value={interestFrequency} onChange={e => setInterestFrequency(e.target.value as InterestFrequency)}>
               {FREQUENCIES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
-        </div>
-
-        <div className="form-grid">
-          <label>Дата старта
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
-          </label>
           <label>Дата окончания
             <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
           </label>
-        </div>
-
-        <label>Комментарий
+          <label>Комментарий
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
-        </label>
+        </label></div></details>
 
-        <button className="primary" type="submit">Создать</button>
+        <div className="modal-save-dock"><button className="primary" type="submit">Создать</button></div>
       </form>
     </div>
   );

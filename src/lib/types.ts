@@ -282,7 +282,9 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2;
+  stateSchemaVersion?: 2 | 3;
+  dataMode?: "uninitialized" | "user" | "demo";
+  onboardingCompleted?: boolean;
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];

@@ -1,12 +1,14 @@
 import { Account, EventAccountingMode, FinancialEvent, InvestmentAsset, Transaction } from "./types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "./ledger";
 
+export const normalizeMoneyZero = (value: number) => Math.abs(value) < 1e-9 ? 0 : value;
+
 export const formatMoney = (value: number, currency = "RUB") =>
   new Intl.NumberFormat("ru-RU", {
     style: "currency",
     currency,
     maximumFractionDigits: 2
-  }).format(value);
+  }).format(normalizeMoneyZero(value));
 
 export const transactionBaseAmount = (tx: Transaction) => tx.baseAmount ?? tx.amount;
 

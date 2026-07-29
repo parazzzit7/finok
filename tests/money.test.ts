@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { accountBalance, convertViaRub, investmentPurchaseDebit, investmentSaleCredit } from "../src/lib/money";
+import { accountBalance, convertViaRub, formatMoney, investmentPurchaseDebit, investmentSaleCredit, normalizeMoneyZero } from "../src/lib/money";
 import { Account, InvestmentAsset, Transaction } from "../src/lib/types";
 
 const usdAccount: Account = { id: "usd", name: "USD", type: "debit", currency: "USD", initialBalance: 1000, icon: "$" };
+
+test("money display normalizes negative zero",()=>{
+  assert.equal(Object.is(normalizeMoneyZero(-0),-0),false);
+  assert.equal(formatMoney(-0).includes("-"),false);
+});
 
 test("RUB expense from a USD account debits the converted USD amount", () => {
   const transaction: Transaction = {

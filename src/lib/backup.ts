@@ -23,14 +23,14 @@ export type FinanceBackup = {
   events?: NonNullable<FinanceState["events"]>;
   importBatches?: NonNullable<FinanceState["importBatches"]>;
   localPatterns?: NonNullable<FinanceState["localPatterns"]>;
-  settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds" | "chatDefaults"|"eventAccountingMode"|"dashboardSections"|"calendarSettings"|"aiSettings">;
+  settings: Pick<FinanceState, "hiddenDashboardWidgets" | "showArchivedData" | "baseCurrency" | "reserveAccountIds" | "chatDefaults"|"eventAccountingMode"|"dashboardSections"|"calendarSettings"|"aiSettings"> & Partial<Pick<FinanceState,"dataMode"|"onboardingCompleted">>;
 };
 
 type ValidationResult = { ok: true; backup: FinanceBackup } | { ok: false; errors: string[] };
 const collections = ["accounts", "operations", "investments", "budgets", "goals", "forecasts", "products", "categories", "exchangeRates"] as const;
 
 export function createBackup(state: FinanceState): FinanceBackup {
-  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios,chatMessages:state.chatMessages??[],events:state.events??[],importBatches:state.importBatches??[],localPatterns:state.localPatterns??[], settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds, chatDefaults: state.chatDefaults,eventAccountingMode:state.eventAccountingMode??"by_operations",dashboardSections:state.dashboardSections,calendarSettings:state.calendarSettings,aiSettings:state.aiSettings } };
+  return { version: 1, exportedAt: new Date().toISOString(), accounts: state.accounts, operations: state.transactions, investments: state.portfolio, budgets: state.budgets, goals: state.goals, forecasts: state.forecasts, products: state.products, categories: state.categories, exchangeRates: state.exchangeRates, auditEvents: state.auditEvents, adjustments:state.adjustments, reconciliations:state.reconciliations,categorizationRules:state.categorizationRules,scenarios:state.scenarios,chatMessages:state.chatMessages??[],events:state.events??[],importBatches:state.importBatches??[],localPatterns:state.localPatterns??[], settings: { hiddenDashboardWidgets: state.hiddenDashboardWidgets, showArchivedData: state.showArchivedData, baseCurrency: state.baseCurrency, reserveAccountIds: state.reserveAccountIds, chatDefaults: state.chatDefaults,eventAccountingMode:state.eventAccountingMode??"by_operations",dashboardSections:state.dashboardSections,calendarSettings:state.calendarSettings,aiSettings:state.aiSettings,dataMode:state.dataMode,onboardingCompleted:state.onboardingCompleted } };
 }
 
 export function validateBackup(input: unknown): ValidationResult {
@@ -82,7 +82,7 @@ export function validateBackup(input: unknown): ValidationResult {
 }
 
 export function backupToState(backup: FinanceBackup): FinanceState {
-  return { stateSchemaVersion:2,accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], adjustments:backup.adjustments??[],reconciliations:backup.reconciliations??[],categorizationRules:backup.categorizationRules??[],scenarios:backup.scenarios??[],chatMessages:backup.chatMessages??[],events:backup.events??[],importBatches:backup.importBatches??[],localPatterns:backup.localPatterns??[], ...backup.settings };
+  return { stateSchemaVersion:3,dataMode:backup.settings.dataMode??"user",onboardingCompleted:backup.settings.onboardingCompleted??true,accounts: backup.accounts, transactions: backup.operations, portfolio: backup.investments, budgets: backup.budgets, goals: backup.goals, forecasts: backup.forecasts, products: backup.products, categories: backup.categories, exchangeRates: backup.exchangeRates, auditEvents: backup.auditEvents ?? [], adjustments:backup.adjustments??[],reconciliations:backup.reconciliations??[],categorizationRules:backup.categorizationRules??[],scenarios:backup.scenarios??[],chatMessages:backup.chatMessages??[],events:backup.events??[],importBatches:backup.importBatches??[],localPatterns:backup.localPatterns??[], ...backup.settings };
 }
 
 export function mergeBackup(current: FinanceState, backup: FinanceBackup): FinanceState {

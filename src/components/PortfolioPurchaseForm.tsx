@@ -145,6 +145,8 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
           <input autoFocus list="asset-name-suggestions" value={name} onChange={e => setName(e.target.value)} placeholder="Например: AAPL, ОФЗ, BTC, USD, золото" /><datalist id="asset-name-suggestions">{suggestions.map(value=><option key={value} value={value}/>)}</datalist>
         </label>
 
+        <details className="form-disclosure instrument-data">
+          <summary>Данные инструмента <span>Биржа, тикер и идентификаторы</span></summary>
         <div className="form-grid">
           <label>Торговая площадка
             <select value={exchangeId} onChange={e=>setExchangeId(e.target.value as ExchangeId|"")}><option value="">Не выбрана</option>{EXCHANGES.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
@@ -162,6 +164,7 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
             <select value={quoteProvider} onChange={e=>setQuoteProvider(e.target.value as QuoteProviderPreference)}><option value="auto">Автоматически</option><option value="t-invest">T‑Инвестиции</option><option value="moex">MOEX ISS</option></select>
           </label>
         </div>
+        </details>
 
         <div className="form-grid">
           <label>Сумма покупки ({currency})
@@ -223,7 +226,7 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
         </label>
 
-        <button className="primary" type="submit">Сохранить покупку</button>
+        <div className="modal-save-dock"><button className="primary" type="submit">Сохранить покупку</button></div>
       </form>
     </div>
   );

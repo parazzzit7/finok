@@ -1,220 +1,209 @@
 import { expect, test, type Page } from "@playwright/test";
 
+type PrimarySection="Сегодня"|"Операции"|"План"|"Деньги"|"Ещё";
+
 async function ready(page:Page){
   await page.goto("/");
   await page.addStyleTag({content:"nextjs-portal{display:none !important}"});
-  await expect(page.getByRole("heading",{name:"Обзор"})).toBeVisible();
+  const onboarding=page.getByRole("heading",{name:"Начните со своих денег"});
+  if(await onboarding.isVisible().catch(()=>false))await page.getByRole("button",{name:/Посмотреть демо/}).click();
+  await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
 }
 
-async function mobileSection(page:Page,name:"Обзор"|"Счета"|"Операции"|"Чат"|"Настройки"){
+async function section(page:Page,name:PrimarySection){
   await page.locator(".mobile-nav").getByRole("button",{name,exact:true}).click({force:true});
+  await expect(page.getByRole("heading",{name,exact:true}).first()).toBeVisible();
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
 }
 
-async function openOperation(page:Page){
-  await mobileSection(page,"Операции");
-  await page.locator(".app-header").getByRole("button",{name:"Операция"}).click();
+async function quickOperation(page:Page,type:"Потратил"|"Получил"|"Перевёл"){
+  await page.locator(".quick-add-accessory").click();
+  await expect(page.getByRole("heading",{name:"Что добавить?"})).toBeVisible();
+  await page.getByRole("button",{name:new RegExp(`^${type}`)}).click();
   await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
 }
 
-async function createOperation(page:Page,type:"Расход"|"Доход"|"Перевод",amount:string){
-  await openOperation(page);
-  await page.locator(".segmented").getByRole("button",{name:type,exact:true}).click();
-  if(type==="Перевод"){
-    await page.getByLabel(/Сумма списания/).fill(amount);
-  }else{
-    await page.getByLabel("Категория").selectOption(type==="Доход"?"salary":"food");
-    await page.getByLabel("Сумма операции").fill(amount);
-  }
+async function createOperation(page:Page,type:"Потратил"|"Получил"|"Перевёл",amount:string){
+  await quickOperation(page,type);
+  await page.locator(".amount-first input").fill(amount);
+  if(type!=="Перевёл")await page.locator('label:has-text("Категория") select').first().selectOption(type==="Получил"?"salary":"food");
   await page.getByRole("button",{name:"Сохранить операцию"}).click();
   await expect(page.getByRole("heading",{name:"Новая операция"})).toBeHidden();
 }
 
+async function openData(page:Page){
+  await section(page,"Ещё");
+  await page.getByRole("button",{name:/^Мои данные/}).click();
+  await expect(page.getByRole("heading",{name:"Мои данные",exact:true})).toBeVisible();
+}
+
 async function openForecast(page:Page){
-  await mobileSection(page,"Операции");
-  await page.locator(".operation-hub-tabs").getByRole("button",{name:"Прогноз"}).click();
-  await expect(page.getByRole("heading",{name:"Прогноз",exact:true})).toBeVisible();
+  await section(page,"План");
+  await page.locator(".plan-tabs").getByRole("button",{name:"Прогноз",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Прогноз баланса",exact:true})).toBeVisible();
 }
 
 async function createMonthlySubscription(page:Page,name="Тестовая подписка"){
-  await openForecast(page);
-  await page.getByRole("button",{name:/Создать/}).click();
-  await page.getByLabel(/Повтор/).selectOption("monthly");
+  await section(page,"План");
+  await page.locator(".plan-tabs").getByRole("button",{name:"Подписки",exact:true}).click();
+  await page.getByRole("button",{name:/Добавить подписку/}).click();
+  await page.locator('.forecast-bottom-sheet label:has-text("Повтор") select').selectOption("monthly");
   await page.getByLabel(/Сумма/).fill("799");
   await page.getByRole("button",{name:/Показать дополнительные/}).click();
   await page.getByLabel("Комментарий").fill(name);
   await page.getByRole("button",{name:"Сохранить прогноз"}).click();
-  await page.getByRole("button",{name:"Подписки",exact:true}).click();
   await expect(page.getByRole("button",{name:new RegExp(name)})).toBeVisible();
 }
 
-test.describe("mobile navigation and core flows",()=>{
-  test.beforeEach(async({page},testInfo)=>{test.skip(testInfo.project.name==="desktop-1440","Mobile interaction suite");await ready(page)});
+test("первый запуск не маскируется демо-данными",async({page})=>{
+  await page.goto("/");
+  await expect(page.getByRole("heading",{name:"Начните со своих денег"})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Импортировать данные/})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Добавить вручную/})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Посмотреть демо/})).toBeVisible();
+});
 
-  test("switches all main sections through five-item navigation",async({page})=>{
+test.describe("daily mobile flows",()=>{
+  test.beforeEach(async({page},testInfo)=>{test.skip(testInfo.project.name==="desktop-1440","Мобильный сценарий");await ready(page)});
+
+  test("переключает пять стабильных разделов и сохраняет новую IA",async({page})=>{
     await expect(page.locator(".mobile-nav > button")).toHaveCount(5);
-    await mobileSection(page,"Счета");
-    await expect(page.getByRole("heading",{name:"Счета",exact:true})).toBeVisible();
-    await mobileSection(page,"Операции");
-    await expect(page.getByRole("heading",{name:"Операции",exact:true})).toBeVisible();
-    await mobileSection(page,"Чат");
-    await expect(page.getByRole("heading",{name:"Чат",exact:true})).toBeVisible();
-    await openForecast(page);
-    await mobileSection(page,"Настройки");
-    await expect(page.getByRole("heading",{name:"Настройки"})).toBeVisible();
+    for(const [name,heading] of [["Операции","Операции"],["План","План"],["Деньги","Деньги"],["Ещё","Ещё"],["Сегодня","Сегодня"]] as const){
+      await section(page,name);await expect(page.getByRole("heading",{name:heading,exact:true}).first()).toBeVisible();
+    }
+    await expect(page.getByText("Демо-данные",{exact:true})).toBeVisible();
   });
 
-  test("exports CSV from data and security settings",async({page})=>{
-    await mobileSection(page,"Настройки");
-    await page.getByRole("button",{name:/Данные и безопасность/}).click();
-    await expect(page.getByRole("heading",{name:"Данные и безопасность"})).toBeVisible();
-    const downloadPromise=page.waitForEvent("download");
-    await page.getByRole("button",{name:"Экспортировать CSV"}).click();
-    const download=await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  test("сохраняет старые URL через compatibility redirect",async({page})=>{
+    await page.goto("/accounts");await expect(page).toHaveURL(/#money$/);await expect(page.getByRole("heading",{name:"Деньги",exact:true})).toBeVisible();
+    await page.goto("/forecast");await expect(page).toHaveURL(/#forecast$/);await expect(page.getByRole("heading",{name:"Прогноз баланса",exact:true})).toBeVisible();
   });
 
-  test("previews, commits and rolls back a smart import batch",async({page})=>{
-    await mobileSection(page,"Настройки");await page.getByRole("button",{name:/Данные и безопасность/}).click();const wizard=page.getByTestId("smart-import-wizard");
-    await wizard.locator('input[type="file"]').setInputFiles({name:"playwright-expenses.csv",mimeType:"text/csv",buffer:Buffer.from("Дата;Сумма;Счёт;Категория;Тип;Валюта\n2026-07-20;-321;Основная карта;Еда;Расход;RUB")});
+  test("открывает и закрывает одноручный bottom sheet жестом",async({page})=>{
+    await page.locator(".quick-add-accessory").click();
+    const sheet=page.locator(".bottom-sheet");await expect(sheet).toBeVisible();
+    const handle=page.locator(".bottom-sheet-handle");
+    await handle.dispatchEvent("pointerdown",{pointerId:1,clientY:100});await handle.dispatchEvent("pointermove",{pointerId:1,clientY:142});await handle.dispatchEvent("pointerup",{pointerId:1,clientY:142});
+    await expect(sheet).toBeVisible();
+    await handle.dispatchEvent("pointerdown",{pointerId:2,clientY:100});await handle.dispatchEvent("pointermove",{pointerId:2,clientY:230});await handle.dispatchEvent("pointerup",{pointerId:2,clientY:230});
+    await expect(sheet).toBeHidden();
+  });
+
+  test("возвращается из деталей счёта edge-swipe жестом",async({page})=>{
+    await section(page,"Деньги");
+    await page.locator(".account-card.compact").first().click();
+    const detail=page.locator(".account-detail-screen");await expect(detail).toBeVisible();
+    await detail.dispatchEvent("pointerdown",{pointerId:11,button:0,clientX:10,clientY:320});
+    await detail.dispatchEvent("pointermove",{pointerId:11,button:0,clientX:135,clientY:325});
+    await detail.dispatchEvent("pointerup",{pointerId:11,button:0,clientX:135,clientY:325});
+    await expect(detail).toBeHidden();await expect(page.getByRole("heading",{name:"Деньги",exact:true})).toBeVisible();
+  });
+
+  test("создаёт расход, доход и перевод из одного действия",async({page})=>{
+    await createOperation(page,"Потратил","950");
+    await createOperation(page,"Получил","2500");
+    await createOperation(page,"Перевёл","700");
+    await section(page,"Операции");
+    await expect(page.locator(".transactions")).toContainText("950");
+    await expect(page.locator(".transactions")).toContainText("2 500");
+  });
+
+  test("не создаёт дубль при двойном нажатии",async({page})=>{
+    await quickOperation(page,"Потратил");
+    await page.locator(".amount-first input").fill("777");await page.locator('label:has-text("Категория") select').first().selectOption("food");
+    await page.getByRole("button",{name:"Сохранить операцию"}).dblclick();await section(page,"Операции");
+    await expect(page.locator(".transaction").filter({hasText:"777"})).toHaveCount(1);
+  });
+
+  test("предлагает установку PWA только после первой сохранённой ценности",async({page})=>{
+    await expect(page.locator(".iphone-install-banner")).toBeHidden();
+    await createOperation(page,"Потратил","419");
+    await expect(page.locator(".iphone-install-banner")).toBeVisible();
+  });
+
+  test("защищает несохранённую форму",async({page})=>{
+    await quickOperation(page,"Потратил");await page.locator(".amount-first input").fill("123");
+    page.once("dialog",dialog=>dialog.dismiss());await page.getByRole("button",{name:"Закрыть форму"}).click();
+    await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
+    page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Закрыть форму"}).click();
+    await expect(page.getByRole("heading",{name:"Новая операция"})).toBeHidden();
+  });
+
+  test("ищет операции и применяет фильтры",async({page})=>{
+    await section(page,"Операции");await page.getByLabel("Поиск операций").fill("Аванс");await expect(page.getByText("Аванс")).toBeVisible();
+    await page.getByRole("button",{name:/Фильтры/}).click();await page.getByLabel("Тип").selectOption("income");await page.getByRole("button",{name:"Применить"}).click();
+    await expect(page.locator(".active-filter-chips")).toContainText("Доход");
+  });
+
+  test("настраивает аналитику Сегодня на втором уровне",async({page})=>{
+    await page.getByText("Подробная аналитика",{exact:true}).click();
+    await page.getByRole("button",{name:"Расширенные фильтры"}).click();await expect(page.getByRole("heading",{name:"Фильтры обзора"})).toBeVisible();
+    await page.getByLabel("Счёт").selectOption("card");await page.getByRole("button",{name:"Применить"}).click();await expect(page.locator(".overview-active-chips")).toContainText("Основная карта");
+    await page.getByRole("button",{name:"Настроить разделы Обзора"}).click();await expect(page.getByText("Графики",{exact:true}).first()).toBeVisible();
+  });
+
+  test("создаёт счёт и открывает подробности",async({page})=>{
+    await section(page,"Деньги");await page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/}).click();
+    await page.getByLabel(/Название/).fill("Счёт для теста");await page.getByLabel(/Начальный баланс/).fill("15000");await page.getByRole("button",{name:"Создать счёт"}).click();
+    await page.getByRole("button",{name:/Счёт для теста/}).click();await expect(page.getByText("Текущий баланс")).toBeVisible();
+  });
+
+  test("покупает актив и открывает его карточку",async({page})=>{
+    await section(page,"Деньги");await page.locator(".money-tabs").getByRole("button",{name:"Инвестиции"}).click();await page.getByRole("button",{name:/Купить/}).first().click();
+    await page.getByLabel(/Название/).fill("Тестовый актив");await page.getByLabel(/Сумма покупки/).fill("10000");await page.getByRole("button",{name:"Сохранить покупку"}).click();
+    await page.getByRole("button",{name:"Активы",exact:true}).click();await page.locator(".portfolio-card").filter({hasText:"Тестовый актив"}).click();await expect(page.getByText("Ключевые показатели")).toBeVisible();
+  });
+
+  test("создаёт прогноз и подтверждает ожидаемое событие",async({page})=>{
+    await openForecast(page);await page.getByRole("button",{name:/Создать/}).first().click();await page.getByLabel(/Сумма/).fill("1200");await page.getByRole("button",{name:"Сохранить прогноз"}).click();
+    await page.locator(".plan-tabs").getByRole("button",{name:"Ближайшее"}).click();const confirm=page.getByRole("button",{name:"Подтвердить"}).first();await expect(confirm).toBeVisible();await confirm.click();await expect(page.getByText("Подтверждено").first()).toBeVisible();
+  });
+
+  test("показывает и редактирует подписку прямо в Плане",async({page})=>{
+    await createMonthlySubscription(page);await page.getByRole("button",{name:/Тестовая подписка/}).click();await page.getByLabel(/Название/).fill("Подписка обновлена");await page.getByRole("button",{name:"Сохранить изменения"}).click();await expect(page.getByRole("button",{name:/Подписка обновлена/})).toBeVisible();
+  });
+
+  test("экспортирует CSV из группы Мои данные",async({page})=>{
+    await openData(page);const downloadPromise=page.waitForEvent("download");await page.getByRole("button",{name:"Экспортировать CSV"}).click();expect((await downloadPromise).suggestedFilename()).toMatch(/\.csv$/);
+  });
+
+  test("проверяет, записывает и откатывает batch импорта",async({page})=>{
+    await openData(page);const wizard=page.getByTestId("smart-import-wizard");await wizard.locator('input[type="file"]').setInputFiles({name:"playwright-expenses.csv",mimeType:"text/csv",buffer:Buffer.from("Дата;Сумма;Счёт;Категория;Тип;Валюта\n2026-07-20;-321;Основная карта;Еда;Расход;RUB")});
     await expect(wizard.getByText("Сопоставьте колонки")).toBeVisible();await wizard.getByRole("button",{name:"Продолжить"}).click();await expect(wizard.getByText("Будут записаны только проверенные элементы")).toBeVisible();await wizard.getByRole("button",{name:"Подтвердить импорт"}).click();await expect(wizard.getByRole("heading",{name:"Готово"})).toBeVisible();
     await wizard.getByText(/История импортов/).click();page.once("dialog",dialog=>dialog.accept());await wizard.getByRole("button",{name:"Откатить"}).click();await expect(wizard.getByText(/отменён/).first()).toBeVisible();
   });
 
-  test("opens and applies overview filters",async({page})=>{
-    await page.getByRole("button",{name:"Расширенные фильтры"}).click();
-    await expect(page.getByRole("heading",{name:"Фильтры обзора"})).toBeVisible();
-    await page.getByLabel("Счёт").selectOption("card");
-    await page.getByLabel("Категория").selectOption("food");
-    await page.getByRole("button",{name:"Применить"}).click();
-    await expect(page.locator(".overview-active-chips").getByRole("button",{name:/Основная карта/})).toBeVisible();
-    await expect(page.locator(".overview-active-chips").getByRole("button",{name:/Еда/})).toBeVisible();
+  test("не допускает горизонтальный overflow во всех основных разделах",async({page})=>{
+    for(const name of ["Сегодня","Операции","План","Деньги","Ещё"] as const){await section(page,name);expect(await page.evaluate(()=>{const content=document.querySelector<HTMLElement>(".content");return Math.max(document.documentElement.scrollWidth-document.documentElement.clientWidth,(content?.scrollWidth??0)-(content?.clientWidth??0))}),`${name} overflow`).toBeLessThanOrEqual(1)}
   });
 
-  test("changes overview block visibility",async({page})=>{
-    await page.getByRole("button",{name:"Настроить разделы Обзора"}).click();
-    await page.getByText("Графики",{exact:true}).first().click();
-    const checkbox=page.locator(".overview-bottom-sheet .setting-row input").first();
-    const before=await checkbox.isChecked();
-    await checkbox.setChecked(!before,{force:true});
-    await expect(checkbox).toBeChecked({checked:!before});
-  });
-
-  test("creates an account and opens its details",async({page})=>{
-    await mobileSection(page,"Счета");
-    await page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/}).click();
-    await page.getByLabel(/Название/).fill("Счёт для теста");
-    await page.getByLabel(/Начальный баланс/).fill("15000");
-    await page.getByRole("button",{name:"Создать счёт"}).click();
-    await page.getByRole("button",{name:/Счёт для теста/}).click();
-    await expect(page.getByText("Текущий баланс")).toBeVisible();
-    await expect(page.getByRole("button",{name:/Расход/})).toBeVisible();
-  });
-
-  test("creates expense",async({page})=>{await createOperation(page,"Расход","950")});
-  test("creates income",async({page})=>{await createOperation(page,"Доход","2500")});
-  test("creates transfer",async({page})=>{await createOperation(page,"Перевод","700")});
-
-  test("keeps dirty operation form until close is confirmed",async({page})=>{
-    await openOperation(page);
-    await page.getByText("Дополнительные параметры",{exact:false}).click();
-    await page.getByLabel(/Название/).fill("Несохранённый черновик");
-    page.once("dialog",dialog=>dialog.dismiss());
-    await page.getByRole("button",{name:"Закрыть форму"}).click();
-    await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
-    page.once("dialog",dialog=>dialog.accept());
-    await page.getByRole("button",{name:"Закрыть форму"}).click();
-    await expect(page.getByRole("heading",{name:"Новая операция"})).toBeHidden();
-  });
-
-  test("opens asset details after a purchase",async({page})=>{
-    await mobileSection(page,"Счета");
-    await page.getByRole("button",{name:"Портфель",exact:true}).click();
-    await page.getByRole("button",{name:"Активы",exact:true}).click();
-    await page.getByRole("button",{name:/Купить актив/}).click();
-    await page.getByLabel(/Название/).fill("Тестовый актив");
-    await page.getByLabel(/Сумма покупки/).fill("10000");
-    await page.getByRole("button",{name:"Сохранить покупку"}).click();
-    await page.getByRole("button",{name:/Тестовый актив/}).click();
-    await expect(page.getByText("Ключевые показатели")).toBeVisible();
-    await expect(page.getByRole("button",{name:"Указать цену"}).first()).toBeVisible();
-  });
-
-  test("creates forecast and confirms pending event",async({page})=>{
-    await openForecast(page);
-    await page.getByRole("button",{name:/Создать/}).click();
-    await page.getByLabel(/Сумма/).fill("1200");
-    await page.getByRole("button",{name:"Сохранить прогноз"}).click();
-    const confirm=page.getByRole("button",{name:/Подтвердить/}).first();
-    await expect(confirm).toBeVisible();
-    await confirm.click();
-    await expect(page.getByText("Операция создана").first()).toBeVisible();
-  });
-
-  test("views and edits subscription",async({page})=>{
-    await createMonthlySubscription(page);
-    await page.getByRole("button",{name:/Тестовая подписка/}).click();
-    await expect(page.getByText("Стоимость подписки")).toBeVisible();
-    await page.getByLabel(/Название/).fill("Подписка обновлена");
-    await page.getByRole("button",{name:"Сохранить изменения"}).click();
-    await expect(page.getByRole("button",{name:/Подписка обновлена/})).toBeVisible();
-  });
-
-  test("uses operations search and filter sheet",async({page})=>{
-    await mobileSection(page,"Операции");
-    await page.getByLabel("Поиск операций").fill("Аванс");
-    await expect(page.getByText("Аванс")).toBeVisible();
-    await page.getByRole("button",{name:/Фильтры/}).click();
-    await page.getByLabel("Тип").selectOption("income");
-    await page.getByRole("button",{name:"Применить"}).click();
-    await expect(page.locator(".active-filter-chips")).toContainText("Доход");
-  });
-
-  test("has no horizontal page overflow",async({page})=>{
-    for(const section of ["Обзор","Счета","Операции","Чат","Настройки"] as const){
-      await mobileSection(page,section);
-      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
-      expect(overflow,`${section} overflow`).toBeLessThanOrEqual(1);
-    }
-    await openForecast(page);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  test("сохраняет scroll вкладок и освобождает место при клавиатуре",async({page})=>{
+    await page.getByText("Подробная аналитика",{exact:true}).click();
+    const content=page.locator(".content");await content.evaluate(node=>node.scrollTo(0,Math.min(420,node.scrollHeight-node.clientHeight)));
+    const saved=await content.evaluate(node=>node.scrollTop);expect(saved).toBeGreaterThan(20);
+    await section(page,"Операции");await section(page,"Сегодня");await expect.poll(()=>content.evaluate(node=>node.scrollTop)).toBeGreaterThan(saved-2);
+    await section(page,"Ещё");await page.getByRole("button",{name:/^Помощник/}).click();await page.getByRole("textbox",{name:"Опишите операцию…"}).focus();
+    await page.evaluate(()=>document.documentElement.classList.add("keyboard-open"));
+    await expect(page.locator(".quick-add-accessory")).toHaveCSS("pointer-events","none");
+    const composer=await page.locator(".chat-input").boundingBox();expect(composer).not.toBeNull();expect((composer?.y??0)+(composer?.height??0)).toBeLessThanOrEqual(853);
   });
 });
 
-test("captures redesigned screens and primary forms",async({page},testInfo)=>{
-  test.skip(testInfo.project.name!=="iphone-393","One canonical screenshot set is enough");
-  await ready(page);
-  const shot=async(name:string)=>page.screenshot({path:`artifacts/mobile-ux/after/${name}.png`,fullPage:true});
-  await shot("overview-393");
-  await mobileSection(page,"Счета"); await shot("accounts-393");
-  await page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/}).click(); await shot("account-form-393");
-  await page.getByRole("button",{name:"Закрыть форму"}).click();
-  await page.getByRole("button",{name:"Портфель",exact:true}).click(); await shot("portfolio-393");
-  await page.getByRole("button",{name:"Активы",exact:true}).click(); await shot("assets-393");
-  await page.getByRole("button",{name:/Купить актив/}).click(); await shot("asset-purchase-form-393");
-  await page.getByRole("button",{name:"Закрыть форму"}).click();
-  await page.getByRole("button",{name:"Продукты",exact:true}).click(); await shot("products-393");
-  await page.getByRole("button",{name:/Создать/}).click(); await shot("product-form-393");
-  await page.getByRole("button",{name:"Закрыть форму"}).click();
-  await mobileSection(page,"Операции"); await shot("operations-393");
-  await page.locator(".app-header").getByRole("button",{name:"Операция"}).click(); await shot("transaction-form-393");
-  await page.getByRole("button",{name:"Закрыть форму"}).click();
-  await mobileSection(page,"Чат"); await shot("chat-393");
-  await openForecast(page); await shot("forecasts-393");
-  await page.getByRole("button",{name:/Создать/}).click(); await shot("forecast-form-393");
-  await page.getByRole("button",{name:"Закрыть форму"}).click();
-  await page.getByRole("button",{name:"Подписки",exact:true}).click(); await shot("subscriptions-393");
-  await mobileSection(page,"Настройки"); await shot("settings-393");
-  await page.getByRole("button",{name:/Данные и безопасность/}).click(); await shot("data-security-393");
+test("уважает reduced motion",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-393","Каноническая мобильная проверка");await page.emulateMedia({reducedMotion:"reduce"});await ready(page);await page.locator(".quick-add-accessory").click();
+  const duration=await page.locator(".bottom-sheet").evaluate(element=>Number.parseFloat(getComputedStyle(element).transitionDuration));expect(duration).toBeLessThanOrEqual(.001);
 });
 
-test("desktop 1440 navigation and overflow regression",async({page},testInfo)=>{
-  test.skip(testInfo.project.name!=="desktop-1440","Desktop-only regression");
-  await ready(page);
-  await expect(page.locator(".desktop-nav")).toBeVisible();
-  await page.locator(".desktop-nav").getByRole("button",{name:"Счета"}).click();
-  await expect(page.getByRole("heading",{name:"Счета",exact:true})).toBeVisible();
-  await page.locator(".desktop-nav").getByRole("button",{name:"Операции"}).click();
-  await expect(page.getByLabel("Поиск операций")).toBeVisible();
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-  await page.screenshot({path:"artifacts/mobile-ux/after/desktop-1440.png",fullPage:true});
+test("снимает новую IA и ключевые формы",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-393","Один канонический набор");await ready(page);const shot=async(name:string)=>{await page.evaluate(()=>{window.scrollTo(0,0);document.querySelector<HTMLElement>(".content")?.scrollTo(0,0)});await page.screenshot({path:`artifacts/mobile-ux/after/${name}.png`,fullPage:false})};
+  await shot("today-393");await section(page,"Операции");await shot("operations-393");await page.locator(".quick-add-accessory").click();await shot("quick-add-393");await page.getByRole("button",{name:/^Потратил/}).click();await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();await shot("transaction-form-393");await page.getByRole("button",{name:"Закрыть форму"}).click();
+  await section(page,"План");await shot("plan-393");await page.locator(".plan-tabs").getByRole("button",{name:"Подписки"}).click();await shot("subscriptions-393");await page.locator(".plan-tabs").getByRole("button",{name:"Прогноз"}).click();await shot("forecast-393");
+  await section(page,"Деньги");await shot("money-accounts-393");await page.locator(".money-tabs").getByRole("button",{name:"Долги"}).click();await shot("money-debts-393");await page.locator(".money-tabs").getByRole("button",{name:"Инвестиции"}).click();await shot("investments-393");
+  await section(page,"Ещё");await shot("more-393");await page.getByRole("button",{name:/^Помощник/}).click();await shot("assistant-393");await page.getByRole("button",{name:/Назад/}).first().click();await page.getByRole("button",{name:/^Мои данные/}).click();await shot("data-393");
+});
+
+test("проверяет desktop 1440 без регрессии",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="desktop-1440","Desktop-only");await ready(page);await expect(page.locator(".desktop-nav")).toBeVisible();
+  for(const name of ["Операции","План","Деньги","Ещё","Сегодня"] as const)await page.locator(".desktop-nav").getByRole("button",{name}).click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);await page.screenshot({path:"artifacts/mobile-ux/after/desktop-1440.png",fullPage:true});
 });

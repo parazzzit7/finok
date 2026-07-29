@@ -34,6 +34,7 @@ export function AccountForm({ onSubmit, onClose }: Props) {
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("RUB");
   const [initialBalance, setInitialBalance] = useState("");
+  const [showMoreTypes,setShowMoreTypes]=useState(false);
 
   const selectedType = ACCOUNT_TYPES.find(accountType => accountType.value === type) ?? ACCOUNT_TYPES[1];
   const requestClose = useUnsavedForm(Boolean(name || initialBalance || currency !== "RUB" || type !== "debit"), onClose);
@@ -63,8 +64,8 @@ export function AccountForm({ onSubmit, onClose }: Props) {
           <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
-        <div className="account-type-grid">
-          {ACCOUNT_TYPES.map(accountType => (
+        <div className="account-type-grid primary-account-types">
+          {ACCOUNT_TYPES.filter(accountType=>["debit","cash","savings"].includes(accountType.value)).map(accountType => (
             <button
               type="button"
               className={type === accountType.value ? "account-type active" : "account-type"}
@@ -75,7 +76,10 @@ export function AccountForm({ onSubmit, onClose }: Props) {
               {accountType.label}
             </button>
           ))}
+          <button type="button" className={showMoreTypes||!["debit","cash","savings"].includes(type)?"account-type active":"account-type"} onClick={()=>setShowMoreTypes(value=>!value)}><span>•••</span>Другой тип</button>
         </div>
+        {showMoreTypes&&<div className="account-type-grid secondary-account-types">{ACCOUNT_TYPES.filter(accountType=>!["debit","cash","savings"].includes(accountType.value)).map(accountType=><button type="button" className={type===accountType.value?"account-type active":"account-type"} onClick={()=>setType(accountType.value)} key={accountType.value}><span>{accountType.icon}</span>{accountType.label}</button>)}</div>}
+        <small className="account-type-help">{type==="credit"?"Задолженность будет показана отдельно от доступных денег.":type==="deposit"?"Для расчёта процентов удобнее создать вклад в разделе «Деньги → Вклады».":type==="investment"?"Счёт хранит движения денег; сами активы добавляются в «Инвестициях».":"Тип определяет только группировку и объяснение баланса."}</small>
 
         <label>Название <span className="required-mark">Обязательно</span>
           <input
@@ -102,7 +106,7 @@ export function AccountForm({ onSubmit, onClose }: Props) {
           </label>
         </div>
 
-        <button className="primary" type="submit" disabled={!name.trim() || Number.isNaN(Number(initialBalance.replace(",", ".")))}>Создать счёт</button>
+        <div className="modal-save-dock"><button className="primary" type="submit" disabled={!name.trim() || Number.isNaN(Number(initialBalance.replace(",", ".")))}>Создать счёт</button></div>
       </form>
     </div>
   );

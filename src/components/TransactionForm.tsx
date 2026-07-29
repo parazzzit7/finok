@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Account, Category, FinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
@@ -45,6 +45,8 @@ type Props = {
 };
 
 export function TransactionForm({ accounts, categories, transactions, events, initialTransaction, initialAccountId, initialType: requestedType, initialEventId, onSubmit, onClose }: Props) {
+  const submittingRef=useRef(false);
+  const [isSubmitting,setIsSubmitting]=useState(false);
   const preferredAccount = accounts.find(account => account.id === initialAccountId) ?? accounts[0];
   const firstAccount = preferredAccount?.id ?? "";
   const secondAccount = accounts[1]?.id ?? firstAccount;
@@ -94,6 +96,8 @@ export function TransactionForm({ accounts, categories, transactions, events, in
     () => categories.filter(c => c.type === (type === "reimbursement" ? "expense" : type) && !c.archived),
     [categories, type]
   );
+  const recentCategoryIds=useMemo(()=>Array.from(new Set(transactions.filter(tx=>tx.type===type&&tx.categoryId).map(tx=>tx.categoryId!))).filter(id=>filteredCategories.some(category=>category.id===id)).slice(0,3),[transactions,type,filteredCategories]);
+  const recentAccountIds=useMemo(()=>Array.from(new Set(transactions.flatMap(tx=>tx.parts?.map(part=>part.accountId)??[tx.accountId]))).filter(id=>accounts.some(account=>account.id===id)).slice(0,3),[transactions,accounts]);
 
   const normalizedParts = useMemo(() => {
     const activeParts = type === "transfer" ? calculatedTransferParts(parts[0], destinationPart, transferRate, accounts, lastTransferInput) : parts;
@@ -123,6 +127,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if(submittingRef.current)return;
     if (!normalizedParts.length || !baseAmount || baseAmount <= 0) return;
     if(type!=="transfer"&&type!=="reimbursement"&&!categoryId)return;
     if(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit+0.000001))return;
@@ -132,6 +137,8 @@ export function TransactionForm({ accounts, categories, transactions, events, in
       ? parsePositiveNumber(calculateTransferDraft(parts[0], destinationPart, transferRate, accounts, lastTransferInput).rate)
       : undefined;
 
+    submittingRef.current=true;
+    setIsSubmitting(true);
     onSubmit({
       type,
       amount: baseAmount,
@@ -166,18 +173,25 @@ export function TransactionForm({ accounts, categories, transactions, events, in
           <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
         </div>
 
-        <div className="segmented">
-          {(["expense", "income", "reimbursement", "transfer"] as const).map(value => (
+        <label className="amount-first">Сумма <span className="required-mark">Обязательно</span>
+          <span><input autoFocus inputMode="decimal" value={parts[0]?.amount??""} onChange={event=>parts[0]&&updatePart(parts[0].id,{amount:event.target.value})} placeholder="0,00"/><b>{accounts.find(account=>account.id===parts[0]?.accountId)?.currency??"RUB"}</b></span>
+        </label>
+
+        <div className="segmented operation-intents">
+          {(["expense", "income", "transfer"] as const).map(value => (
             <button
               type="button"
               className={type === value ? "active" : ""}
               onClick={() => setOperationType(value)}
               key={value}
             >
-              {value === "expense" ? "Расход" : value === "income" ? "Доход" : value === "reimbursement" ? "Возмещение" : "Перевод"}
+              {value === "expense" ? "Потратил" : value === "income" ? "Получил" : "Перевёл"}
             </button>
           ))}
         </div>
+        {type==="reimbursement"&&<div className="special-operation-label"><span>↩️ Возврат расхода</span><button type="button" onClick={()=>setOperationType("expense")}>Обычный расход</button></div>}
+
+        {(recentCategoryIds.length>0||recentAccountIds.length>0)&&type!=="transfer"&&<div className="recent-choices">{recentCategoryIds.length>0&&<div><small>Недавние категории</small><span>{recentCategoryIds.map(id=>{const category=categories.find(item=>item.id===id)!;return <button className={categoryId===id?"active":""} type="button" key={id} onClick={()=>setCategoryId(id)}>{category.icon} {category.name}</button>})}</span></div>}{recentAccountIds.length>0&&<div><small>Недавние счета</small><span>{recentAccountIds.map(id=>{const account=accounts.find(item=>item.id===id)!;return <button className={parts[0]?.accountId===id?"active":""} type="button" key={id} onClick={()=>parts[0]&&updatePart(parts[0].id,{accountId:id,currency:account.currency,sourceRate:account.currency==="RUB"?"1":"",accountRate:account.currency==="RUB"?"1":""})}>{account.icon} {account.name}</button>})}</span></div>}</div>}
 
         {type === "transfer" ? (
           <TransferFields
@@ -198,6 +212,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
               setLastTransferInput(patch.amount !== undefined ? "to" : lastTransferInput);
               setDestinationPart(item => ({ ...item, ...patch }));
             }}
+            hideFromAmount
           />
         ) : (
           <>
@@ -226,6 +241,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
                 key={part.id}
                 part={part}
                 title={parts.length===1?"Счёт":`Часть ${index + 1}`}
+                hideAmount={index===0}
                 onChange={patch => updatePart(part.id, patch)}
                 onDelete={() => setParts(items => items.filter(item => item.id !== part.id))}
               />
@@ -235,8 +251,8 @@ export function TransactionForm({ accounts, categories, transactions, events, in
         )}
 
         <details className="transaction-advanced" open={showAdvanced} onToggle={event=>setShowAdvanced(event.currentTarget.open)}>
-          <summary>Дополнительные параметры <span>Название, дата, комментарий</span></summary>
-          <div className="transaction-advanced-fields"><label>Название
+          <summary>Дополнительные параметры <span>Название, дата, возврат и комментарий</span></summary>
+          <div className="transaction-advanced-fields">{type!=="reimbursement"&&<button className="secondary-action" type="button" onClick={()=>setOperationType("reimbursement")}>Оформить возврат исходного расхода</button>}<label>Название
             <input list="transaction-title-suggestions" value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, продукты" /><datalist id="transaction-title-suggestions">{titleSuggestions.map(value=><option key={value} value={value}/>)}</datalist>
           </label>
           {(type==="income"||type==="expense")&&<label>Событие
@@ -257,7 +273,9 @@ export function TransactionForm({ accounts, categories, transactions, events, in
           </div>
         )}
 
-        <button className="primary" type="submit" disabled={!normalizedParts.length||baseAmount<=0||(type!=="transfer"&&type!=="reimbursement"&&!categoryId)||(type==="transfer"&&normalizedParts[0]?.accountId===normalizedParts[1]?.accountId)||(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit))}>Сохранить операцию</button>
+        {normalizedParts.length>0&&baseAmount>0&&<div className="operation-preview"><b>Перед сохранением</b>{type==="transfer"?<><span>Со счёта «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» будет списано {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span><span>На счёт «{accounts.find(account=>account.id===normalizedParts[1]?.accountId)?.name}» поступит {formatMoney(normalizedParts[1]?.amount??0,normalizedParts[1]?.currency)}.</span></>:<span>{type==="income"||type==="reimbursement"?"На счёт":"Со счёта"} «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» {type==="income"||type==="reimbursement"?"поступит":"будет списано"} {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span>}</div>}
+
+        <div className="modal-save-dock"><button className="primary stable-submit" type="submit" aria-busy={isSubmitting} disabled={isSubmitting||!normalizedParts.length||baseAmount<=0||(type!=="transfer"&&type!=="reimbursement"&&!categoryId)||(type==="transfer"&&normalizedParts[0]?.accountId===normalizedParts[1]?.accountId)||(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit))}><span>{isSubmitting?"Сохраняем…":"Сохранить операцию"}</span></button></div>
       </form>
     </div>
   );
@@ -268,6 +286,7 @@ function PartFields({
   canDelete,
   part,
   title,
+  hideAmount=false,
   onChange,
   onDelete
 }: {
@@ -275,6 +294,7 @@ function PartFields({
   canDelete: boolean;
   part: DraftPart;
   title: string;
+  hideAmount?:boolean;
   onChange: (patch: Partial<DraftPart>) => void;
   onDelete?: () => void;
 }) {
@@ -287,9 +307,9 @@ function PartFields({
           {accounts.map(accountItem => <option key={accountItem.id} value={accountItem.id}>{accountItem.icon} {accountItem.name}</option>)}
         </select>
       </label>
-      <label>Сумма операции
+      {!hideAmount&&<label>Сумма операции
         <input inputMode="decimal" value={part.amount} onChange={e => onChange({ amount: e.target.value })} placeholder="0,00" />
-      </label>
+      </label>}
       <label>Валюта суммы
         <select value={part.currency} onChange={e => onChange({ currency: e.target.value, sourceRate: e.target.value === "RUB" ? "1" : "" })}>
           {["RUB", "USD", "EUR", "KZT", "CNY"].map(value => <option key={value}>{value}</option>)}
@@ -319,7 +339,8 @@ function TransferFields({
   lastInput,
   onFromChange,
   onRateChange,
-  onToChange
+  onToChange,
+  hideFromAmount=false
 }: {
   accounts: Account[];
   fromPart: DraftPart;
@@ -329,6 +350,7 @@ function TransferFields({
   onFromChange: (patch: Partial<DraftPart>) => void;
   onRateChange: (value: string) => void;
   onToChange: (patch: Partial<DraftPart>) => void;
+  hideFromAmount?:boolean;
 }) {
   const fromAccount = accounts.find(item => item.id === fromPart.accountId);
   const toAccount = accounts.find(item => item.id === toPart.accountId);
@@ -343,9 +365,9 @@ function TransferFields({
             {accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}
           </select>
         </label>
-        <label>Сумма списания {fromAccount?.currency ? `(${fromAccount.currency})` : ""}
+        {!hideFromAmount&&<label>Сумма списания {fromAccount?.currency ? `(${fromAccount.currency})` : ""}
           <input inputMode="decimal" value={calculated.fromAmount} onChange={e => onFromChange({ amount: e.target.value })} placeholder="0,00" />
-        </label>
+        </label>}
       </div>
 
       <div className="operation-part transfer-part">

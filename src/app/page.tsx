@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, LayoutDashboard, Landmark, ArrowLeftRight, MessageCircle, CalendarClock, Settings, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Search, X } from "lucide-react";
+import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, ArrowLeftRight, MessageCircle, CalendarClock, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Search, X, House, List, MoreHorizontal } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { applyEventAccounting, formatMoney, investmentPurchaseDebit, investmentSaleCredit, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
@@ -44,14 +44,22 @@ import { useMarketQuotes } from "@/hooks/useMarketQuotes";
 import { exchangeName } from "@/lib/quotes";
 import { userDataCounts } from "@/lib/dataCleanup";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
+import { QuickAddSheet } from "@/components/QuickAddSheet";
+import { BottomSheet } from "@/components/BottomSheet";
+import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
+type PrimaryTab="today"|"operations"|"plan"|"money"|"more";
 
 export default function Home() {
   const finance = useFinance();
   const marketQuotes=useMarketQuotes(finance.state.portfolio,finance.updateInvestmentPrice);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
-  const [transactionView,setTransactionView]=useState<"operations"|"events"|"forecast">("operations");
+  const [showQuickAdd,setShowQuickAdd]=useState(false);
+  const [moneyView,setMoneyView]=useState<"accounts"|"debts"|"deposits"|"investments"|"archive">("accounts");
+  const [planView,setPlanView]=useState<"upcoming"|"subscriptions"|"budget"|"goals"|"forecast">("upcoming");
+  const [moreTarget,setMoreTarget]=useState<SettingsSection|null>(null);
+  const [assistantIntent,setAssistantIntent]=useState<"text"|"receipt"|undefined>();
   const [initialEventId,setInitialEventId]=useState<string|undefined>();
   const [quickTransaction,setQuickTransaction]=useState<{accountId:string;type:"income"|"expense"|"transfer"}|null>(null);
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
@@ -64,9 +72,15 @@ export default function Home() {
   const [sellingAssetId, setSellingAssetId] = useState<string | null>(null);
   const [pricingAssetId, setPricingAssetId] = useState<string | null>(null);
   const [overviewSectionId,setOverviewSectionId]=useState("main");
+  const [todayAnalyticsOpen,setTodayAnalyticsOpen]=useState(false);
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
   const [transactionSearch, setTransactionSearch] = useState("");
-  const [tab, setTab] = useState<"overview" | "accounts" | "transactions" | "chat" | "settings">("overview");
+  const [tab, setTabState] = useState<PrimaryTab>("today");
+  const contentRef=useRef<HTMLElement>(null);
+  const tabScroll=useRef<Record<PrimaryTab,number>>({today:0,operations:0,plan:0,money:0,more:0});
+  const setTab=(next:PrimaryTab)=>{const scroller=contentRef.current;if(next===tab){(scroller??window).scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});return}tabScroll.current[tab]=scroller?.scrollTop??window.scrollY;setTabState(next);history.replaceState(history.state,"",`${location.pathname}${location.search}#${next}`)};
+  useLayoutEffect(()=>{contentRef.current?.scrollTo({top:tabScroll.current[tab]??0,behavior:"auto"})},[tab]);
+  useEffect(()=>{const hash=location.hash.slice(1);const aliases:Record<string,PrimaryTab>={overview:"today",accounts:"money",portfolio:"money",products:"money",archive:"money",transactions:"operations",chat:"more",settings:"more",forecast:"plan",today:"today",operations:"operations",plan:"plan",money:"money",more:"more"};const fromHash=aliases[hash];if(fromHash)setTabState(fromHash);if(hash==="chat")setMoreTarget("assistant");if(hash==="forecast")setPlanView("forecast");if(hash==="portfolio")setMoneyView("investments");if(hash==="products")setMoneyView("debts");if(hash==="archive")setMoneyView("archive")},[]);
   const month = new Date().toISOString().slice(0, 7);
   const [budgetMonth, setBudgetMonth] = useState(month);
   const today = new Date().toISOString().slice(0, 10);
@@ -170,39 +184,33 @@ export default function Home() {
   );
   const transactionFilterCount = [transactionFrom, transactionTo, transactionAccountId !== "all", transactionCategoryId !== "all", transactionType !== "all", transactionMinAmount, transactionMaxAmount].filter(Boolean).length;
 
-  const title = tab === "overview"
-    ? "Обзор"
-    : tab === "accounts"
-      ? "Счета"
-      : tab === "transactions"
-        ? "Операции"
-        : tab === "chat"
-          ? "Чат"
-          : "Настройки";
+  const title = tab === "today" ? "Сегодня" : tab === "operations" ? "Операции" : tab === "plan" ? "План" : tab === "money" ? "Деньги" : "Ещё";
 
   if (!finance.ready) return <main className="loading">Загрузка…</main>;
+  if(finance.state.dataMode==="uninitialized"||!finance.state.onboardingCompleted)return <Onboarding finance={finance} onManual={()=>{finance.startUserMode();setShowAccountForm(true)}}/>;
 
   return (
     <main className="app-shell">
       <aside className="sidebar">
         <div className="brand"><WalletCards size={27} /> FinOK</div>
         <nav className="desktop-nav" aria-label="Основная навигация">
-          <button className={tab === "overview" ? "active" : ""} onClick={() => setTab("overview")}><LayoutDashboard /><span>Обзор</span></button>
-          <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}><Landmark /><span>Счета</span></button>
-          <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle /><span>Чат</span></button>
-          <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
-          <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}><Settings /><span>Настройки</span></button>
+          <button className={tab === "today" ? "active" : ""} onClick={() => setTab("today")}><House /><span>Сегодня</span></button>
+          <button className={tab === "operations" ? "active" : ""} onClick={() => setTab("operations")}><List /><span>Операции</span></button>
+          <button className={tab === "plan" ? "active" : ""} onClick={() => setTab("plan")}><CalendarClock /><span>План</span></button>
+          <button className={tab === "money" ? "active" : ""} onClick={() => setTab("money")}><WalletCards /><span>Деньги</span></button>
+          <button className={tab === "more" ? "active" : ""} onClick={() => setTab("more")}><MoreHorizontal /><span>Ещё</span></button>
         </nav>
         <nav className="mobile-nav" aria-label="Основная мобильная навигация">
-          <button className={tab === "overview" ? "active" : ""} onClick={() => setTab("overview")}><LayoutDashboard /><span>Обзор</span></button>
-          <button className={tab === "accounts" ? "active" : ""} onClick={() => setTab("accounts")}><Landmark /><span>Счета</span></button>
-          <button className={tab === "transactions" ? "active" : ""} onClick={() => setTab("transactions")}><ArrowLeftRight /><span>Операции</span></button>
-          <button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><MessageCircle /><span>Чат</span></button>
-          <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}><Settings /><span>Настройки</span></button>
+          <button className={tab === "today" ? "active" : ""} onClick={() => setTab("today")}><House /><span>Сегодня</span></button>
+          <button className={tab === "operations" ? "active" : ""} onClick={() => setTab("operations")}><List /><span>Операции</span></button>
+          <button className={tab === "plan" ? "active" : ""} onClick={() => setTab("plan")}><CalendarClock /><span>План</span></button>
+          <button className={tab === "money" ? "active" : ""} onClick={() => setTab("money")}><WalletCards /><span>Деньги</span></button>
+          <button className={tab === "more" ? "active" : ""} onClick={() => setTab("more")}><MoreHorizontal /><span>Ещё</span></button>
         </nav>
       </aside>
 
-      <section className="content">
+      <section className="content" ref={contentRef}>
+        {finance.state.dataMode==="demo"&&<div className="demo-banner"><span><b>Демо-данные</b><small>Это пример, а не ваши финансовые записи.</small></span><button onClick={()=>{if(confirm("Завершить демо и начать с пустых данных?")){finance.leaveDemoMode();setShowAccountForm(true)}}}>Начать со своих данных</button></div>}
         <header className="app-header">
           <div>
             <span className="eyebrow">Личные финансы</span>
@@ -212,18 +220,20 @@ export default function Home() {
             {finance.syncStatus === "offline" ? <CloudOff size={16} /> : <Cloud size={16} />}
             {finance.syncStatus === "local" ? "На устройстве" : finance.syncStatus === "connecting" ? "Подключение…" : finance.syncStatus === "synced" ? "Синхронизировано" : "Офлайн"}
           </span>
-          {tab !== "chat" && tab !== "accounts" && tab !== "settings" && (
-            <button
-              className="primary add"
-              onClick={() => transactionView === "forecast" && tab === "transactions" ? setShowForecastForm(true) : setShowTransactionForm(true)}
-            >
-              <Plus size={18} /> {transactionView === "forecast" && tab === "transactions" ? "Прогноз" : "Операция"}
-            </button>
-          )}
         </header>
 
-        {tab === "overview" && (
+        {tab === "today" && (
           <>
+            <TodayDashboard
+              finance={finance}
+              onOpenTransaction={(id)=>setSelectedTransactionId(id)}
+              onOpenOperations={()=>setTab("operations")}
+              onOpenPlan={()=>setTab("plan")}
+              onOpenMoney={()=>setTab("money")}
+            />
+            <details className="today-analytics" open={todayAnalyticsOpen} onToggle={event=>setTodayAnalyticsOpen(event.currentTarget.open)}>
+              <summary>Подробная аналитика</summary>
+              <div className="today-analytics-content">
             <OverviewMobileControls
               sectionId={activeOverviewSection?.id??"main"}
               sections={overviewSections}
@@ -282,7 +292,7 @@ export default function Home() {
               visibleWidgets={visibleDashboardWidgets}
             />
 
-            <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} calendarSettings={finance.state.calendarSettings!} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("transactions"); }} />
+            <AdvancedAnalytics transactions={visibleTransactions} categories={finance.state.categories} budgets={finance.state.budgets} anchorMonth={budgetMonth} visibleWidgets={visibleDashboardWidgets} calendarSettings={finance.state.calendarSettings!} onSelectDate={date => { setTransactionFrom(date); setTransactionTo(date); setTab("operations"); }} />
 
             <FinancialPlanning state={{...finance.state,transactions:visibleTransactions}} balances={finance.balances} onAddScenario={finance.addScenario} onDeleteScenario={finance.deleteScenario}/>
 
@@ -301,12 +311,16 @@ export default function Home() {
                 })}
               </div>
             </section>}
+              </div>
+            </details>
           </>
         )}
 
-        {tab === "accounts" && (
-          <Accounts
+        {tab === "money" && (
+          <MoneyWorkspace
             finance={finance}
+            view={moneyView}
+            onView={setMoneyView}
             onAdd={() => setShowAccountForm(true)}
             onQuickTransaction={(accountId,type)=>{setQuickTransaction({accountId,type});setShowTransactionForm(true)}}
             onAddProduct={type => setShowProductForm(type)}
@@ -317,10 +331,8 @@ export default function Home() {
           />
         )}
 
-        {tab === "transactions" && (
+        {tab === "operations" && (
           <>
-            <div className="subtabs operation-hub-tabs" aria-label="Разделы операций"><button className={transactionView==="operations"?"active":""} onClick={()=>setTransactionView("operations")}>История</button><button className={transactionView==="events"?"active":""} onClick={()=>setTransactionView("events")}>События</button><button className={transactionView==="forecast"?"active":""} onClick={()=>setTransactionView("forecast")}><CalendarClock size={16}/>Прогноз</button></div>
-            {transactionView==="operations"&&<>
             <div className="transaction-tools">
               <label className="transaction-search"><Search size={18}/><input type="search" value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="Поиск по названию, счёту или категории" aria-label="Поиск операций"/>{transactionSearch&&<button type="button" aria-label="Очистить поиск" onClick={()=>setTransactionSearch("")}><X size={16}/></button>}</label>
               <button
@@ -340,9 +352,7 @@ export default function Home() {
               {(transactionMinAmount||transactionMaxAmount)&&<button onClick={()=>{setTransactionMinAmount("");setTransactionMaxAmount("")}}>Сумма {transactionMinAmount||"0"}–{transactionMaxAmount||"∞"} <X size={13}/></button>}
             </div>}
 
-            {showTransactionFilters && (
-              <div className="overview-sheet-backdrop" onMouseDown={()=>setShowTransactionFilters(false)}><section className="overview-bottom-sheet transaction-filter-sheet" onMouseDown={event=>event.stopPropagation()}>
-                <header><div><h2>Фильтры операций</h2><small>Список обновится после применения</small></div><button aria-label="Закрыть фильтры" onClick={()=>setShowTransactionFilters(false)}><X size={20}/></button></header>
+            <BottomSheet open={showTransactionFilters} onClose={()=>setShowTransactionFilters(false)} title="Фильтры операций" description="Поиск по периоду, счёту, категории и сумме" className="transaction-filter-sheet">
                 <div className="filter-grid transaction-filter-grid">
                   <label>С даты
                     <input type="date" value={transactionFrom} onChange={e => setTransactionFrom(e.target.value)} />
@@ -394,8 +404,7 @@ export default function Home() {
                     }}>Сбросить</button>
                   <button className="primary" onClick={()=>setShowTransactionFilters(false)}>Применить</button>
                 </div>
-              </section></div>
-            )}
+            </BottomSheet>
 
             <Transactions
               finance={finance}
@@ -406,19 +415,23 @@ export default function Home() {
                 setSelectedTransactionAccountId(accountId ?? null);
               }}
             />
-            </>}
-            {transactionView==="events"&&<EventManager events={finance.state.events??[]} transactions={finance.state.transactions} categories={finance.state.categories} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={(eventId,type)=>{setInitialEventId(eventId);setQuickTransaction({accountId:activeAccounts[0]?.id??"",type});setShowTransactionForm(true)}}/>}
-            {transactionView==="forecast"&&<Forecasts finance={finance} onAdd={() => setShowForecastForm(true)} />}
           </>
         )}
 
-        {tab === "chat" && <Chat finance={finance} />}
+        {tab === "plan" && <PlanWorkspace finance={finance} view={planView} onView={setPlanView} onAddForecast={()=>setShowForecastForm(true)} onNewOperation={(eventId,type)=>{setInitialEventId(eventId);setQuickTransaction({accountId:activeAccounts[0]?.id??"",type});setShowTransactionForm(true)}}/>}
 
-        {tab === "settings" && (
-          <SettingsWorkspace finance={finance}/>
+        {tab === "more" && (
+          <SettingsWorkspace finance={finance} initialSection={moreTarget} assistantIntent={assistantIntent}/>
         )}
 
       </section>
+
+      <button className="quick-add-accessory" onClick={()=>setShowQuickAdd(true)}><Plus size={19}/> Добавить</button>
+      <QuickAddSheet open={showQuickAdd} onClose={()=>setShowQuickAdd(false)} onAction={action=>{
+        if(action==="receipt"||action==="text"){setAssistantIntent(action);setMoreTarget("assistant");setTab("more");return}
+        if(!activeAccounts.length){setShowAccountForm(true);return}
+        setQuickTransaction({accountId:activeAccounts[0].id,type:action});setShowTransactionForm(true)
+      }}/>
 
       {showTransactionForm && (
         <TransactionForm
@@ -516,10 +529,81 @@ export default function Home() {
   );
 }
 
-type SettingsSection="overview"|"accounts"|"operations"|"chat"|"forecast"|"data"|"additional";
-function SettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){
-  const [section,setSection]=useState<SettingsSection|null>(null);
-  const sections:Array<{id:SettingsSection;label:string;description:string}>=[
+function Onboarding({finance,onManual}:{finance:ReturnType<typeof useFinance>;onManual:()=>void}){
+  const [path,setPath]=useState<"choice"|"import">("choice");
+  const [imported,setImported]=useState(false);
+  if(path==="import")return <main className="onboarding-shell onboarding-import"><header><button onClick={()=>setPath("choice")}><ArrowLeft size={20}/>Назад</button><span><b>Импорт данных</b><small>Сначала проверьте preview — ничего не запишется без подтверждения.</small></span></header><SmartImportWizard state={finance.state} onCommit={preview=>{const result=finance.commitSmartImport(preview);if(result.ok)setImported(true);return result}} onRollback={finance.rollbackSmartImport}/>{imported&&<button className="primary onboarding-continue" onClick={finance.startUserMode}>Перейти к моим финансам</button>}</main>;
+  return <main className="onboarding-shell"><section className="onboarding-card"><span className="onboarding-logo"><WalletCards size={30}/></span><div><span className="eyebrow">FinOK</span><h1>Начните со своих денег</h1><p>Выберите удобный способ. Настроить бюджеты, цели и инвестиции можно позже.</p></div><div className="onboarding-options"><button className="primary" onClick={()=>setPath("import")}><Download/><span><b>Импортировать данные</b><small>CSV, JSON и неизвестные таблицы с проверкой</small></span></button><button onClick={onManual}><Plus/><span><b>Добавить вручную</b><small>Начать с первого счёта</small></span></button><button onClick={finance.startDemoMode}><House/><span><b>Посмотреть демо</b><small>Отдельный пример, не ваши данные</small></span></button></div><small className="onboarding-trust">Данные сохраняются на этом устройстве. AI ничего не записывает без подтверждения.</small></section></main>;
+}
+
+function TodayDashboard({finance,onOpenTransaction,onOpenOperations,onOpenPlan,onOpenMoney}:{finance:ReturnType<typeof useFinance>;onOpenTransaction:(id:string)=>void;onOpenOperations:()=>void;onOpenPlan:()=>void;onOpenMoney:()=>void}){
+  const today=new Date().toISOString().slice(0,10);const month=today.slice(0,7);const [year,monthNumber]=month.split("-").map(Number);const monthEnd=`${month}-${String(new Date(year,monthNumber,0).getDate()).padStart(2,"0")}`;
+  const activeAccounts=finance.state.accounts.filter(account=>!account.archived);const liquidAccounts=activeAccounts.filter(account=>["cash","debit","savings"].includes(account.type));
+  const toBase=(amount:number,currency:string,date=today)=>convertCurrency(amount,currency,finance.state.baseCurrency,date,finance.state.exchangeRates)??0;
+  const cash=liquidAccounts.reduce((sum,account)=>sum+toBase(finance.balances[account.id]??0,account.currency),0);
+  const creditDebt=activeAccounts.filter(account=>account.type==="credit").reduce((sum,account)=>sum+Math.max(0,-toBase(finance.balances[account.id]??0,account.currency)),0);
+  const productDebt=finance.state.products.filter(product=>product.type==="loan"&&!product.archived&&product.recordStatus!=="cancelled").reduce((sum,product)=>sum+toBase(calculateProductValue(product,today).total,product.currency),0);
+  const deposits=finance.state.products.filter(product=>product.type==="deposit"&&!product.archived&&product.recordStatus!=="cancelled").reduce((sum,product)=>sum+toBase(calculateProductValue(product,today).total,product.currency),0);
+  const debt=creditDebt+productDebt;
+  const currentTransactions=finance.state.transactions.filter(tx=>tx.recordStatus!=="cancelled"&&tx.date.startsWith(month));
+  const amountInBase=(tx:Transaction)=>toBase(transactionBaseAmount(tx),"RUB",tx.date);
+  const monthIncome=currentTransactions.filter(tx=>tx.type==="income").reduce((sum,tx)=>sum+amountInBase(tx),0);const monthExpense=currentTransactions.filter(tx=>tx.type==="expense").reduce((sum,tx)=>sum+amountInBase(tx),0);const monthResult=monthIncome-monthExpense;
+  const previousDate=new Date(year,monthNumber-2,Math.min(Number(today.slice(8,10)),new Date(year,monthNumber-1,0).getDate()));const previousFrom=`${previousDate.getFullYear()}-${String(previousDate.getMonth()+1).padStart(2,"0")}-01`;const previousTo=`${previousDate.getFullYear()}-${String(previousDate.getMonth()+1).padStart(2,"0")}-${String(previousDate.getDate()).padStart(2,"0")}`;
+  const previousTransactions=finance.state.transactions.filter(tx=>tx.recordStatus!=="cancelled"&&tx.date>=previousFrom&&tx.date<=previousTo);const previousExpense=previousTransactions.filter(tx=>tx.type==="expense").reduce((sum,tx)=>sum+amountInBase(tx),0);const canCompare=currentTransactions.filter(tx=>tx.type==="expense").length>=2&&previousTransactions.filter(tx=>tx.type==="expense").length>=2;
+  const occurrences=forecastOccurrences(finance.state.forecasts,today,monthEnd).filter(item=>!item.forecast.occurrenceActions?.some(action=>action.occurrenceDate===item.date&&(action.action==="completed"||action.action==="skipped")));
+  const expectedIncome=occurrences.filter(item=>item.forecast.type==="income").reduce((sum,item)=>{const account=activeAccounts.find(account=>account.id===item.forecast.accountId);return sum+toBase(item.forecast.amount,account?.currency??finance.state.baseCurrency,item.date)},0);const expectedExpense=occurrences.filter(item=>item.forecast.type==="expense").reduce((sum,item)=>{const account=activeAccounts.find(account=>account.id===item.forecast.accountId);return sum+toBase(item.forecast.amount,account?.currency??finance.state.baseCurrency,item.date)},0);const expectedEnd=cash+expectedIncome-expectedExpense;
+  const budgets=finance.state.budgets.filter(item=>item.month===month).map(budget=>{const spent=currentTransactions.filter(tx=>tx.type==="expense"&&tx.categoryId===budget.categoryId).reduce((sum,tx)=>sum+transactionBaseAmount(tx),0);return{budget,spent,ratio:budget.limit>0?spent/budget.limit:0}}).sort((a,b)=>b.ratio-a.ratio);const topBudget=budgets[0];
+  const uncategorized=finance.state.transactions.filter(tx=>tx.recordStatus!=="cancelled"&&(tx.type==="expense"||tx.type==="income")&&!tx.categoryId).length;
+  const attention:Array<{id:string;title:string;text:string;action:string;onClick:()=>void}>=[];
+  if(occurrences.length&&expectedEnd<0)attention.push({id:"negative",title:"К концу месяца может не хватить денег",text:`Ожидаемый остаток: ${formatMoney(expectedEnd,finance.state.baseCurrency)}`,action:"Посмотреть план",onClick:onOpenPlan});
+  if(topBudget&&topBudget.ratio>1){const category=finance.state.categories.find(item=>item.id===topBudget.budget.categoryId);attention.push({id:"budget",title:`Бюджет «${category?.name??"Категория"}» превышен`,text:`Потрачено ${formatMoney(topBudget.spent)} из ${formatMoney(topBudget.budget.limit)}`,action:"Открыть бюджет",onClick:onOpenPlan})}
+  const pendingSoon=occurrences.find(item=>item.date<=addDays(today,7));if(pendingSoon)attention.push({id:"pending",title:pendingSoon.date===today?"Сегодня ожидается платёж":"Скоро ожидается платёж",text:`${pendingSoon.forecast.comment??"Плановое событие"} · ${formatMoney(pendingSoon.forecast.amount,activeAccounts.find(account=>account.id===pendingSoon.forecast.accountId)?.currency)}`,action:"Проверить",onClick:onOpenPlan});
+  if(uncategorized)attention.push({id:"category",title:`Без категории: ${uncategorized}`,text:"Уточните категории, чтобы аналитика была точнее.",action:"Показать операции",onClick:onOpenOperations});
+  const recent=[...finance.state.transactions].filter(tx=>tx.recordStatus!=="cancelled").sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+  if(!activeAccounts.length)return <div className="today-dashboard"><section className="today-empty"><span>👋</span><h2>Добавьте первый счёт</h2><p>После этого FinOK покажет, сколько денег доступно и что изменилось за месяц.</p><button className="primary" onClick={onOpenMoney}>Перейти к счетам</button></section></div>;
+  return <div className="today-dashboard">
+    <section className="today-money"><div className="today-money-head"><span>Деньги на счетах</span>{occurrences.length>0&&<small>Ожидаемо к концу месяца {formatMoney(expectedEnd,finance.state.baseCurrency)}</small>}</div><strong>{formatMoney(cash,finance.state.baseCurrency)}</strong><div className="today-money-breakdown"><span><small>Вклады</small><b>{formatMoney(deposits,finance.state.baseCurrency)}</b></span><span><small>Обязательства</small><b className={debt>0?"expense":""}>{formatMoney(debt,finance.state.baseCurrency)}</b></span><span><small>Чистое состояние</small><b>{formatMoney(cash+deposits-debt,finance.state.baseCurrency)}</b></span></div></section>
+    <section className="today-month"><div><span>Результат месяца</span><strong className={monthResult>=0?"income":"expense"}>{monthResult>=0?"+":""}{formatMoney(monthResult,finance.state.baseCurrency)}</strong></div><div className="today-month-values"><span>Доходы <b>{formatMoney(monthIncome,finance.state.baseCurrency)}</b></span><span>Расходы <b>{formatMoney(monthExpense,finance.state.baseCurrency)}</b></span></div>{canCompare&&<p>{monthExpense<=previousExpense?`В этом месяце потрачено на ${formatMoney(previousExpense-monthExpense,finance.state.baseCurrency)} меньше, чем за сопоставимый период прошлого.`:`В этом месяце потрачено на ${formatMoney(monthExpense-previousExpense,finance.state.baseCurrency)} больше, чем за сопоставимый период прошлого.`}</p>}</section>
+    {attention.length>0&&<section className="today-attention"><div className="panel-title"><div><h2>Требует внимания</h2><small>Только ближайшие важные действия</small></div><span>{Math.min(3,attention.length)}</span></div>{attention.slice(0,3).map(item=><button key={item.id} onClick={item.onClick}><span><b>{item.title}</b><small>{item.text}</small></span><em>{item.action}</em></button>)}</section>}
+    {recent.length>0&&<section className="today-recent"><div className="panel-title"><div><h2>Последние операции</h2><small>Три последних движения</small></div><button onClick={onOpenOperations}>Все</button></div>{recent.map(tx=>{const account=finance.state.accounts.find(item=>item.id===tx.accountId);const category=finance.state.categories.find(item=>item.id===tx.categoryId);return <button className="today-transaction" key={tx.id} onClick={()=>onOpenTransaction(tx.id)}><span className="transaction-icon">{category?.icon??(tx.type==="income"?"💰":tx.type==="transfer"?"⇄":"🧾")}</span><span><b>{tx.title||tx.comment||category?.name||transactionTypeLabel(tx.type)}</b><small>{formatDate(tx.date)} · {account?.name??"Счёт не найден"}</small></span><strong className={tx.type}>{tx.type==="income"?"+":tx.type==="expense"?"−":""}{formatMoney(tx.amount,account?.currency)}</strong></button>})}</section>}
+    {topBudget&&<section className="today-budget"><div><span>Актуальный бюджет</span><b>{finance.state.categories.find(item=>item.id===topBudget.budget.categoryId)?.name??"Категория"}</b></div><div className="progress"><i style={{width:`${Math.min(100,topBudget.ratio*100)}%`}}/></div><small>{formatMoney(topBudget.spent)} из {formatMoney(topBudget.budget.limit)} · {Math.round(topBudget.ratio*100)}%</small><button onClick={onOpenPlan}>Открыть бюджет</button></section>}
+  </div>;
+}
+
+function MoneyWorkspace({finance,view,onView,...actions}:{finance:ReturnType<typeof useFinance>;view:"accounts"|"debts"|"deposits"|"investments"|"archive";onView:(value:"accounts"|"debts"|"deposits"|"investments"|"archive")=>void;onAdd:()=>void;onQuickTransaction:(accountId:string,type:"income"|"expense"|"transfer")=>void;onAddProduct:(type:FinancialProductType)=>void;onBuyAsset:()=>void;onSellAsset:(id:string)=>void;onPriceAsset:(id:string)=>void;marketQuotes:ReturnType<typeof useMarketQuotes>}){
+  const tabs=[['accounts','Счета'],['debts','Долги'],['deposits','Вклады'],['investments','Инвестиции'],['archive','Архив']] as const;
+  return <><div className="subtabs money-tabs" aria-label="Разделы денег">{tabs.map(([id,label])=><button className={view===id?"active":""} onClick={()=>onView(id)} key={id}>{label}</button>)}</div><Accounts finance={finance} mode={view} {...actions}/></>;
+}
+
+function PlanWorkspace({finance,view,onView,onAddForecast,onNewOperation}:{finance:ReturnType<typeof useFinance>;view:"upcoming"|"subscriptions"|"budget"|"goals"|"forecast";onView:(value:"upcoming"|"subscriptions"|"budget"|"goals"|"forecast")=>void;onAddForecast:()=>void;onNewOperation:(eventId:string,type:"income"|"expense")=>void}){
+  const tabs=[['upcoming','Ближайшее'],['subscriptions','Подписки'],['budget','Бюджет'],['goals','Цели'],['forecast','Прогноз']] as const;const active=finance.state.accounts.filter(item=>!item.archived);
+  return <><div className="subtabs plan-tabs" aria-label="Разделы плана">{tabs.map(([id,label])=><button className={view===id?"active":""} onClick={()=>onView(id)} key={id}>{label}</button>)}</div>
+    {view==="upcoming"&&<UpcomingEvents finance={finance} onAdd={onAddForecast}/>} {view==="subscriptions"&&<Forecasts finance={finance} onAdd={onAddForecast} fixedTab="subscriptions"/>} {view==="budget"&&<BudgetPlan finance={finance}/>} {view==="goals"&&<OverviewInsights accounts={active} balances={finance.balances} categories={finance.state.categories} goals={finance.state.goals} portfolio={finance.state.portfolio} transactions={finance.state.transactions} periodTransactions={finance.state.transactions} onAddGoal={finance.addGoal} onDeleteGoal={finance.deleteGoal} onSetExpenseKind={finance.setCategoryExpenseKind} visibleWidgets={["goals"]}/>} {view==="forecast"&&<><Forecasts finance={finance} onAdd={onAddForecast} fixedTab="events"/><details className="panel plan-related-events"><summary>Связанные финансовые события</summary><EventManager events={finance.state.events??[]} transactions={finance.state.transactions} categories={finance.state.categories} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={onNewOperation}/></details></>}
+  </>;
+}
+
+function UpcomingEvents({finance,onAdd}:{finance:ReturnType<typeof useFinance>;onAdd:()=>void}){
+  const today=new Date().toISOString().slice(0,10);
+  const items=forecastOccurrences(finance.state.forecasts,today,addDays(today,90)).sort((a,b)=>a.date.localeCompare(b.date));
+  const groups=[{label:"Сегодня",items:items.filter(item=>item.date===today)},{label:"Ближайшие 7 дней",items:items.filter(item=>item.date>today&&item.date<=addDays(today,7))},{label:"Позже",items:items.filter(item=>item.date>addDays(today,7))}].filter(group=>group.items.length);
+  const priority=items.find(item=>!item.forecast.occurrenceActions?.some(action=>action.occurrenceDate===item.date&&(action.action==="completed"||action.action==="skipped")));
+  const priorityKey=priority?`${priority.forecast.id}-${priority.date}`:"";
+  if(!items.length)return <section className="purpose-empty"><span>🗓️</span><h2>Запланируйте первое событие</h2><p>Здесь появятся ожидаемые платежи и их влияние на будущий баланс.</p><button className="primary" onClick={onAdd}><Plus size={18}/> Создать событие</button></section>;
+  return <div className="upcoming-groups"><div className="plan-summary"><span>Предстоящих событий</span><strong>{items.length}</strong><button className="small-button" onClick={onAdd}><Plus size={16}/> Добавить</button></div>{groups.map((group,index)=><section className="panel" key={group.label}><div className="panel-title"><h2>{group.label}</h2><span>{group.items.length}</span></div>{group.items.slice(0,index===2?6:4).map(item=>{const key=`${item.forecast.id}-${item.date}`;const account=finance.state.accounts.find(value=>value.id===item.forecast.accountId);const category=finance.state.categories.find(value=>value.id===item.forecast.categoryId);const decision=item.forecast.occurrenceActions?.find(action=>action.occurrenceDate===item.date);const resolved=decision?.action==="completed"||decision?.action==="skipped";const featured=key===priorityKey&&!resolved;return <div className={`upcoming-row ${featured?"featured":""}`} key={key}><span className="transaction-icon">{category?.icon??"🧾"}</span><span><b>{item.forecast.comment||category?.name||"Плановое событие"}</b><small>{formatDate(item.date)} · {account?.name??"Счёт не найден"}</small></span><strong className={item.forecast.type}>{item.forecast.type==="income"?"+":"−"}{formatMoney(item.forecast.amount,account?.currency)}</strong>{resolved?<em>{decision?.action==="completed"?"Подтверждено":"Пропущено"}</em>:featured?<div className="upcoming-actions"><button className="primary-button" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,item.date)}>Подтвердить</button><OccurrenceMenu onConfirm={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,item.date)} onPostpone={()=>{const date=prompt("Перенести на дату",addDays(item.date,1));if(date)finance.resolveForecastOccurrence(item.forecast.id,item.date,"postponed",undefined,date)}} onSkip={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"skipped")} primaryVisible/></div>:<OccurrenceMenu onConfirm={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,item.date)} onPostpone={()=>{const date=prompt("Перенести на дату",addDays(item.date,1));if(date)finance.resolveForecastOccurrence(item.forecast.id,item.date,"postponed",undefined,date)}} onSkip={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"skipped")}/>}</div>})}</section>)}</div>;
+}
+
+function OccurrenceMenu({onConfirm,onPostpone,onSkip,primaryVisible=false}:{onConfirm:()=>void;onPostpone:()=>void;onSkip:()=>void;primaryVisible?:boolean}){return <details className="occurrence-compact-menu"><summary aria-label="Дополнительные действия">•••</summary><div>{!primaryVisible&&<button onClick={onConfirm}>Подтвердить</button>}<button onClick={onPostpone}>Перенести</button><button onClick={onSkip}>Пропустить</button></div></details>}
+
+function BudgetPlan({finance}:{finance:ReturnType<typeof useFinance>}){
+  const [selectedMonth,setSelectedMonth]=useState(new Date().toISOString().slice(0,7));const transactions=finance.state.transactions.filter(tx=>tx.recordStatus!=="cancelled"&&tx.date.startsWith(selectedMonth));const expenses=finance.state.categories.filter(item=>item.type==="expense"&&!item.archived);
+  return <section className="panel plan-budget"><div className="panel-title"><div><h2>Бюджет месяца</h2><small>Лимиты по категориям и фактические расходы</small></div><input aria-label="Месяц бюджета" type="month" value={selectedMonth} onChange={event=>setSelectedMonth(event.target.value)}/></div><div className="budgets">{expenses.map(category=>{const budget=finance.state.budgets.find(item=>item.categoryId===category.id&&item.month===selectedMonth);const spent=transactions.filter(tx=>tx.type==="expense"&&tx.categoryId===category.id).reduce((sum,tx)=>sum+transactionBaseAmount(tx),0);const limit=budget?.limit??0;const progress=limit?Math.min(100,spent/limit*100):0;return <div className="budget" key={category.id}><div className="budget-head"><span>{category.icon} {category.name}</span><span>{formatMoney(spent)} / {limit?formatMoney(limit):"лимит не задан"}</span></div><div className="progress"><i style={{width:`${progress}%`}}/></div><div className="budget-edit"><input aria-label={`Лимит ${category.name}`} inputMode="decimal" placeholder="Установить лимит" defaultValue={limit||""} onBlur={event=>{const value=Number(event.target.value);if(value>=0)finance.upsertBudget({categoryId:category.id,month:selectedMonth,limit:value})}}/><span>{limit?`${Math.round(spent/limit*100)}% использовано`:"Добавьте лимит, если он нужен"}</span></div></div>})}</div></section>;
+}
+
+type SettingsSection="assistant"|"data"|"security"|"automation"|"references"|"appearance";
+function LegacySettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){
+  type LegacySection="overview"|"accounts"|"operations"|"chat"|"forecast"|"data"|"additional";
+  const [section,setSection]=useState<LegacySection|null>(null);
+  const sections:Array<{id:LegacySection;label:string;description:string}>=[
     {id:"overview",label:"Обзор",description:"Графики и аналитические блоки"},
     {id:"accounts",label:"Счета",description:"Валюты, курсы, резервы и архив"},
     {id:"operations",label:"Операции",description:"Управление категориями"},
@@ -531,6 +615,28 @@ function SettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance>}){
   if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<><CalendarPreferences finance={finance}/><OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/></>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<div className="operation-settings-accordions"><details open><summary>Учёт событий</summary><EventAccountingSettings finance={finance}/></details><details><summary>Категории</summary><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></details></div>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки находятся во вкладке «Операции → Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="data"&&<><SettingsInfo title="Данные под вашим контролем" text="Импорт сначала показывает план изменений. Экспорт не изменяет данные, а резервную копию можно проверить до восстановления."/><SmartImportWizard state={finance.state} onCommit={finance.commitSmartImport} onRollback={finance.rollbackSmartImport}/><section className="panel settings-panel data-export-panel"><div className="panel-title"><div><h2>Экспорт операций</h2><small>Скачайте операции в CSV для Excel, Numbers или Google Таблиц.</small></div></div><button className="primary data-export-button" onClick={finance.exportCsv}><Download size={18}/>Экспортировать CSV</button></section><details className="legacy-import"><summary>Импорт старого формата Money OK</summary><TransactionImportPanel state={finance.state} onImport={finance.importTransactions}/></details><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} dataCounts={userDataCounts(finance.state)} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClearUserData={finance.clearSelectedUserData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
   return <div className="settings-workspace"><section className="panel settings-menu"><div className="panel-title"><div><h2>Настройки</h2><small>Выберите раздел</small></div></div><nav className="settings-section-list">{sections.map(item=><button onClick={()=>setSection(item.id)} key={item.id}><span><b>{item.label}</b><small>{item.description}</small></span><ChevronRight size={20}/></button>)}</nav></section></div>
 }
+function SettingsWorkspace({finance,initialSection,assistantIntent}:{finance:ReturnType<typeof useFinance>;initialSection?:SettingsSection|null;assistantIntent?:"text"|"receipt"}){
+  const [section,setSection]=useState<SettingsSection|null>(initialSection??null);
+  useEffect(()=>{if(initialSection)setSection(initialSection)},[initialSection]);
+  const edgeSwipe=useEdgeSwipeBack(()=>setSection(null),Boolean(section));
+  const sections:Array<{id:SettingsSection;label:string;description:string}>=[
+    {id:"assistant",label:"Помощник",description:"Текст, голос, чеки и история"},
+    {id:"data",label:"Мои данные",description:"Импорт, backup, восстановление и экспорт"},
+    {id:"security",label:"Безопасность и синхронизация",description:"Хранение, приватность и состояние данных"},
+    {id:"automation",label:"Автоматизация",description:"AI, правила и автокатегоризация"},
+    {id:"references",label:"Справочники",description:"Категории, валюты и курсы"},
+    {id:"appearance",label:"Внешний вид",description:"Аналитика и календарь"}
+  ];
+  if(section)return <div className={`settings-section-screen edge-swipe-surface ${section==="assistant"?"assistant-screen":""}`} {...edgeSwipe}><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">
+    {section==="assistant"&&<Chat finance={finance} initialAction={assistantIntent}/>}
+    {section==="data"&&<><SettingsInfo title="Данные под вашим контролем" text="Импорт и восстановление всегда показывают проверку до записи. Экспорт не изменяет данные."/><SmartImportWizard state={finance.state} onCommit={finance.commitSmartImport} onRollback={finance.rollbackSmartImport}/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><section className="panel settings-panel data-export-panel"><div className="panel-title"><div><h2>Экспорт операций</h2><small>CSV для Excel, Numbers или Google Таблиц.</small></div></div><button className="small-button data-export-button" onClick={finance.exportCsv}><Download size={18}/>Экспортировать CSV</button></section><details className="legacy-import"><summary>Импорт старого формата Money OK</summary><TransactionImportPanel state={finance.state} onImport={finance.importTransactions}/></details></>}
+    {section==="security"&&<><SettingsInfo title="Безопасность и синхронизация" text="Проверьте, где хранятся данные и когда они синхронизировались в последний раз."/><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} dataCounts={userDataCounts(finance.state)} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClearUserData={finance.clearSelectedUserData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}
+    {section==="automation"&&<><SettingsInfo title="Безопасный автоматический режим" text="FinOK выбирает подходящий способ распознавания. Финансовые записи создаются только после preview и подтверждения."/><ChatDefaultsSettings finance={finance}/><EventAccountingSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>}
+    {section==="references"&&<><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>}
+    {section==="appearance"&&<><CalendarPreferences finance={finance}/><OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/></>}
+  </div></div>;
+  return <div className="settings-workspace"><section className="panel settings-menu"><div className="panel-title"><div><h2>Ещё</h2><small>Данные, помощник и настройки</small></div></div><nav className="settings-section-list">{sections.map(item=><button onClick={()=>setSection(item.id)} key={item.id}><span><b>{item.label}</b><small>{item.description}</small></span><ChevronRight size={20}/></button>)}</nav></section></div>
+}
 function SettingsInfo({title,text}:{title:string;text:string}){return <section className="panel settings-info"><div className="panel-title"><div><h2>{title}</h2><small>{text}</small></div></div></section>}
 function EventAccountingSettings({finance}:{finance:ReturnType<typeof useFinance>}){const mode=finance.state.eventAccountingMode??"by_operations";return <section className="panel settings-panel"><div className="panel-title"><div><h2>Учёт событий</h2><small>Определяет, как связанные операции влияют на общую аналитику</small></div></div><div className="event-mode-options"><label className={mode==="as_event"?"active":""}><input type="radio" name="event-mode" checked={mode==="as_event"} onChange={()=>finance.setEventAccountingMode("as_event")}/><span><strong>Как отдельное событие</strong><small>В аналитике остаётся только итоговый финансовый результат события.</small></span></label><label className={mode==="by_operations"?"active":""}><input type="radio" name="event-mode" checked={mode==="by_operations"} onChange={()=>finance.setEventAccountingMode("by_operations")}/><span><strong>По операциям</strong><small>Каждый связанный доход и расход учитывается самостоятельно.</small></span></label></div></section>}
 function CalendarPreferences({finance}:{finance:ReturnType<typeof useFinance>}){const settings=finance.state.calendarSettings!;return <section className="panel settings-panel"><div className="panel-title"><div><h2>Границы календаря</h2><small>Применяются к быстрым периодам и календарям</small></div></div><div className="settings-grid"><label>Первый день недели<select value={settings.firstDayOfWeek} onChange={e=>finance.setCalendarSettings({...settings,firstDayOfWeek:Number(e.target.value) as 0|1})}><option value={1}>Понедельник</option><option value={0}>Воскресенье</option></select></label><label>Первый день месяца<select value={settings.firstDayOfMonth} onChange={e=>finance.setCalendarSettings({...settings,firstDayOfMonth:Number(e.target.value)})}>{Array.from({length:28},(_,index)=><option key={index+1} value={index+1}>{index+1}</option>)}</select></label></div></section>}
@@ -538,6 +644,7 @@ function ChatDefaultsSettings({finance}:{finance:ReturnType<typeof useFinance>})
 
 function Accounts({
   finance,
+  mode,
   onAdd,
   onQuickTransaction,
   onAddProduct,
@@ -547,6 +654,7 @@ function Accounts({
   ,marketQuotes
 }: {
   finance: ReturnType<typeof useFinance>;
+  mode:"accounts"|"debts"|"deposits"|"investments"|"archive";
   onAdd: () => void;
   onQuickTransaction:(accountId:string,type:"income"|"expense"|"transfer")=>void;
   onAddProduct: (type: FinancialProductType) => void;
@@ -555,11 +663,11 @@ function Accounts({
   onPriceAsset: (id: string) => void;
   marketQuotes:ReturnType<typeof useMarketQuotes>;
 }) {
-  const [subTab, setSubTab] = useState<"active" | "portfolio" | "products" | "archive">("active");
   const [reconcileAccountId,setReconcileAccountId]=useState<string|null>(null);
   const [selectedAccountId,setSelectedAccountId]=useState<string|null>(null);
   const [accountMenuId,setAccountMenuId]=useState<string|null>(null);
-  const activeAccounts = finance.state.accounts.filter(account => !account.archived);
+  const activeAccounts = finance.state.accounts.filter(account => !account.archived&&["cash","debit","savings"].includes(account.type));
+  const creditAccounts = finance.state.accounts.filter(account => !account.archived&&account.type==="credit");
   const archivedAccounts = finance.state.accounts.filter(account => account.archived);
   const archivedProducts = finance.state.products.filter(product => product.archived);
   const activeTotal = activeAccounts.reduce((sum,account)=>sum+(convertCurrency(finance.balances[account.id]??0,account.currency,finance.state.baseCurrency,new Date().toISOString().slice(0,10),finance.state.exchangeRates)??0),0);
@@ -569,14 +677,7 @@ function Accounts({
 
   return (
     <>
-      <div className="subtabs accounts-main-tabs">
-        <button className={subTab === "active" ? "active" : ""} onClick={() => setSubTab("active")}>Счета</button>
-        <button className={subTab === "portfolio" ? "active" : ""} onClick={() => setSubTab("portfolio")}>Портфель</button>
-        <button className={subTab === "products" ? "active" : ""} onClick={() => setSubTab("products")}>Продукты</button>
-        <button className={subTab === "archive" ? "active" : ""} onClick={() => setSubTab("archive")}>Архив</button>
-      </div>
-
-      {subTab === "active" && (
+      {mode === "accounts" && (
         <>
       <section className="accounts-compact-summary"><div><span>Общий баланс</span><strong>{formatMoney(activeTotal,finance.state.baseCurrency)}</strong><small>{activeAccounts.length} {activeAccounts.length===1?"активный счёт":"активных счёта"}</small></div><button className="primary" onClick={onAdd}><Plus size={17}/> Счёт</button></section>
 
@@ -603,17 +704,19 @@ function Accounts({
               </div>
             );
           })}
-          {!activeAccounts.length && <div className="empty">Счетов пока нет.</div>}
+          {!activeAccounts.length && <div className="empty actionable-empty"><b>Счетов пока нет</b><span>Добавьте карту, наличные или накопления — здесь появится доступный баланс.</span><button className="primary" onClick={onAdd}>Добавить счёт</button></div>}
         </div>
       </section>
         </>
       )}
 
-      {subTab === "products" && <Products finance={finance} onAdd={onAddProduct} />}
+      {mode === "debts" && <><section className="panel debt-accounts"><div className="panel-title"><div><h2>Кредитные карты</h2><small>Задолженность по кредитным счетам</small></div><span>{creditAccounts.length}</span></div><div className="account-list">{creditAccounts.map(account=><button className="account-card compact" key={account.id} onClick={()=>setSelectedAccountId(account.id)}><span className="account-card-main"><span className="account-icon">{account.icon}</span><span><strong>{account.name}</strong><small>Кредитная карта · {account.currency}</small></span></span><b className="compact-account-balance">{formatMoney(Math.max(0,-(finance.balances[account.id]??0)),account.currency)}</b></button>)}{!creditAccounts.length&&<div className="empty">Кредитных карт нет. Добавить их можно через «Другой тип» в форме счёта.</div>}</div></section><Products finance={finance} onAdd={onAddProduct} fixedType="loan"/></>}
 
-      {subTab === "portfolio" && <Portfolio finance={finance} onBuy={onBuyAsset} onSell={onSellAsset} onPrice={onPriceAsset} marketQuotes={marketQuotes}/>}
+      {mode === "deposits" && <Products finance={finance} onAdd={onAddProduct} fixedType="deposit" />}
 
-      {subTab === "archive" && (
+      {mode === "investments" && <Portfolio finance={finance} onBuy={onBuyAsset} onSell={onSellAsset} onPrice={onPriceAsset} marketQuotes={marketQuotes}/>}
+
+      {mode === "archive" && (
         <section className="panel">
           <div className="panel-title"><div><h2>Архив</h2><small>История и расчёты сохранены</small></div><span>{archivedAccounts.length + archivedProducts.length}</span></div>
           <div className="archive-list">
@@ -630,8 +733,9 @@ function Accounts({
 
 function AccountDetail({account,balance,transactions,reconciliations,auditEvents,onQuickTransaction,onBack,onReconcile,onArchive,onDelete}:{account:Account;balance:number;transactions:Transaction[];reconciliations:AccountReconciliation[];auditEvents:AuditEvent[];onQuickTransaction:(type:"income"|"expense"|"transfer")=>void;onBack:()=>void;onReconcile:()=>void;onArchive:()=>void;onDelete:()=>void}){
   const accountType=ACCOUNT_TYPES.find(type=>type.value===account.type);
+  const edgeSwipe=useEdgeSwipeBack(onBack);
   useEffect(()=>{const buttons=document.querySelectorAll<HTMLButtonElement>(".account-daily-actions button");const types=["income","expense","transfer"] as const;const handlers=types.map((type,index)=>{const handler=()=>onQuickTransaction(type);buttons[index]?.addEventListener("click",handler);return handler});return()=>handlers.forEach((handler,index)=>buttons[index]?.removeEventListener("click",handler))},[onQuickTransaction]);
-  return <div className="account-detail-screen"><header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{account.icon} {account.name}</h2><small>{accountType?.label??"Счёт"} · {account.currency}</small></div></header><section className="account-detail-balance"><span>Текущий баланс</span><strong>{formatMoney(balance,account.currency)}</strong><small>Начальный баланс {formatMoney(account.initialBalance,account.currency)}</small></section><div className="account-daily-actions"><button>＋ Доход</button><button>− Расход</button><button>⇄ Перевод</button></div><section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>Пять последних движений по счёту</small></div></div><div className="account-recent-transactions">{transactions.map(transaction=><div key={transaction.id}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><div><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}</small></div><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></div>)}{!transactions.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section><details className="panel account-management"><summary><span><b>Управление счётом</b><small>Сверка, архив и история изменений</small></span><ChevronRight size={19}/></summary><div className="account-management-content"><button onClick={onReconcile}>Сверить баланс <small>Сравнить расчётный остаток с фактическим</small></button><button onClick={onArchive}>Переместить в архив <small>Скрыть счёт, сохранив финансовую историю</small></button><ReconciliationHistory account={account} reconciliations={reconciliations}/><AuditHistory events={auditEvents}/><div className="account-danger-action"><span><b>Удаление счёта</b><small>Доступно только если нет связанных данных</small></span><button className="danger" onClick={onDelete}>Удалить</button></div></div></details></div>
+  return <div className="account-detail-screen edge-swipe-surface" {...edgeSwipe}><header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{account.icon} {account.name}</h2><small>{accountType?.label??"Счёт"} · {account.currency}</small></div></header><section className="account-detail-balance"><span>Текущий баланс</span><strong>{formatMoney(balance,account.currency)}</strong><small>Начальный баланс {formatMoney(account.initialBalance,account.currency)}</small></section><div className="account-daily-actions"><button>＋ Доход</button><button>− Расход</button><button>⇄ Перевод</button></div><section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>Пять последних движений по счёту</small></div></div><div className="account-recent-transactions">{transactions.map(transaction=><div key={transaction.id}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><div><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}</small></div><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></div>)}{!transactions.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section><details className="panel account-management"><summary><span><b>Управление счётом</b><small>Сверка, архив и история изменений</small></span><ChevronRight size={19}/></summary><div className="account-management-content"><button onClick={onReconcile}>Сверить баланс <small>Сравнить расчётный остаток с фактическим</small></button><button onClick={onArchive}>Переместить в архив <small>Скрыть счёт, сохранив финансовую историю</small></button><ReconciliationHistory account={account} reconciliations={reconciliations}/><AuditHistory events={auditEvents}/><div className="account-danger-action"><span><b>Удаление счёта</b><small>Доступно только если нет связанных данных</small></span><button className="danger" onClick={onDelete}>Удалить</button></div></div></details></div>
 }
 function transactionTypeLabel(type:TransactionType){return type==="income"?"Доход":type==="expense"?"Расход":type==="reimbursement"?"Возмещение расхода":type==="transfer"?"Перевод":"Инвестиция"}
 
@@ -643,8 +747,9 @@ function ReconciliationForm({account,balanceAt,onSubmit,onClose}:{account:Accoun
 function ReconciliationHistory({account,reconciliations}:{account:Account;reconciliations:AccountReconciliation[]}){if(!reconciliations.length)return null;return <details className="reconciliation-history"><summary>Сверки ({reconciliations.length})</summary><div className="audit-list">{reconciliations.map(item=><div className="reconciliation-row" key={item.id}><span className={`reconciliation-status ${item.status}`}>{reconciliationLabel(item.status)}</span><div><strong>{item.date} · факт {formatMoney(item.actualBalance,account.currency)}</strong><small>расчёт {formatMoney(item.calculatedBalance,account.currency)} · разница {formatMoney(item.difference,account.currency)}</small>{item.comment&&<small>{item.comment}</small>}</div></div>)}</div></details>}
 function reconciliationLabel(status:string){return status==="matched"?"Совпадает":status==="discrepancy"?"Есть расхождение":status==="fixed"?"Исправлено":"Не сверено"}
 
-function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: () => void }) {
-  const [forecastTab,setForecastTab]=useState<"events"|"subscriptions">("events");
+function Forecasts({ finance, onAdd, fixedTab }: { finance: ReturnType<typeof useFinance>; onAdd: () => void;fixedTab?:"events"|"subscriptions" }) {
+  const [forecastTab,setForecastTab]=useState<"events"|"subscriptions">(fixedTab??"events");
+  useEffect(()=>{if(fixedTab)setForecastTab(fixedTab)},[fixedTab]);
   const [selectedSubscriptionId,setSelectedSubscriptionId]=useState<string|null>(null);
   const [daysInput, setDaysInput] = useState("90");
   const [showForecastFilters, setShowForecastFilters] = useState(false);
@@ -670,11 +775,13 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
   const selectedSubscription=selectedSubscriptionId?subscriptions.find(item=>item.id===selectedSubscriptionId):undefined;
 
   if(selectedSubscription)return <SubscriptionDetail forecast={selectedSubscription} accounts={finance.state.accounts.filter(account=>!account.archived)} categories={finance.state.categories.filter(category=>!category.archived)} onBack={()=>setSelectedSubscriptionId(null)} onSave={patch=>finance.updateForecast(selectedSubscription.id,patch)}/>;
+  if(fixedTab==="subscriptions"&&!subscriptions.length)return <><section className="operation-view-intro"><div><h2>Подписки</h2><small>Регулярные расходы и ближайшие списания</small></div></section><section className="purpose-empty"><span>🔁</span><h2>Подписок пока нет</h2><p>Добавьте регулярный расход — здесь появятся стоимость в месяц и ближайшая дата.</p><button className="primary" onClick={onAdd}><Plus size={18}/> Добавить подписку</button></section></>;
+  if(fixedTab==="events"&&!finance.state.forecasts.length)return <><section className="operation-view-intro"><div><h2>Прогноз баланса</h2><small>Будущий баланс и правила ожидаемых платежей</small></div></section><section className="purpose-empty"><span>📈</span><h2>Прогноз появится после первого события</h2><p>Создайте ожидаемый доход или расход, чтобы увидеть будущий баланс.</p><button className="primary" onClick={onAdd}><Plus size={18}/> Создать событие</button></section></>;
 
   return (
     <>
-      <section className="operation-view-intro" aria-labelledby="forecast-title"><div><h2 id="forecast-title">Прогноз</h2><small>Будущий баланс, ожидаемые события и регулярные списания</small></div></section>
-      <div className="subtabs"><button className={forecastTab==="events"?"active":""} onClick={()=>setForecastTab("events")}>События</button><button className={forecastTab==="subscriptions"?"active":""} onClick={()=>setForecastTab("subscriptions")}>Подписки</button></div>
+      <section className="operation-view-intro" aria-labelledby="forecast-title"><div><h2 id="forecast-title">{forecastTab==="subscriptions"?"Подписки":"Прогноз баланса"}</h2><small>{forecastTab==="subscriptions"?"Регулярные расходы и ближайшие списания":"Будущий баланс и правила ожидаемых платежей"}</small></div></section>
+      {!fixedTab&&<div className="subtabs"><button className={forecastTab==="events"?"active":""} onClick={()=>setForecastTab("events")}>События</button><button className={forecastTab==="subscriptions"?"active":""} onClick={()=>setForecastTab("subscriptions")}>Подписки</button></div>}
       {forecastTab==="subscriptions"&&<><div className="summary-grid"><article className="summary primary-card"><span>Подписки в месяц</span><strong>{formatMoney(subscriptionMonthlyBase)}</strong></article><article className="summary"><span>Стоимость в год</span><strong>{formatMoney(subscriptionMonthlyBase*12)}</strong></article><article className="summary"><span>Доля от дохода</span><strong>{monthlyIncome>0?`${(subscriptionMonthlyBase/monthlyIncome*100).toFixed(1)}%`:"—"}</strong></article></div><section className="panel"><div className="panel-title"><div><h2>Подписки и регулярные платежи</h2><small>Нажмите на карточку, чтобы посмотреть или изменить</small></div><button className="small-button" onClick={onAdd}><Plus size={16}/>Добавить</button></div><div className="subscription-list">{subscriptions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);const next=forecastOccurrences([item],today,addMonths(today,24))[0]?.date;const monthly=forecastMonthlyAmount(item);const growth=item.previousAmount&&item.previousAmount>0?(item.amount/item.previousAmount-1)*100:undefined;return <button className="subscription-card" key={item.id} onClick={()=>setSelectedSubscriptionId(item.id)}><div><strong>{item.comment||"Регулярный платёж"}</strong><small>{repeatLabel(item.repeat)} · следующее списание {next?formatDate(next):"не запланировано"}</small><small>{account?.name??"Счёт не найден"}</small></div><div><b>{formatMoney(monthly,account?.currency)} / мес.</b><small>{formatMoney(monthly*12,account?.currency)} / год{growth!==undefined?` · рост ${growth>=0?"+":""}${growth.toFixed(1)}%`:" · рост не задан"}</small><span className={`subscription-status ${item.subscriptionStatus??"active"}`}>{item.subscriptionStatus==="paused"?"Приостановлена":item.subscriptionStatus==="cancelled"?"Отменена":"Активна"}</span></div><ChevronRight size={19}/></button>})}{!subscriptions.length&&<div className="empty">Подписок пока нет. Отметьте регулярный расход при создании прогноза.</div>}</div></section>{suggestions.length>0&&<section className="panel"><div className="panel-title"><div><h2>Возможные подписки</h2><small>Похожие расходы повторялись минимум в трёх месяцах</small></div></div><div className="subscription-list">{suggestions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);return <div className="subscription-card" key={item.key}><div><strong>{item.title}</strong><small>{item.months} мес. · средняя сумма {formatMoney(item.amount,account?.currency)}</small></div><button className="small-button" onClick={()=>finance.addForecast({type:"expense",repeat:"monthly",amount:item.amount,accountId:item.accountId,categoryId:item.categoryId,startDate:addMonths(item.lastDate,1),comment:item.title,isSubscription:true,subscriptionStatus:"active"})}>Добавить как подписку</button></div>})}</div></section>}</>}
 
       {forecastTab==="events"&&<>
@@ -687,9 +794,7 @@ function Forecasts({ finance, onAdd }: { finance: ReturnType<typeof useFinance>;
         </button>
       </div>
 
-      {showForecastFilters && (
-        <div className="overview-sheet-backdrop" onMouseDown={()=>setShowForecastFilters(false)}><section className="overview-bottom-sheet forecast-filter-sheet" onMouseDown={event=>event.stopPropagation()}><header><div><h2>Горизонт прогноза</h2><small>Насколько далеко заглянуть вперёд</small></div><button aria-label="Закрыть" onClick={()=>setShowForecastFilters(false)}><X size={20}/></button></header><div className="forecast-horizon-options">{([[30,"30 дней"],[90,"3 месяца"],[180,"6 месяцев"],[365,"1 год"]] as const).map(([days,label])=><button className={forecastDays===days?"active":""} key={days} onClick={()=>setDaysInput(String(days))}>{label}</button>)}</div><label>Другой период, дней<input type="number" min="1" max="366" inputMode="numeric" value={daysInput} onChange={e=>setDaysInput(e.target.value)} onBlur={()=>setDaysInput(String(forecastDays))}/><small>От 1 до 366 дней</small></label><div className="overview-sheet-actions"><button onClick={()=>setDaysInput("90")}>Сбросить</button><button className="primary" onClick={()=>setShowForecastFilters(false)}>Применить</button></div></section></div>
-      )}
+      <BottomSheet open={showForecastFilters} onClose={()=>setShowForecastFilters(false)} title="Горизонт прогноза" description="Насколько далеко заглянуть вперёд" className="forecast-filter-sheet"><div className="forecast-horizon-options">{([[30,"30 дней"],[90,"3 месяца"],[180,"6 месяцев"],[365,"1 год"]] as const).map(([days,label])=><button className={forecastDays===days?"active":""} key={days} onClick={()=>setDaysInput(String(days))}>{label}</button>)}</div><label>Другой период, дней<input type="number" min="1" max="366" inputMode="numeric" value={daysInput} onChange={e=>setDaysInput(e.target.value)} onBlur={()=>setDaysInput(String(forecastDays))}/><small>От 1 до 366 дней</small></label><div className="overview-sheet-actions"><button onClick={()=>setDaysInput("90")}>Сбросить</button><button className="primary" onClick={()=>setShowForecastFilters(false)}>Применить</button></div></BottomSheet>
 
       <div className="summary-grid">
         <article className="summary primary-card">
@@ -775,11 +880,12 @@ function SubscriptionDetail({forecast,accounts,categories,onBack,onSave}:{foreca
   const [status,setStatus]=useState(forecast.subscriptionStatus??"active");
   const dirty=name!==(forecast.comment??"")||amount!==String(forecast.amount)||repeat!==forecast.repeat||startDate!==forecast.startDate||accountId!==forecast.accountId||categoryId!==(forecast.categoryId??"")||status!==(forecast.subscriptionStatus??"active");
   const requestBack=useUnsavedForm(dirty,onBack);
+  const edgeSwipe=useEdgeSwipeBack(requestBack);
   const account=accounts.find(item=>item.id===accountId);
   const numericAmount=Number(amount.replace(",","."));
   const monthly=forecastMonthlyAmount({...forecast,amount:Number.isFinite(numericAmount)?numericAmount:0,repeat});
   function submit(event:FormEvent){event.preventDefault();if(!name.trim()||!numericAmount||numericAmount<=0||!accountId||!startDate)return;onSave({comment:name.trim(),amount:numericAmount,repeat,startDate,accountId,categoryId:categoryId||undefined,subscriptionStatus:status,isSubscription:true});onBack()}
-  return <form className="subscription-detail-screen" onSubmit={submit}>
+  return <form className="subscription-detail-screen edge-swipe-surface" onSubmit={submit} {...edgeSwipe}>
     <header className="account-detail-header"><button type="button" onClick={requestBack}><ArrowLeft size={20}/>Назад</button><div><h2>{name||"Подписка"}</h2><small>Регулярный расход · {status==="active"?"активна":status==="paused"?"приостановлена":"отменена"}</small></div></header>
     <section className="asset-detail-hero subscription-detail-hero"><span>Стоимость подписки</span><strong>{formatMoney(monthly,account?.currency)} / мес.</strong><small>{formatMoney(monthly*12,account?.currency)} в год · следующее списание с {formatDate(startDate)}</small></section>
     <section className="panel subscription-editor"><label>Название <span className="required-mark">Обязательно</span><input value={name} onChange={event=>setName(event.target.value)} placeholder="Например, музыка"/></label><div className="form-grid"><label>Сумма<input inputMode="decimal" value={amount} onChange={event=>setAmount(event.target.value)} /></label><label>Повтор<select value={repeat} onChange={event=>setRepeat(event.target.value as Forecast["repeat"])}><option value="weekly">Каждую неделю</option><option value="monthly">Каждый месяц</option><option value="yearly">Каждый год</option></select></label></div><label>Следующее списание<input type="date" value={startDate} onChange={event=>setStartDate(event.target.value)}/></label><label>Счёт<select value={accountId} onChange={event=>setAccountId(event.target.value)}>{accounts.map(item=><option value={item.id} key={item.id}>{item.icon} {item.name}</option>)}</select></label><label>Категория<select value={categoryId} onChange={event=>setCategoryId(event.target.value)}><option value="">Без категории</option>{categories.filter(item=>item.type==="expense").map(item=><option value={item.id} key={item.id}>{item.icon} {item.name}</option>)}</select></label><label>Статус<select value={status} onChange={event=>setStatus(event.target.value as "active"|"paused"|"cancelled")}><option value="active">Активна</option><option value="paused">Приостановлена</option><option value="cancelled">Отменена</option></select></label></section>
@@ -787,8 +893,9 @@ function SubscriptionDetail({forecast,accounts,categories,onBack,onSave}:{foreca
   </form>
 }
 
-function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; onAdd: (type: FinancialProductType) => void }) {
-  const [productTab, setProductTab] = useState<FinancialProductType>("loan");
+function Products({ finance, onAdd, fixedType }: { finance: ReturnType<typeof useFinance>; onAdd: (type: FinancialProductType) => void;fixedType?:FinancialProductType }) {
+  const [productTab, setProductTab] = useState<FinancialProductType>(fixedType??"loan");
+  useEffect(()=>{if(fixedType)setProductTab(fixedType)},[fixedType]);
   const [productEvent, setProductEvent] = useState<{productId:string;type:"deposit_contribution"|"deposit_interest"|"loan_payment"|"early_repayment"}|null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const productStats = finance.state.products.filter(product => !product.archived).map(product => ({
@@ -809,14 +916,14 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
     <>
       <section className="products-kpi-card"><div><span>{productTab === "loan" ? "Кредиты" : "Вклады"}</span><strong>{filteredStats.filter(item=>item.product.recordStatus!=="cancelled").length}</strong></div><div><span>{productTab==="loan"?"Общий долг":"Сумма вкладов"}</span><strong>{formatMoney(productTotal)}</strong></div><div><span>Начисленные проценты</span><strong className={productTab==="loan"?"expense":"income"}>{formatMoney(productTab==="loan"?loansInterest:depositsInterest)}</strong></div></section>
 
-      <div className="asset-tabs product-tabs">
+      {!fixedType&&<div className="asset-tabs product-tabs">
         <button className={productTab === "loan" ? "active" : ""} onClick={() => setProductTab("loan")}>Кредиты</button>
         <button className={productTab === "deposit" ? "active" : ""} onClick={() => setProductTab("deposit")}>Вклады</button>
-      </div>
+      </div>}
 
-      {productTab === "deposit" && <DepositGrowthChart deposits={productStats.filter(item => item.product.type === "deposit"&&item.product.recordStatus!=="cancelled").map(item => item.product)} />}
-      {productTab === "deposit" && <ActualDepositChart deposits={filteredStats.filter(item=>item.product.recordStatus!=="cancelled").map(item=>item.product)} />}
-      {productTab === "loan" && <LoanRepaymentChart loans={filteredStats.filter(item=>item.product.recordStatus!=="cancelled").map(item=>item.product)} />}
+      {filteredStats.length>0&&productTab === "deposit" && <DepositGrowthChart deposits={productStats.filter(item => item.product.type === "deposit"&&item.product.recordStatus!=="cancelled").map(item => item.product)} />}
+      {filteredStats.length>0&&productTab === "deposit" && <ActualDepositChart deposits={filteredStats.filter(item=>item.product.recordStatus!=="cancelled").map(item=>item.product)} />}
+      {filteredStats.length>0&&productTab === "loan" && <LoanRepaymentChart loans={filteredStats.filter(item=>item.product.recordStatus!=="cancelled").map(item=>item.product)} />}
 
       <section className="panel">
         <div className="panel-title">
@@ -867,7 +974,7 @@ function Products({ finance, onAdd }: { finance: ReturnType<typeof useFinance>; 
               <div className="product-card-actions">{product.recordStatus!=="cancelled"&&<><button className="small-button" onClick={() => finance.archiveProduct(product.id, true)}>В архив</button><button className="delete" onClick={() => { const reason=requestCancellationReason(product.name);if(reason)finance.deleteProduct(product.id,reason); }} aria-label="Удалить"><Trash2 size={16} /></button></>}</div>
             </div>
           ))}
-          {!filteredStats.length && <div className="empty">{productTab === "loan" ? "Кредитов пока нет." : "Вкладов пока нет."}</div>}
+          {!filteredStats.length && <div className="empty actionable-empty"><b>{productTab === "loan" ? "Кредитов пока нет" : "Вкладов пока нет"}</b><span>{productTab==="loan"?"Добавьте кредит, чтобы видеть общий долг и ближайшие платежи.":"Добавьте вклад, чтобы отслеживать сумму, доход и дату окончания."}</span><button className="primary" onClick={()=>onAdd(productTab)}>Создать {productTab==="loan"?"кредит":"вклад"}</button></div>}
         </div>
       </section>
       {productEvent&&(()=>{const product=finance.state.products.find(item=>item.id===productEvent.productId);return product?<ProductEventForm product={product} type={productEvent.type} accounts={finance.state.accounts} onSubmit={event=>finance.addProductEvent(product.id,event)} onClose={()=>setProductEvent(null)}/>:null})()}
@@ -915,6 +1022,7 @@ function Portfolio({
   const selectedAsset=selectedAssetId?finance.state.portfolio.find(asset=>asset.id===selectedAssetId):undefined;
 
   if(selectedAsset)return <AssetDetail asset={selectedAsset} finance={finance} onBack={()=>setSelectedAssetId(null)} onSell={()=>onSell(selectedAsset.id)} onPrice={()=>onPrice(selectedAsset.id)} onCancel={()=>{const reason=requestCancellationReason(selectedAsset.name);if(reason){finance.deleteInvestmentAsset(selectedAsset.id,reason);setSelectedAssetId(null)}}}/>;
+  if(!finance.state.portfolio.some(asset=>asset.recordStatus!=="cancelled"))return <section className="purpose-empty"><span>📊</span><h2>Добавьте первый актив</h2><p>После покупки FinOK покажет стоимость портфеля, вложения и финансовый результат.</p><button className="primary" onClick={onBuy}><Plus size={18}/> Купить или добавить актив</button></section>;
 
   return (
     <>
@@ -945,7 +1053,7 @@ function Portfolio({
         </article>
       </div>
 
-      {showAssetFilters&&<div className="overview-sheet-backdrop" onMouseDown={()=>setShowAssetFilters(false)}><section className="overview-bottom-sheet asset-filter-sheet" onMouseDown={event=>event.stopPropagation()}><header><div><h2>Фильтр активов</h2><small>Тип и состояние позиции</small></div><button onClick={()=>setShowAssetFilters(false)}>×</button></header><fieldset><legend>Тип</legend><label><input type="radio" checked={assetTab==="all"} onChange={()=>setAssetTab("all")}/>Все</label>{portfolioTabs.map(item=><label key={item.value}><input type="radio" checked={assetTab===item.value} onChange={()=>setAssetTab(item.value)}/>{item.label}</label>)}</fieldset><fieldset><legend>Статус</legend><label><input type="radio" checked={statusTab==="open"} onChange={()=>setStatusTab("open")}/>В портфеле</label><label><input type="radio" checked={statusTab==="sold"} onChange={()=>setStatusTab("sold")}/>Проданные</label></fieldset><button className="primary asset-filter-apply" onClick={()=>setShowAssetFilters(false)}>Применить</button></section></div>}
+      <BottomSheet open={showAssetFilters} onClose={()=>setShowAssetFilters(false)} title="Фильтр активов" description="Тип и состояние позиции" className="asset-filter-sheet"><fieldset><legend>Тип</legend><label><input type="radio" checked={assetTab==="all"} onChange={()=>setAssetTab("all")}/>Все</label>{portfolioTabs.map(item=><label key={item.value}><input type="radio" checked={assetTab===item.value} onChange={()=>setAssetTab(item.value)}/>{item.label}</label>)}</fieldset><fieldset><legend>Статус</legend><label><input type="radio" checked={statusTab==="open"} onChange={()=>setStatusTab("open")}/>В портфеле</label><label><input type="radio" checked={statusTab==="sold"} onChange={()=>setStatusTab("sold")}/>Проданные</label></fieldset><button className="primary asset-filter-apply" onClick={()=>setShowAssetFilters(false)}>Применить</button></BottomSheet>
 
       <div className="section-grid portfolio-grid">
         <section className="panel">
@@ -1130,7 +1238,8 @@ function AssetDetail({asset,finance,onBack,onSell,onPrice,onCancel}:{asset:Inves
   const remainingQuantity=asset.quantity!==undefined?Math.max(0,asset.quantity-soldQuantity):asset.status==="open"?1:0;
   const currentValue=asset.currentPrice!==undefined?asset.currentPrice*remainingQuantity*(asset.currentPriceExchangeRate??1):undefined;
   const unrealized=currentValue===undefined?undefined:currentValue-(asset.purchaseBaseAmount??asset.purchaseAmount+asset.purchaseCommission);
-  return <div className="asset-detail-screen">
+  const edgeSwipe=useEdgeSwipeBack(onBack);
+  return <div className="asset-detail-screen edge-swipe-surface" {...edgeSwipe}>
     <header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{portfolioAssetIcon(asset.assetType)} {asset.name}</h2><small>{portfolioAssetTypeLabel(asset.assetType)} · {asset.status==="open"?"В портфеле":"Продан"}</small></div></header>
     <section className="asset-detail-hero"><span>{asset.status==="open"?"Текущая стоимость":"Результат завершённой сделки"}</span><strong className={asset.status==="sold"?(result.profit>=0?"income":"expense"):""}>{asset.status==="open"?(currentValue!==undefined?formatMoney(currentValue):"Цена не указана"):formatMoney(result.profit)}</strong><small>{asset.status==="open"?(unrealized===undefined?"Без текущей цены нельзя рассчитать прибыль или убыток":"Нереализованный результат — прибыль или убыток по активу, который ещё не продан"):`Реализованный результат · ${formatPercent(result.yieldPercent)}`}</small></section>
     {asset.currentPrice===undefined&&asset.status==="open"&&<div className="asset-price-callout"><div><strong>Текущая цена не указана</strong><small>Добавьте цену, чтобы FinOK рассчитал стоимость и результат позиции.</small></div><button className="primary-button" onClick={onPrice}>Указать цену</button></div>}
@@ -1319,7 +1428,7 @@ type ChatDraft =
     };
 
 const CHAT_STORAGE_KEY = "finok-chat-history-v1";
-function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
+function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance>;initialAction?:"text"|"receipt" }) {
   const [message, setMessage] = useState("");
   const messages = finance.state.chatMessages ?? [];
   const setMessages = finance.setChatMessages;
@@ -1333,7 +1442,9 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
   const recorderRef=useRef<MediaRecorder|null>(null);
   const audioChunksRef=useRef<Blob[]>([]);
   const receiptInputRef=useRef<HTMLInputElement|null>(null);
-  const chatMode=finance.state.chatDefaults?.mode??"auto";
+  const messageInputRef=useRef<HTMLInputElement|null>(null);
+  const messagesRef=useRef<HTMLDivElement|null>(null);
+  const chatMode="auto" as const;
 
   function chatContext(){return {
     accounts: finance.state.accounts,
@@ -1357,6 +1468,9 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
     // Однократная миграция старой локальной истории в синхронизируемое состояние.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(()=>{if(initialAction==="text")messageInputRef.current?.focus();if(initialAction==="receipt")receiptInputRef.current?.click()},[initialAction]);
+  useEffect(()=>{const node=messagesRef.current;if(!node)return;node.scrollTo({top:node.scrollHeight,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})},[messages.length,pendingBatch.length,pendingOperation?.updatedAt]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -1436,7 +1550,7 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
         author: "system",
         status: nextOperation.status === "awaiting_confirmation" ? "success" : "error",
         text: nextOperation.status === "awaiting_confirmation"
-          ? `${formatPendingOperationConfirmation(nextOperation, finance)}\n\nПодтвердить операцию?${source?`\nРежим: ${source==="premium"?"точная модель":source==="economy"?"экономичная модель":"локально, без расхода токенов"}`:""}`
+          ? `${formatPendingOperationConfirmation(nextOperation, finance)}\n\nПодтвердить операцию?`
           : `${formatPendingOperationSummary(nextOperation, finance)}\nНе хватает: ${formatMissingFields(nextOperation.missingFields)}.${source==="local"?"\nОблачный ИИ сейчас недоступен — можно дописать недостающие данные.":""}`
       }
     ]);
@@ -1459,14 +1573,10 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
 
   async function handleReceipt(file?:File){
     if(!file)return;
-    if(chatMode==="local"){
-      setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Фото чека требует облачного распознавания. Выберите «Эконом» или «Точно». Текстовые операции продолжат работать локально."}]);
-      return;
-    }
     setIsReadingReceipt(true);
     const userMessage:ChatMessage={id:crypto.randomUUID(),author:"user",text:"📷 Чек на распознавание",createdAt:new Date().toISOString()};
     try{
-      const tier=chatMode==="economy"?"economy":"premium";
+      const tier=finance.state.aiSettings?.plan==="plus"?"premium":"economy";
       const result=await parseReceipt(file,chatContext(),tier);
       handleParsedOperation(resolveAiNames(result.operation,chatContext()),userMessage,tier);
     }catch(error){
@@ -1480,10 +1590,8 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
   return (
     <section className="panel chat-panel">
       <div className="chat-toolbar"><span>{messages.length ? `Сообщений: ${messages.length}` : "История пуста"}</span><button className="small-button" disabled={!messages.length} onClick={()=>{if(!window.confirm("Удалить всю историю чата на всех синхронизированных устройствах?"))return;finance.clearChatMessages();setPendingOperation(null);setPendingBatch([])}}><Trash2 size={16}/> Очистить чат</button></div>
-      <div className="chat-mode-switch" role="group" aria-label="Режим обработки чата">
-        {([['auto','Авто'],['local','Локально'],['economy','Эконом'],['premium','Точно']] as const).map(([mode,label])=><button type="button" className={chatMode===mode?"active":""} key={mode} onClick={()=>finance.setChatDefaults({...finance.state.chatDefaults,currency:finance.state.chatDefaults?.currency??finance.state.baseCurrency,mode})}>{label}</button>)}
-      </div>
-      <div className="chat-messages">
+      <div className="chat-safety-note">AI распознаёт и предлагает. Запись появится только после вашей проверки.</div>
+      <div className="chat-messages" ref={messagesRef}>
         {messages.map(item => (
           <div className={`chat-message ${item.author} ${item.status ?? ""}`} key={item.id}>
             <span>{item.text}</span><button className="chat-message-delete" aria-label="Удалить сообщение" title="Удалить сообщение" onClick={()=>finance.deleteChatMessage(item.id)}><Trash2 size={14}/></button>
@@ -1492,10 +1600,10 @@ function Chat({ finance }: { finance: ReturnType<typeof useFinance> }) {
       </div>
       {pendingBatch.length>0&&<div className="chat-batch"><div className="panel-title"><div><h2>Распознанные операции</h2><small>Нажмите на поле, чтобы исправить его до сохранения</small></div><span>{pendingBatch.length}</span></div>{pendingBatch.map((item,index)=>{const fields=item.operation.fields;const account=finance.state.accounts.find(value=>value.id===fields.accountId);const category=finance.state.categories.find(value=>value.id===fields.categoryId);const confidenceValues=Object.values(item.confidence);const confidence=confidenceValues.length?Math.round(confidenceValues.reduce((sum,value)=>sum+value,0)/confidenceValues.length*100):50;return <div className="chat-operation-preview" key={item.operation.id}><div><strong>{index+1}. {chatOperationLabel(item.operation)}</strong><small>Уверенность {confidence}%</small></div><button onClick={()=>editBatchField(index,"amount",fields.amount??fields.totalAmount,pendingBatch,setPendingBatch)}>Сумма: {fields.amount??fields.totalAmount??"?"}</button><button onClick={()=>editBatchField(index,"operationDate",fields.operationDate,pendingBatch,setPendingBatch)}>Дата: {fields.operationDate??"?"}</button><button onClick={()=>editBatchChoice(index,"accountId",finance.state.accounts,pendingBatch,setPendingBatch)}>Счёт: {account?.name??"?"}</button><button onClick={()=>editBatchChoice(index,"categoryId",finance.state.categories.filter(value=>!value.archived),pendingBatch,setPendingBatch)}>Категория: {category?.name??"?"}</button><small>{item.operation.missingFields.length?`Не хватает: ${formatMissingFields(item.operation.missingFields)}`:"Готово к сохранению"}</small></div>})}<div className="form-actions"><button className="small-button" onClick={()=>setPendingBatch([])}>Отмена</button><button className="primary-button" onClick={()=>{const results=pendingBatch.map(item=>commitPendingOperation(item.operation,{addTransaction:finance.addTransaction,addInvestmentAsset:finance.addInvestmentAsset,sellInvestmentAsset:finance.sellInvestmentAsset}));const successful=results.filter(item=>item.ok).length;setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:successful===results.length?"success":"error",text:`Сохранено операций: ${successful} из ${results.length}.`}]);setPendingBatch([])}}>Создать фактические операции</button></div></div>}
       <form className="chat-input" onSubmit={submit}>
-        <input
+        <input ref={messageInputRef}
           value={message}
           onChange={e => setMessage(e.target.value)}
-          placeholder={isRecording?"Идёт запись…":isTranscribing?"Распознаю голос…":"Скажите или напишите финансовую операцию"}
+          placeholder={isRecording?"Идёт запись…":isTranscribing?"Распознаю голос…":"Опишите операцию…"}
           disabled={isRecording||isTranscribing||isUnderstanding||isReadingReceipt}
         />
         <input ref={receiptInputRef} className="visually-hidden" type="file" accept="image/*" capture="environment" onChange={event=>void handleReceipt(event.target.files?.[0])}/>
@@ -2110,6 +2218,7 @@ function TransactionDetails({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const edgeSwipe=useEdgeSwipeBack(onClose);
   const category = finance.state.categories.find(item => item.id === transaction.categoryId);
   const amount = transactionBaseAmount(transaction);
   const typeLabel = transaction.type === "income"
@@ -2132,7 +2241,7 @@ function TransactionDetails({
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <section className="modal wide-modal detail-modal" onMouseDown={e => e.stopPropagation()}>
+      <section className="modal wide-modal detail-modal edge-swipe-surface" onMouseDown={e => e.stopPropagation()} {...edgeSwipe}>
         <div className="modal-head">
           <h2>Детали операции</h2>
           <button type="button" className="icon-button" onClick={onClose}>×</button>

@@ -5,19 +5,57 @@ import { DEFAULT_CALENDAR_SETTINGS } from "./calendarSettings";
 const month = new Date().toISOString().slice(0, 7);
 const today = new Date().toISOString().slice(0, 10);
 
+export const defaultCategories: FinanceState["categories"] = [
+  { id: "salary", name: "Зарплата", type: "income", icon: "💼", color: "#00A884" },
+  { id: "food", name: "Еда", type: "expense", icon: "🍔", color: "#6D5DFC" },
+  { id: "transport", name: "Транспорт", type: "expense", icon: "🚕", color: "#4C9AFF" },
+  { id: "home", name: "Дом", type: "expense", icon: "🏠", color: "#FF9F43" },
+  { id: "fun", name: "Развлечения", type: "expense", icon: "🎮", color: "#9B59B6" }
+];
+
+export const emptyState: FinanceState = {
+  stateSchemaVersion: 3,
+  dataMode: "uninitialized",
+  onboardingCompleted: false,
+  accounts: [],
+  categories: defaultCategories,
+  transactions: [],
+  budgets: [],
+  forecasts: [],
+  products: [],
+  portfolio: [],
+  goals: [],
+  hiddenDashboardWidgets: [],
+  showArchivedData: true,
+  baseCurrency: "RUB",
+  exchangeRates: [],
+  reserveAccountIds: [],
+  auditEvents: [],
+  adjustments: [],
+  reconciliations: [],
+  categorizationRules: [],
+  scenarios: [],
+  chatMessages: [],
+  chatDefaults: { currency: "RUB", mode: "auto" },
+  events: [],
+  eventAccountingMode: "by_operations",
+  dashboardSections: defaultDashboardSections(),
+  calendarSettings: DEFAULT_CALENDAR_SETTINGS,
+  importBatches: [],
+  localPatterns: [],
+  aiSettings: { plan: "free", localPatternLearning: true, cloudProcessingConsent: false }
+};
+
+/** Isolated sample workspace. It is never merged into user data. */
 export const seedState: FinanceState = {
-  stateSchemaVersion: 2,
+  stateSchemaVersion: 3,
+  dataMode: "demo",
+  onboardingCompleted: true,
   accounts: [
     { id: "cash", name: "Наличные", type: "cash", currency: "RUB", initialBalance: 12000, icon: "💵" },
     { id: "card", name: "Основная карта", type: "debit", currency: "RUB", initialBalance: 68000, icon: "💳" }
   ],
-  categories: [
-    { id: "salary", name: "Зарплата", type: "income", icon: "💼", color: "#00A884" },
-    { id: "food", name: "Еда", type: "expense", icon: "🍔", color: "#6D5DFC" },
-    { id: "transport", name: "Транспорт", type: "expense", icon: "🚕", color: "#4C9AFF" },
-    { id: "home", name: "Дом", type: "expense", icon: "🏠", color: "#FF9F43" },
-    { id: "fun", name: "Развлечения", type: "expense", icon: "🎮", color: "#9B59B6" }
-  ],
+  categories: defaultCategories,
   transactions: [
     {
       id: "seed-1",
