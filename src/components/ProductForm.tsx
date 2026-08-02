@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useId, useRef, useState } from "react";
 import { Account, FinancialProductType, InterestCapitalization, InterestFrequency } from "@/lib/types";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
+import { BottomSheet } from "@/components/BottomSheet";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -50,6 +51,8 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
+  const formId=useId();
+  const disclosureRef=useRef<HTMLDetailsElement>(null);
   const requestClose=useUnsavedForm(Boolean(name||principal||annualRate||endDate||comment||type!==initialType||currency!=="RUB"),onClose);
 
   function submit(e: FormEvent) {
@@ -78,22 +81,18 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={requestClose}>
-      <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2>{type==="loan"?"У меня кредит":"У меня вклад"}</h2>
-          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
-        </div>
-
+    <BottomSheet open title={type==="loan"?"Кредит":"Вклад"} description="Основные условия можно заполнить за минуту" onClose={requestClose} className="product-sheet" footer={<button className="primary product-sheet-submit" type="submit" form={formId}>Создать</button>}>
+      <form id={formId} className="product-sheet-form" onSubmit={submit}>
         <div className="segmented two">
           {(["deposit", "loan"] as const).map(value => (
             <button
               type="button"
               className={type === value ? "active" : ""}
+              aria-pressed={type===value}
               onClick={() => setType(value)}
               key={value}
             >
-              {value==="loan"?"У меня кредит":"У меня вклад"}
+              {value==="loan"?"Кредит":"Вклад"}
             </button>
           ))}
         </div>
@@ -101,6 +100,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
         <label>Название
           <input
             autoFocus
+            required
             value={name}
             onChange={e => setName(e.target.value)}
             placeholder={type === "deposit" ? "Вклад в банке" : "Потребительский кредит"}
@@ -109,7 +109,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
 
         <div className="form-grid">
           <label>Сумма
-            <input inputMode="decimal" value={principal} onChange={e => setPrincipal(e.target.value)} placeholder="0,00" />
+            <input inputMode="decimal" required value={principal} onChange={e => setPrincipal(e.target.value)} placeholder="0,00" />
           </label>
           <label>Валюта
             <select value={currency} onChange={e => { const next=e.target.value;setCurrency(next);setAccountId(accounts.find(account=>account.currency===next)?.id??""); }}>
@@ -118,20 +118,20 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
           </label>
         </div>
 
-        <label>{type === "loan" ? "Счёт получения кредита и оплаты" : "Счёт списания для вклада"}
-          <select value={accountId} onChange={e=>setAccountId(e.target.value)}><option value="">Выберите счёт в {currency}</option>{matchingAccounts.map(account=><option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select>
+        <label>{type === "loan" ? "Счёт получения и оплаты" : "Счёт списания"}
+          <select required value={accountId} onChange={e=>setAccountId(e.target.value)}><option value="">Выберите счёт в {currency}</option>{matchingAccounts.map(account=><option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select>
         </label>
 
         <div className="form-grid">
-          <label>Ставка годовых, % <span className="field-hint">Если неизвестна — укажите 0, расчёт будет без процентов</span>
-            <input inputMode="decimal" value={annualRate} onChange={e => setAnnualRate(e.target.value)} placeholder="Например, 12,5" />
+          <label>Ставка, % <span className="field-hint">Если неизвестна — укажите 0</span>
+            <input inputMode="decimal" required value={annualRate} onChange={e => setAnnualRate(e.target.value)} placeholder="Например, 12,5" />
           </label>
-          <label>Дата старта
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
+          <label>Дата начала
+            <input type="date" required value={startDate} onChange={e => setStartDate(e.target.value)} />
           </label>
         </div>
 
-        <details className="form-disclosure">
+        <details ref={disclosureRef} className="form-disclosure" onToggle={event=>{if(event.currentTarget.open)requestAnimationFrame(()=>disclosureRef.current?.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}))}}>
           <summary>Дополнительные параметры <span>Начисление, капитализация и срок</span></summary>
           <div className="disclosure-fields"><label>Капитализация процентов
           <select value={capitalization} onChange={e => setCapitalization(e.target.value as InterestCapitalization)}>
@@ -151,8 +151,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
         </label></div></details>
 
-        <div className="modal-save-dock"><button className="primary" type="submit">Создать</button></div>
       </form>
-    </div>
+    </BottomSheet>
   );
 }

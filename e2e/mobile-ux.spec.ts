@@ -4,7 +4,6 @@ type PrimarySection="Сегодня"|"Операции"|"План"|"Деньги
 
 async function ready(page:Page){
   await page.goto("/");
-  await page.addStyleTag({content:"nextjs-portal{display:none !important}"});
   const onboarding=page.getByRole("heading",{name:"Начните со своих денег"});
   if(await onboarding.isVisible().catch(()=>false))await page.getByRole("button",{name:/Посмотреть демо/}).click();
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
@@ -64,7 +63,7 @@ test("первый запуск не маскируется демо-данны�
 });
 
 test.describe("daily mobile flows",()=>{
-  test.beforeEach(async({page},testInfo)=>{test.skip(testInfo.project.name==="desktop-1440","Мобильный сценарий");await ready(page)});
+  test.beforeEach(async({page},testInfo)=>{test.skip(testInfo.project.name==="desktop-1440"||testInfo.project.name==="iphone-landscape","Проверяется отдельным layout-набором");await ready(page)});
 
   test("переключает пять стабильных разделов и сохраняет новую IA",async({page})=>{
     await expect(page.locator(".mobile-nav > button")).toHaveCount(5);

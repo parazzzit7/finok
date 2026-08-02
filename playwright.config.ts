@@ -16,6 +16,7 @@ export default defineConfig({
   projects: [
     { name: "iphone-390", use: { ...devices["iPhone 13"], browserName:"chromium", viewport: { width: 390, height: 844 } } },
     { name: "iphone-393", use: { ...devices["iPhone 13"], browserName:"chromium", viewport: { width: 393, height: 852 } } },
+    { name: "iphone-landscape", use: { ...devices["iPhone 13"], browserName:"chromium", viewport: { width: 844, height: 390 } } },
     { name: "iphone-430", use: { ...devices["iPhone 14 Pro Max"], browserName:"chromium", viewport: { width: 430, height: 932 } } },
     { name: "desktop-1440", use: { viewport: { width: 1440, height: 1000 } } }
   ],
