@@ -1,8 +1,11 @@
-import type { Account, AccountPurpose, AccountSubtype, AccountType, Category, ExchangeRate, FinanceState, FinancialProduct, InterestCapitalization, InterestFrequency, InvestmentAsset, OperationPart, PortfolioAssetType, Transaction, TransactionAllocation, TransactionType } from "../lib/types";
+import type { Account, AccountPurpose, AccountSubtype, AccountType, Category, CategoryLearningRule, ExchangeRate, FinanceState, FinancialProduct, InterestCapitalization, InterestFrequency, InvestmentAsset, OperationPart, PortfolioAssetType, Transaction, TransactionAllocation, TransactionType } from "../lib/types";
 import { accountTypeIcon, canonicalAccountType } from "../lib/accountTypes";
 import { rateToRub } from "../lib/currency";
 import type { ImportAnswers, ImportCandidate, ImportColumnMapping, ImportCorrection, ImportIssueClass, ImportIssueGroup, ImportQuestion, ImportQuestionOption, ImportValidator, NormalizedImportFile, SmartImportPreview } from "../types/import";
 import { ACCOUNT_TYPE_OPTIONS } from "../types/import";
+import { CategoryMatcher } from "./categoryMatcher";
+import { learnCategoryDecision } from "./categoryLearningService";
+import { confidenceDecision, confidenceFactor } from "./confidence";
 
 type ValidationOutput=Omit<SmartImportPreview,"mapping"|"headers"|"format"|"fileName"|"fileHash"|"sourceRows"|"batchId">;
 type Context={
@@ -18,6 +21,7 @@ type Context={
   plannedCategories:Map<string,Category>;
   skipped:Set<number>;
   fileCurrencies:string[];
+  categoryLearning:CategoryLearningRule[];
 };
 
 const SKIP="__skip__";
@@ -30,7 +34,7 @@ export class DefaultImportValidator implements ImportValidator {
       file,mapping,state,batchId,answers,candidates:[],questions:new Map(),
       corrections:new Map(file.corrections.map(item=>[item.id,{...item,rowIndexes:[...item.rowIndexes]}])),
       plannedAccounts:new Map(),plannedCategories:new Map(),skipped:new Set(),
-      fileCurrencies:detectFileCurrencies(file,mapping)
+      fileCurrencies:detectFileCurrencies(file,mapping),categoryLearning:[...(state.categoryLearning??[])]
     };
     for(const row of file.rows){
       try{recognizeRow(row.index,row.values,context)}
@@ -45,7 +49,7 @@ export class DefaultImportValidator implements ImportValidator {
       readyRows:uniqueRows(candidates.filter(item=>item.status==="ready")),
       skippedRows:file.skippedRows.length+uniqueRows(candidates.filter(item=>item.status==="skipped")),
       issueSummary:{autoFixed:corrections.reduce((sum,item)=>sum+item.count,0),suggested:questions.filter(item=>item.issueClass==="suggested").length,ambiguous:questions.filter(item=>item.issueClass==="ambiguous").length,critical:questions.filter(item=>item.issueClass==="critical").length+errors.length},
-      canCommit:!errors.length&&candidates.some(item=>item.status==="ready")
+      canCommit:!errors.length&&candidates.some(item=>item.status==="ready"),categoryLearning:context.categoryLearning
     };
   }
 }
@@ -90,7 +94,7 @@ function recognizeCategory(rowIndex:number,row:Record<string,unknown>,context:Co
   ask(context,{id:`row:${rowIndex}:title`,rowIndex,row,field:"title",prompt:"Не удалось определить название категории",explanation:"Введите понятное название или пропустите строку.",missing:!name,group:"categories",issueClass:"critical",reason:"Название отсутствует.",impact:"Категорию нельзя создать без названия."});
   ask(context,{id:`row:${rowIndex}:type`,rowIndex,row,field:"type",prompt:"К каким операциям относится категория?",explanation:"Доходы и расходы хранятся в разных справочниках.",missing:!type,group:"categories",issueClass:"critical",reason:"В файле не указан тип категории.",impact:"Неверный выбор изменит классификацию операций.",options:[option("income","Доход"),option("expense","Расход")]});
   if(!name)issues.push("Не указано название категории.");if(!type)issues.push("Не указан тип категории.");
-  const entity:Category={id:stableId("category",`${context.file.fileHash}|${type}|${name}`),name:name||"Нераспознанная категория",type:type??"expense",icon:text(field(row,"icon",context.mapping))||suggestCategoryIcon(name,context.state.categories),order:context.state.categories.length+context.plannedCategories.size,importBatchId:context.batchId};
+  const entityType=type??"expense";const entity:Category={id:stableId("category",`${context.file.fileHash}|${type}|${name}`),name:name||"Нераспознанная категория",type:entityType,icon:text(field(row,"icon",context.mapping))||suggestCategoryIcon(name,entityType,context.state.categories,context.categoryLearning),order:context.state.categories.length+context.plannedCategories.size,importBatchId:context.batchId};
   const status=candidateStatus(context,rowIndex,issues);context.candidates.push({id:`category:${rowIndex}`,rowIndex,kind:"category",entity,status,issues,confidence:issues.length?.45:.96,issueClass:candidateIssueClass(context,rowIndex)});if(status==="ready")context.plannedCategories.set(categoryKey(name,type??"expense"),entity);
 }
 
@@ -178,10 +182,10 @@ function createPlannedAccount(name:string,currency:string,rowIndex:number,type:A
 function resolveCategory(rowIndex:number,name:string,type:"income"|"expense",context:Context):Category|undefined{
   if(!name)return;
   const exact=context.state.categories.find(item=>normalize(item.name)===normalize(name)&&item.type===type&&!item.archived);if(exact)return exact;
-  const similar=findSimilarCategory(name,type,context.state.categories);if(similar&&similar.confidence>=.9){addCorrection(context,`category-match:${type}:${normalize(name)}`,rowIndex,"category",name,similar.category.name,`Категория сопоставлена по названию с уверенностью ${Math.round(similar.confidence*100)}%`);return similar.category}
+  const similar=findSimilarCategory(name,type,context.state.categories,context.categoryLearning);if(similar?.shouldMerge){addCorrection(context,`category-match:${type}:${normalize(name)}`,rowIndex,"category",name,similar.category.name,`Категория сопоставлена семантически с уверенностью ${Math.round(similar.confidence*100)}%`);return similar.category}
   const planned=context.plannedCategories.get(categoryKey(name,type));if(planned)return planned;
-  const id=`category:${type}:${normalize(name)}`;const answer=context.answers[id];if(answer===SKIP){context.skipped.add(rowIndex);return}if(answer===UNSPECIFIED)return;if(answer&&answer!==DEFER){const existing=context.state.categories.find(item=>item.id===answer&&item.type===type);if(existing)return existing;if(answer==="create"){const entity:Category={id:stableId("category",`${context.file.fileHash}|${type}|${name}`),name,type,icon:suggestCategoryIcon(name,context.state.categories),order:context.state.categories.length+context.plannedCategories.size,importBatchId:context.batchId};context.plannedCategories.set(categoryKey(name,type),entity);context.candidates.push({id:`category:auto:${entity.id}`,rowIndex,kind:"category",entity,status:"ready",issues:[],confidence:.85});return entity}}
-  const candidates=context.state.categories.filter(item=>item.type===type&&!item.archived).map(item=>option(item.id,`${item.icon} ${item.name}`));const recommendation=similar?option(similar.category.id,`${similar.category.icon} ${similar.category.name}`,"Похоже по названию",true):option("create",`Создать «${name}»`,suggestCategoryIcon(name,context.state.categories),true);
+  const id=`category:${type}:${normalize(name)}`;const answer=context.answers[id];if(answer===SKIP){context.skipped.add(rowIndex);return}if(answer===UNSPECIFIED)return;if(answer&&answer!==DEFER){const existing=context.state.categories.find(item=>item.id===answer&&item.type===type);if(existing){context.categoryLearning=learnCategoryDecision(context.categoryLearning,{sourceText:name,type,targetCategoryId:existing.id,icon:existing.icon,source:"bank_csv"});return existing}if(answer==="create"){const entity:Category={id:stableId("category",`${context.file.fileHash}|${type}|${name}`),name,type,icon:suggestCategoryIcon(name,type,context.state.categories,context.categoryLearning),order:context.state.categories.length+context.plannedCategories.size,importBatchId:context.batchId};context.categoryLearning=learnCategoryDecision(context.categoryLearning,{sourceText:name,type,targetCategoryId:entity.id,icon:entity.icon,source:"bank_csv"});context.plannedCategories.set(categoryKey(name,type),entity);context.candidates.push({id:`category:auto:${entity.id}`,rowIndex,kind:"category",entity,status:"ready",issues:[],confidence:.85});return entity}}
+  const candidates=context.state.categories.filter(item=>item.type===type&&!item.archived).map(item=>option(item.id,`${item.icon} ${item.name}`));const recommendation=similar?option(similar.category.id,`${similar.category.icon} ${similar.category.name}`,`Семантическое сходство ${Math.round(similar.confidence*100)}%`,true):option("create",`Создать «${name}»`,suggestCategoryIcon(name,type,context.state.categories,context.categoryLearning),true);
   ask(context,{id,rowIndex,row:rowAt(context,rowIndex),field:"category",prompt:`Куда отнести «${name}»?`,explanation:"Это решение применяется ко всем строкам с таким названием. Можно оставить операции без категории и продолжить импорт.",missing:true,group:"categories",issueClass:"suggested",reason:"Точного совпадения с существующей категорией нет.",impact:"Баланс не изменится; выбор влияет только на аналитику расходов.",options:[recommendation,...candidates.filter(item=>item.value!==recommendation.value),option(UNSPECIFIED,"Импортировать без категории","Категорию можно назначить позже")],recommendation,applyScope:"same_value"});return;
 }
 
@@ -217,7 +221,8 @@ function ask(context:Context,input:{id:string;rowIndex:number;row:Record<string,
   if(!input.missing)return;const answer=context.answers[input.id];if(answer===SKIP){context.skipped.add(input.rowIndex);return}
   const current=context.questions.get(input.id);if(current){if(!current.rowIndexes.includes(input.rowIndex))current.rowIndexes.push(input.rowIndex);return}
   const options=dedupeOptions(input.options?.filter(item=>item.valid)??[]);if(!options.length)options.push(option("__manual__","Ввести вручную","Свободный ввод с проверкой"));
-  context.questions.set(input.id,{id:input.id,rowIndexes:[input.rowIndex],field:input.field,prompt:input.prompt,explanation:input.explanation,group:input.group,issueClass:input.issueClass,confidence:input.confidence??(input.issueClass==="suggested"?"medium":"low"),reason:input.reason,impact:input.impact,context:questionContext(input.rowIndex,input.row,context),options,recommendation:input.recommendation,allowManual:true,allowSkip:true,allowDefer:true,applyScope:input.applyScope??"row"});
+  const confidence=input.confidence??(input.issueClass==="suggested"?"medium":"low");const score=confidence==="high"?.93:confidence==="medium"?.68:.35;const decision=confidenceDecision({score,threshold:.84,method:`import_${input.field}`,factors:[confidenceFactor("source",input.recommendation?"Признаки и рекомендация":"Данные источника",score,1,input.reason)]});
+  context.questions.set(input.id,{id:input.id,rowIndexes:[input.rowIndex],field:input.field,prompt:input.prompt,explanation:input.explanation,group:input.group,issueClass:input.issueClass,confidence,decision,reason:input.reason,impact:input.impact,context:questionContext(input.rowIndex,input.row,context),options,recommendation:input.recommendation,allowManual:true,allowSkip:true,allowDefer:true,applyScope:input.applyScope??"row"});
 }
 
 function questionContext(rowIndex:number,row:Record<string,unknown>,context:Context){
@@ -242,8 +247,7 @@ function inferAccountType(name:string,balance:number|undefined,rows:Array<Record
 
 function inferTransferDestination(rowIndex:number,row:Record<string,unknown>,context:Context){const amount=numberValue(field(row,"amount",context.mapping));const date=dateValue(field(row,"date",context.mapping));const source=normalize(text(field(row,"account",context.mapping)));if(amount===undefined||!date)return"";const match=context.file.rows.find(item=>item.index!==rowIndex&&dateValue(field(item.values,"date",context.mapping))===date&&Math.abs(numberValue(field(item.values,"amount",context.mapping))??NaN)===Math.abs(amount)&&Math.sign(numberValue(field(item.values,"amount",context.mapping))??0)===-Math.sign(amount)&&normalize(text(field(item.values,"account",context.mapping)))!==source);return match?text(field(match.values,"account",context.mapping)):""}
 function detectFileCurrencies(file:NormalizedImportFile,mapping:ImportColumnMapping){return[...new Set(file.rows.map(row=>normalizeCurrency(text(field(row.values,"currency",mapping)))).filter(Boolean))]}
-function findSimilarCategory(name:string,type:"income"|"expense",categories:Category[]){const target=normalize(name);const candidates=categories.filter(item=>item.type===type&&!item.archived).map(category=>{const value=normalize(category.name);const shared=value===target?1:(value.includes(target)||target.includes(value))?0.94:tokenOverlap(value,target);return{category,confidence:shared}}).sort((a,b)=>b.confidence-a.confidence);return candidates[0]?.confidence>=.55?candidates[0]:undefined}
-function tokenOverlap(a:string,b:string){const left=new Set(a.split(" ").filter(item=>item.length>2));const right=new Set(b.split(" ").filter(item=>item.length>2));const shared=[...left].filter(item=>right.has(item)).length;return shared/Math.max(1,Math.max(left.size,right.size))}
+function findSimilarCategory(name:string,type:"income"|"expense",categories:Category[],learning:CategoryLearningRule[]){const result=new CategoryMatcher(categories,{learning}).match({name,type});const first=result.alternatives[0];return first?{...first,shouldMerge:result.shouldMerge}:undefined}
 function addCorrection(context:Context,id:string,rowIndex:number,field:string,before:string|undefined,after:string|undefined,reason:string){const current=context.corrections.get(id);if(current){current.count+=1;if(!current.rowIndexes.includes(rowIndex))current.rowIndexes.push(rowIndex);return}context.corrections.set(id,{id,rowIndexes:[rowIndex],field,before,after,reason,count:1})}
 function candidateStatus(context:Context,rowIndex:number,issues:string[],structural=false){if(context.skipped.has(rowIndex))return"skipped" as const;if(structural)return"error" as const;return issues.length?"needsReview" as const:"ready" as const}
 function candidateIssueClass(context:Context,rowIndex:number):ImportIssueClass|undefined{const questions=[...context.questions.values()].filter(item=>item.rowIndexes.includes(rowIndex));return questions.some(item=>item.issueClass==="critical")?"critical":questions.some(item=>item.issueClass==="ambiguous")?"ambiguous":questions.some(item=>item.issueClass==="suggested")?"suggested":undefined}
@@ -268,7 +272,7 @@ function numberValue(value:unknown):number|undefined{if(typeof value==="number")
 function fromMinor(value:number){return value/100}function toMinor(value:number){return Math.round(value*100)}
 function dateValue(value:unknown):string|undefined{if(typeof value!=="string"&&typeof value!=="number")return undefined;const textValue=String(value).trim();const iso=textValue.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);if(iso)return`${iso[1]}-${iso[2].padStart(2,"0")}-${iso[3].padStart(2,"0")}`;const ru=textValue.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?:\D|$)/);if(ru){const year=ru[3].length===2?`20${ru[3]}`:ru[3];return`${year}-${ru[2].padStart(2,"0")}-${ru[1].padStart(2,"0")}`}return undefined}
 function normalizeCurrency(value:string){const upper=value.trim().toUpperCase();const aliases:Record<string,string>={"₽":"RUB","РУБ":"RUB","РУБ.":"RUB","RUR":"RUB","$":"USD","€":"EUR"};return aliases[upper]??(/^[A-Z]{3}$/.test(upper)?upper:"")}
-function suggestCategoryIcon(name:string,categories:Category[]){const normalized=normalize(name);const match=categories.find(item=>normalize(item.name).split(" ").some(word=>word.length>3&&normalized.includes(word)));if(match)return match.icon;if(/ед|продукт|кафе|ресторан/.test(normalized))return"🍔";if(/транспорт|такси|метро|авто/.test(normalized))return"🚕";if(/дом|жиль|аренд/.test(normalized))return"🏠";if(/зарплат|доход/.test(normalized))return"💼";return"🧾"}
+function suggestCategoryIcon(name:string,type:"income"|"expense",categories:Category[],learning:CategoryLearningRule[]){return new CategoryMatcher(categories,{learning}).suggestIcon({name,type}).icon}
 function accountKey(name:string,currency:string){return`${normalize(name)}|${currency}`}function categoryKey(name:string,type:string){return`${type}|${normalize(name)}`}
 function stableId(prefix:string,value:string){let hash=2166136261;for(const char of normalize(value)){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619)}return`${prefix}-${(hash>>>0).toString(36)}`}
 function normalize(value:string){return value.trim().toLocaleLowerCase("ru-RU").replace(/ё/g,"е").replace(/\s+/g," ")}function text(value:unknown){return typeof value==="string"?value.trim():typeof value==="number"?String(value):""}

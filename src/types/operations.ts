@@ -103,6 +103,7 @@ export type ChatParseResult = {
 export type ChatContext = {
   accounts: Account[];
   categories: Category[];
+  categoryLearning?: import("../lib/types").CategoryLearningRule[];
   knownAssets: InvestmentAsset[];
   currentDate: Date;
   timeZone: string;

@@ -1,4 +1,4 @@
-import type { Account, AccountType, Category, ExchangeRate, FinanceState, FinancialProduct, InvestmentAsset, Transaction } from "../lib/types";
+import type { Account, AccountType, Category, CategoryLearningRule, DecisionConfidence, ExchangeRate, FinanceState, FinancialProduct, ImportPerformanceMetrics, ImportReconciliationReport, InvestmentAsset, Transaction } from "../lib/types";
 
 export type ImportFileFormat = "csv" | "tsv" | "json" | "xlsx" | "unknown";
 export type ImportEntityKind = "account" | "transaction" | "transfer" | "category" | "loan" | "deposit" | "investment" | "exchangeRate";
@@ -37,6 +37,7 @@ export type ImportQuestion = {
   group:ImportIssueGroup;
   issueClass:"suggested"|"ambiguous"|"critical";
   confidence:"high"|"medium"|"low";
+  decision?:DecisionConfidence;
   reason:string;
   impact:string;
   context:ImportQuestionContext;
@@ -74,6 +75,9 @@ export type SmartImportPreview = {
   skippedRows:number;
   issueSummary:Record<ImportIssueClass,number>;
   canCommit:boolean;
+  categoryLearning?:CategoryLearningRule[];
+  performance?:ImportPerformanceMetrics;
+  reconciliation?:ImportReconciliationReport;
 };
 
 export type ImportCommitReport = {
@@ -88,7 +92,7 @@ export type ImportRollbackResult = { ok:true; state:FinanceState; batchId:string
 
 export type ImportMapperRequest = { headers:string[]; sampleRows:Array<Record<string,unknown>>; knownFields:ImportField[] };
 export type ImportMapperResponse = { mapping:ImportColumnMapping; confidence:number };
-export type ImportPreparationOptions = { mapping?:ImportColumnMapping; answers?:ImportAnswers; provider?:AiImportStructureProvider; batchId?:string };
+export type ImportPreparationOptions = { mapping?:ImportColumnMapping; answers?:ImportAnswers; provider?:AiImportStructureProvider; batchId?:string; fileReadMs?:number; maxUiDelayMs?:number };
 
 export interface ImportParser { parse(input:ImportFileInput):ParsedImportFile }
 export interface ImportNormalizer { normalize(file:ParsedImportFile):NormalizedImportFile }

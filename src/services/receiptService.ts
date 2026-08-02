@@ -1,5 +1,6 @@
 import { buildAiParseRequest, normalizeAiOperations } from "../lib/aiOperation";
 import { ChatContext, ChatParseResult } from "../types/operations";
+import { CategoryMatcher } from "./categoryMatcher";
 
 async function prepareReceiptImage(file: File): Promise<File> {
   if (typeof document === "undefined") return file;
@@ -32,5 +33,10 @@ export async function parseReceipt(file: File, context: ChatContext, tier: "econ
   if (!response.ok || !data.ok) throw new Error(data.error || "Не удалось распознать чек");
   const operation = normalizeAiOperations({ operations: data.operations })[0];
   if (!operation) throw new Error("В чеке не найдена операция");
-  return { operation, model: data.model };
+  const categoryName=operation.extractedFields.categoryName;
+  if(!categoryName)return { operation, model: data.model };
+  const type=["income","refund","dividend","coupon"].includes(String(operation.intent))?"income":"expense";
+  const match=new CategoryMatcher(context.categories,{learning:context.categoryLearning}).match({name:String(categoryName),type});
+  const resolved=match.match&&match.matchConfidence>=.68?{...operation,correctedFields:{...operation.correctedFields,categoryId:match.match.id},confidence:{...operation.confidence,categoryName:match.matchConfidence}}:operation;
+  return { operation:resolved, model: data.model };
 }

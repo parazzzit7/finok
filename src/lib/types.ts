@@ -31,6 +31,15 @@ export type RefundInfo = { id:string; refundedAt:string; effectiveDate:string; a
 export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies" | "netWorth" | "currencyAllocation" | "capitalStructure" | "runway" | "currencyEffect";
 export type DashboardSection={id:string;name:string;widgets:DashboardWidgetId[];order:number;system?:boolean;template?:string};
 export type CalendarSettings={firstDayOfWeek:0|1;firstDayOfMonth:number};
+export type ConfidenceLevel="high"|"medium"|"low";
+export type ConfidenceFactor={id:string;label:string;score:number;weight:number;contribution:number;reason:string};
+export type DecisionConfidence={score:number;threshold:number;level:ConfidenceLevel;requiresReview:boolean;method:string;factors:ConfidenceFactor[]};
+export type CategoryLearningSource="moneyok"|"bank_csv"|"finok_csv"|"receipt"|"chat"|"ai"|"manual";
+export type CategoryLearningRule={id:string;sourceText:string;normalizedSource:string;parentText?:string;type:Category["type"];targetCategoryId:string;icon?:string;uses:number;sources:CategoryLearningSource[];updatedAt:string};
+export type ImportPerformanceMetrics={fileReadMs:number;parseMs:number;modelMs:number;reconciliationMs:number;writeMs:number;totalMs:number;memoryBeforeBytes?:number;memoryAfterBytes?:number;memoryDeltaBytes?:number;maxUiDelayMs?:number};
+export type ImportQualityMetrics={accountsImported:number;accountsFound:number;operationsImported:number;operationsFound:number;balanceMatchPercent:number;currencyMatchPercent:number;categoryAutoMatchPercent:number;reviewPercent:number;errors:number;warnings:number;lostData:number};
+export type ImportReconciliationCheck={id:string;label:string;status:"passed"|"warning"|"failed";value:string;details?:string[]};
+export type ImportReconciliationReport={status:"passed"|"warning"|"failed";checks:ImportReconciliationCheck[];quality:ImportQualityMetrics};
 
 export type ExchangeRate = {
   id: string;
@@ -134,6 +143,7 @@ export type Transaction = {
   isEventSummary?: boolean;
   importSource?: "moneyok" | string;
   externalImportId?: string;
+  importSemanticId?: string;
   sourceFileHash?: string;
   sourceRecordIndex?: number;
   legacyCounterparty?: string;
@@ -331,6 +341,7 @@ export type FinanceState = {
   calendarSettings?:CalendarSettings;
   importBatches?: ImportBatchRecord[];
   localPatterns?: LocalUserPattern[];
+  categoryLearning?: CategoryLearningRule[];
   aiSettings?: AiSettings;
 };
 
@@ -366,7 +377,17 @@ export type ImportBatchRecord = {
   duplicateCount: number;
   errorCount: number;
   backupKey: string;
+  source?: "moneyok"|"bank_csv"|"finok_csv"|"receipt"|"chat"|"ai"|"generic";
+  sourceRows?: number;
+  warningCount?: number;
+  skippedCount?: number;
+  mergedCategoryCount?: number;
+  createdCategoryCount?: number;
+  reviewCount?: number;
+  performance?: ImportPerformanceMetrics;
+  reconciliation?: ImportReconciliationReport;
   rolledBackAt?: string;
+  rolledBackWithBatchIds?: string[];
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "refund" | "import";

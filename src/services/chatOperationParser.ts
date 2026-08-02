@@ -4,6 +4,7 @@ import { resolveAsset } from "./assetResolver";
 import { resolveOperationDate } from "./dateResolver";
 import { normalizeCurrency, normalizeText, parseNumberLike } from "./textUtils";
 import { isCancellationText, isConfirmationText } from "./pendingOperationService";
+import { CategoryMatcher, normalizeCategoryText } from "./categoryMatcher";
 
 const NUMBER_WORD = String.raw`(?:ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать|тринадцать|четырнадцать|пятнадцать|шестнадцать|семнадцать|восемнадцать|девятнадцать|двадцать|тридцать|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|сто|двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|тысяч(?:а|и)?|миллион(?:а|ов)?)`;
 const NUMBER_TOKEN = String.raw`(?:\d[\d\s]*(?:[,.]\d+)?|${NUMBER_WORD}(?:\s+${NUMBER_WORD}){0,5})`;
@@ -69,11 +70,11 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
     confidence.operationDate = 0.7;
   }
 
-  const category = resolveCategory(text, context.categories, intent);
-  if (category) {
-    extractedFields.categoryName = category.name;
+  const category = resolveCategory(text, context, intent);
+  if (category?.category) {
+    extractedFields.categoryName = category.category.name;
     explicitlyMentionedFields.push("categoryName");
-    confidence.categoryName = 0.85;
+    confidence.categoryName = category.confidence;
   }
 
   const accountQuery = extractAccountQuery(text);
@@ -279,20 +280,14 @@ function extractDestinationAccountQuery(text: string) {
   return match?.[1]?.trim();
 }
 
-function resolveCategory(text: string, categories: ChatContext["categories"], intent: OperationIntent) {
-  const type = intent === "income" ? "income" : "expense";
-  const available = categories.filter(category => category.type === type);
-  const byName = available.find(category => text.includes(normalizeText(category.name)));
-  if (byName) return byName;
-
-  const groups: Array<{names:string[];words:string[]}>= [
-    {names:["еда","продукты","кафе","рестораны"],words:["еда","еду","продукт","пятероч","перекрест","магнит","лавка","самокат","кафе","кофе","ресторан","обед","ужин","доставк"]},
-    {names:["транспорт","такси","автомобиль"],words:["транспорт","такси","яндекс go","метро","автобус","бензин","заправк","парковк"]},
-    {names:["дом","жилье","аренда","жкх"],words:["дом","квартир","аренд","жкх","коммунал","электрич","вода"]},
-    {names:["развлечения","досуг"],words:["развлеч","кино","игр","театр","концерт"]},
-    {names:["подписки"],words:["spotify","netflix","youtube","chatgpt","подписк"]},
-    {names:["зарплата","доход"],words:["зарплат","аванс","работ","преми"]}
-  ];
-  for(const group of groups){if(!group.words.some(word=>text.includes(word)))continue;const match=available.find(category=>group.names.some(name=>normalizeText(category.name).includes(name)));if(match)return match}
+function resolveCategory(text: string, context: ChatContext, intent: OperationIntent) {
+  const type = ["income","refund","dividend","coupon"].includes(intent) ? "income" : "expense";
+  const available = context.categories.filter(category => category.type === type && !category.archived);
+  const normalizedText=normalizeCategoryText(text);
+  const learned=[...(context.categoryLearning??[])].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).find(rule=>rule.type===type&&` ${normalizedText} `.includes(` ${rule.normalizedSource} `));
+  const explicit=available.find(category=>` ${normalizedText} `.includes(` ${normalizeCategoryText(category.name)} `));
+  const query=learned?.sourceText??explicit?.name??text;
+  const result=new CategoryMatcher(context.categories,{learning:context.categoryLearning}).match({name:query,type});
+  if(result.match&&result.matchConfidence>=.68)return{category:result.match,confidence:result.matchConfidence,explanation:result.explanation};
   return undefined;
 }

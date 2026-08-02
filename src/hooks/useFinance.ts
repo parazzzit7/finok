@@ -5,7 +5,7 @@ import { emptyState, seedState } from "@/lib/seed";
 import { Account, AccountType, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
-import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup } from "@/lib/backup";
+import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
 import { loadDeviceState, saveDeviceState } from "@/lib/deviceStorage";
 import { defaultCategoryColor, defaultCategoryIcon } from "@/lib/categoryAppearance";
 import { reimbursedExpenseAmount, remainingExpenseAmount, transactionBaseAmount } from "@/lib/money";
@@ -18,6 +18,7 @@ import { DefaultImportRollbackService } from "@/services/importRollbackService";
 import { SmartImportPreview } from "@/types/import";
 import { markPwaValueAchieved } from "@/lib/pwaInstall";
 import { migrateAccount } from "@/lib/accountTypes";
+import { learnCategoryDecision, removeStaleCategoryLearning, updateLearnedCategoryIcon } from "@/services/categoryLearningService";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -261,10 +262,11 @@ export function useFinance() {
   };
 
   const addCategory = (category: Omit<Category, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...category,id,order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});return id};
+  const learnCategoryMapping=(sourceText:string,targetCategoryId:string,source:"chat"|"receipt"|"ai"|"manual"="manual")=>setState(s=>{const target=s.categories.find(item=>item.id===targetCategoryId);if(!target||!sourceText.trim())return s;return{...s,categoryLearning:learnCategoryDecision(s.categoryLearning??[],{sourceText,type:target.type,targetCategoryId,icon:target.icon,source})}});
 
-  const updateCategory=(id:string,patch:Partial<Omit<Category,"id">>)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,"update",previous,next):s});
+  const updateCategory=(id:string,patch:Partial<Omit<Category,"id">>)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;if(!next)return s;const categoryLearning=patch.icon?updateLearnedCategoryIcon(s.categoryLearning??[],id,patch.icon):s.categoryLearning??[];return addAudit({...s,categoryLearning,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,"update",previous,next)});
   const archiveCategory=(id:string,archived:boolean)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,archived}:undefined;return next?addAudit({...s,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,archived?"archive":"restore",previous,next):s});
-  const mergeCategory=(sourceId:string,targetId?:string)=>setState(s=>{const source=s.categories.find(item=>item.id===sourceId);if(!source)return s;const categories=s.categories.map(item=>item.id===sourceId?{...item,archived:true}:item);const transactions=s.transactions.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const forecasts=s.forecasts.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const budgets=targetId?s.budgets.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item):s.budgets.filter(item=>item.categoryId!==sourceId);return addAudit({...s,categories,transactions,forecasts,budgets},"category",sourceId,"archive",source,{...source,archived:true},targetId?"Категории объединены":"Операции перенесены в «Без категории»")});
+  const mergeCategory=(sourceId:string,targetId?:string)=>setState(s=>{const source=s.categories.find(item=>item.id===sourceId);if(!source)return s;const categories=s.categories.map(item=>item.id===sourceId?{...item,archived:true}:item);const transactions=s.transactions.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const forecasts=s.forecasts.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const budgets=targetId?s.budgets.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item):s.budgets.filter(item=>item.categoryId!==sourceId);const target=targetId?categories.find(item=>item.id===targetId):undefined;const remapped=(s.categoryLearning??[]).map(rule=>rule.targetCategoryId===sourceId&&target?{...rule,targetCategoryId:target.id,icon:target.icon,updatedAt:new Date().toISOString()}:rule);const categoryLearning=removeStaleCategoryLearning(remapped,categories);return addAudit({...s,categoryLearning,categories,transactions,forecasts,budgets},"category",sourceId,"archive",source,{...source,archived:true},targetId?"Категории объединены":"Операции перенесены в «Без категории»")});
   const moveCategory=(id:string,direction:-1|1)=>setState(s=>{const ordered=[...s.categories].sort((a,b)=>(a.order??0)-(b.order??0));const index=ordered.findIndex(item=>item.id===id);const target=index+direction;if(index<0||target<0||target>=ordered.length)return s;[ordered[index],ordered[target]]=[ordered[target],ordered[index]];return{...s,categories:ordered.map((item,order)=>({...item,order}))}});
 
   const upsertCategorizationRule=(rule:Omit<CategorizationRule,"id">|CategorizationRule)=>setState(s=>{const id="id" in rule?rule.id:crypto.randomUUID();const previous=(s.categorizationRules??[]).find(item=>item.id===id);const next={...rule,id};return addAudit({...s,categorizationRules:previous?(s.categorizationRules??[]).map(item=>item.id===id?next:item):[...(s.categorizationRules??[]),next]},"categorizationRule",id,previous?"update":"create",previous,next)});
@@ -442,7 +444,11 @@ export function useFinance() {
     const safety=createBackup(state);let old:FinanceBackup[]=[];try{const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))old=parsed}catch{old=[]}localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...old].slice(0,3)));
     const next=normalizeState(mode==="replace"?backupToState(backup):mergeBackup(state,backup));setState(addAudit(next,"backup",backup.exportedAt,"import",undefined,{mode,exportedAt:backup.exportedAt},mode==="replace"?"Замена данных":"Объединение данных"));
   };
-  const importTransactions=(plan:TransactionImportPlan)=>{setState(s=>addAudit(applyTransactionImport(s,plan),"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,adjustments:plan.adjustments.length,accounts:plan.accounts.length,categories:plan.categories.length,recognized:plan.recognizedRows,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV/TSV"));markPwaValueAchieved()};
+  const importTransactions=(plan:TransactionImportPlan)=>{
+    const safety=createBackup(currentState.current);let old:FinanceBackup[]=[];try{const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))old=parsed}catch{old=[]}localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...old].slice(0,3)));
+    if(plan.importMeta)localStorage.setItem(`finok-import-backup:${plan.importMeta.batchId}`,JSON.stringify(safety));
+    setState(s=>{const started=performance.now();let next=applyTransactionImport(s,plan);const writeMs=performance.now()-started;if(plan.importMeta?.performance)next={...next,importBatches:(next.importBatches??[]).map(batch=>batch.id===plan.importMeta?.batchId?{...batch,performance:{...plan.importMeta!.performance!,writeMs,totalMs:plan.importMeta!.performance!.totalMs+writeMs}}:batch)};return addAudit(next,"transactionImport",crypto.randomUUID(),"import",undefined,{operations:plan.transactions.length,adjustments:plan.adjustments.length,accounts:plan.accounts.length,accountUpdates:plan.accountUpdates?.length??0,categories:plan.categories.length,categoryUpdates:plan.categoryUpdates?.length??0,recognized:plan.recognizedRows,skipped:plan.issues.length,duplicates:plan.duplicates},"Импорт операций из CSV/TSV")});markPwaValueAchieved()
+  };
 
   const commitSmartImport=(preview:SmartImportPreview)=>{
     const current=currentState.current;
@@ -456,6 +462,8 @@ export function useFinance() {
   };
 
   const rollbackSmartImport=(batchId:string)=>{
+    const current=currentState.current;const batch=(current.importBatches??[]).find(item=>item.id===batchId&&item.status==="completed");
+    if(batch){try{const raw=localStorage.getItem(batch.backupKey);if(raw){const backup=JSON.parse(raw) as FinanceBackup;const validation=validateBackup(backup);if(validation.ok){const affected=(current.importBatches??[]).filter(item=>item.status==="completed"&&item.createdAt>=batch.createdAt);const affectedIds=new Set(affected.map(item=>item.id));const restored=backupToState(backup);const rolledAt=new Date().toISOString();const log=(current.importBatches??[]).map(item=>affectedIds.has(item.id)?{...item,status:"rolled_back" as const,rolledBackAt:rolledAt,rolledBackWithBatchIds:[...affectedIds]}:item);const existing=new Set(log.map(item=>item.id));const importBatches=[...log,...(restored.importBatches??[]).filter(item=>!existing.has(item.id))];const next=addAudit({...restored,importBatches},"importBatch",batchId,"cancel",undefined,{restoredFrom:batch.backupKey,affected:[...affectedIds]},"Восстановлено полное состояние до импорта");setState(normalizeState(next));return{ok:true as const,state:next,batchId}}}}catch{/* entity rollback remains a safe fallback */}}
     const result=new DefaultImportRollbackService().rollback(currentState.current,batchId);
     if(result.ok)setState(normalizeState(result.state));
     return result;
@@ -485,6 +493,7 @@ export function useFinance() {
       ,chatMessages: []
       ,importBatches: []
       ,localPatterns: []
+      ,categoryLearning: []
     }));
   };
   const clearSelectedUserData=(kinds:UserDataKind[])=>setState(current=>clearUserData(current,kinds));
@@ -560,6 +569,7 @@ export function useFinance() {
     exportBackup,
     importBackup
     ,importTransactions
+    ,learnCategoryMapping
     ,commitSmartImport
     ,rollbackSmartImport
     ,clearFinancialData,clearSelectedUserData
@@ -613,6 +623,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     calendarSettings:normalizeCalendarSettings(state.calendarSettings)
     ,importBatches:state.importBatches??[]
     ,localPatterns:state.localPatterns??[]
+    ,categoryLearning:state.categoryLearning??[]
     ,aiSettings:{plan:state.aiSettings?.plan??"free",localPatternLearning:state.aiSettings?.localPatternLearning??true,cloudProcessingConsent:state.aiSettings?.cloudProcessingConsent??false,monthlyReceiptLimit:state.aiSettings?.monthlyReceiptLimit}
   };
 }

@@ -58,3 +58,8 @@ export function accountTypeLabel(type:AccountType){return LABELS[canonicalAccoun
 export function accountTypeIcon(type:AccountType){const value=canonicalAccountType(type);return value==="cash"?"💵":value==="savings_account"?"💰":value==="deposit"?"🏦":value==="brokerage"||value==="crypto_wallet"?"📈":value==="electronic_wallet"?"👛":"💳"}
 export function isLiquidAccount(account:Pick<Account,"type">){return ["cash","debit_card","bank_account","savings_account"].includes(canonicalAccountType(account.type))}
 export function isCreditAccount(account:Pick<Account,"type">){return ["credit_card","loan"].includes(canonicalAccountType(account.type))}
+export function creditAccountBalancePresentation(balance:number){
+  if(balance<0)return{amount:Math.abs(balance),kind:"debt" as const,label:"Задолженность"};
+  if(balance>0)return{amount:balance,kind:"positive" as const,label:"Положительный остаток"};
+  return{amount:0,kind:"zero" as const,label:"Нет задолженности"};
+}
