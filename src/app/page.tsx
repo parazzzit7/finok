@@ -187,12 +187,13 @@ export default function Home() {
   const transactionFilterCount = [transactionFrom, transactionTo, transactionAccountId !== "all", transactionCategoryId !== "all", transactionType !== "all", transactionMinAmount, transactionMaxAmount].filter(Boolean).length;
 
   const title = tab === "today" ? "Сегодня" : tab === "operations" ? "Операции" : tab === "plan" ? "План" : tab === "money" ? "Деньги" : "Ещё";
+  const canQuickAddOperation=tab==="today"||tab==="operations";
 
   if (!finance.ready) return <main className="loading">Загрузка…</main>;
   if(finance.state.dataMode==="uninitialized"||!finance.state.onboardingCompleted)return <Onboarding finance={finance} onManual={()=>{finance.startUserMode();setShowAccountForm(true)}}/>;
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell ${canQuickAddOperation?"has-quick-add":""}`}>
       <aside className="sidebar">
         <div className="brand"><WalletCards size={27} /> FinOK</div>
         <nav className="desktop-nav" aria-label="Основная навигация">
@@ -428,7 +429,7 @@ export default function Home() {
 
       </section>
 
-      <button className="quick-add-accessory" onClick={()=>setShowQuickAdd(true)}><Plus size={19}/> Добавить</button>
+      {canQuickAddOperation&&<button className="quick-add-accessory" onClick={()=>setShowQuickAdd(true)} aria-haspopup="dialog"><Plus size={19}/> Добавить</button>}
       <QuickAddSheet open={showQuickAdd} onClose={()=>setShowQuickAdd(false)} onAction={action=>{
         if(action==="receipt"||action==="text"){setAssistantIntent(action);setMoreTarget("assistant");setTab("more");return}
         if(!activeAccounts.length){setShowAccountForm(true);return}

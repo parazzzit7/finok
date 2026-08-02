@@ -16,17 +16,17 @@ async function section(page:Page,name:PrimarySection){
   await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
 }
 
-async function quickOperation(page:Page,type:"Потратил"|"Получил"|"Перевёл"){
+async function quickOperation(page:Page,type:"Добавить расход"|"Добавить доход"|"Перевод"){
   await page.locator(".quick-add-accessory").click();
-  await expect(page.getByRole("heading",{name:"Что добавить?"})).toBeVisible();
-  await page.getByRole("button",{name:new RegExp(`^${type}`)}).click();
+  await expect(page.getByRole("heading",{name:"Добавить операцию"})).toBeVisible();
+  await page.getByRole("button",{name:type,exact:true}).click();
   await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
 }
 
-async function createOperation(page:Page,type:"Потратил"|"Получил"|"Перевёл",amount:string){
+async function createOperation(page:Page,type:"Добавить расход"|"Добавить доход"|"Перевод",amount:string){
   await quickOperation(page,type);
   await page.locator(".amount-first input").fill(amount);
-  if(type!=="Перевёл")await page.locator('label:has-text("Категория") select').first().selectOption(type==="Получил"?"salary":"food");
+  if(type!=="Перевод")await page.locator('label:has-text("Категория") select').first().selectOption(type==="Добавить доход"?"salary":"food");
   await page.getByRole("button",{name:"Сохранить операцию"}).click();
   await expect(page.getByRole("heading",{name:"Новая операция"})).toBeHidden();
 }
@@ -74,6 +74,25 @@ test.describe("daily mobile flows",()=>{
     await expect(page.getByText("Демо-данные",{exact:true})).toBeVisible();
   });
 
+  test("показывает быстрое добавление только в контексте операций",async({page})=>{
+    const quickAdd=page.locator(".quick-add-accessory");
+    await expect(quickAdd).toBeVisible();
+    await quickAdd.click();
+    await expect(page.getByRole("heading",{name:"Добавить операцию"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Основные действия"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Умный ввод"})).toBeVisible();
+    for(const name of ["Добавить расход","Добавить доход","Перевод"] as const)await expect(page.getByRole("button",{name,exact:true})).toBeVisible();
+    await expect(page.getByText("Записать расход",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("Записать доход",{exact:true})).toHaveCount(0);
+    await expect(page.getByText("Между своими счетами",{exact:true})).toHaveCount(0);
+    await expect(page.getByRole("button",{name:/Сканировать чек Сначала покажем результат для проверки/})).toBeVisible();
+    await expect(page.getByRole("button",{name:/Описать текстом Например: «кофе 350 рублей»/})).toBeVisible();
+    await page.getByRole("button",{name:"Закрыть",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Добавить операцию"})).toBeHidden();
+    await section(page,"Операции");await expect(quickAdd).toBeVisible();
+    for(const name of ["План","Деньги","Ещё"] as const){await section(page,name);await expect(quickAdd).toHaveCount(0)}
+  });
+
   test("сохраняет старые URL через compatibility redirect",async({page})=>{
     await page.goto("/accounts");await expect(page).toHaveURL(/#money$/);await expect(page.getByRole("heading",{name:"Деньги",exact:true})).toBeVisible();
     await page.goto("/forecast");await expect(page).toHaveURL(/#forecast$/);await expect(page.getByRole("heading",{name:"Прогноз баланса",exact:true})).toBeVisible();
@@ -100,16 +119,16 @@ test.describe("daily mobile flows",()=>{
   });
 
   test("создаёт расход, доход и перевод из одного действия",async({page})=>{
-    await createOperation(page,"Потратил","950");
-    await createOperation(page,"Получил","2500");
-    await createOperation(page,"Перевёл","700");
+    await createOperation(page,"Добавить расход","950");
+    await createOperation(page,"Добавить доход","2500");
+    await createOperation(page,"Перевод","700");
     await section(page,"Операции");
     await expect(page.locator(".transactions")).toContainText("950");
     await expect(page.locator(".transactions")).toContainText("2 500");
   });
 
   test("не создаёт дубль при двойном нажатии",async({page})=>{
-    await quickOperation(page,"Потратил");
+    await quickOperation(page,"Добавить расход");
     await page.locator(".amount-first input").fill("777");await page.locator('label:has-text("Категория") select').first().selectOption("food");
     await page.getByRole("button",{name:"Сохранить операцию"}).dblclick();await section(page,"Операции");
     await expect(page.locator(".transaction").filter({hasText:"777"})).toHaveCount(1);
@@ -117,12 +136,12 @@ test.describe("daily mobile flows",()=>{
 
   test("предлагает установку PWA только после первой сохранённой ценности",async({page})=>{
     await expect(page.locator(".iphone-install-banner")).toBeHidden();
-    await createOperation(page,"Потратил","419");
+    await createOperation(page,"Добавить расход","419");
     await expect(page.locator(".iphone-install-banner")).toBeVisible();
   });
 
   test("защищает несохранённую форму",async({page})=>{
-    await quickOperation(page,"Потратил");await page.locator(".amount-first input").fill("123");
+    await quickOperation(page,"Добавить расход");await page.locator(".amount-first input").fill("123");
     page.once("dialog",dialog=>dialog.dismiss());await page.getByRole("button",{name:"Закрыть форму"}).click();
     await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
     page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Закрыть форму"}).click();
@@ -191,7 +210,7 @@ test.describe("daily mobile flows",()=>{
     await section(page,"Операции");await section(page,"Сегодня");await expect.poll(()=>content.evaluate(node=>node.scrollTop)).toBeGreaterThan(saved-2);
     await section(page,"Ещё");await page.getByRole("button",{name:/^Помощник/}).click();await page.getByRole("textbox",{name:"Опишите операцию…"}).focus();
     await page.evaluate(()=>document.documentElement.classList.add("keyboard-open"));
-    await expect(page.locator(".quick-add-accessory")).toHaveCSS("pointer-events","none");
+    await expect(page.locator(".quick-add-accessory")).toHaveCount(0);
     const composer=await page.locator(".chat-input").boundingBox();expect(composer).not.toBeNull();expect((composer?.y??0)+(composer?.height??0)).toBeLessThanOrEqual(853);
   });
 });
@@ -203,7 +222,7 @@ test("уважает reduced motion",async({page},testInfo)=>{
 
 test("снимает новую IA и ключевые формы",async({page},testInfo)=>{
   test.skip(testInfo.project.name!=="iphone-393","Один канонический набор");await ready(page);const shot=async(name:string)=>{await page.evaluate(()=>{window.scrollTo(0,0);document.querySelector<HTMLElement>(".content")?.scrollTo(0,0)});await page.screenshot({path:`artifacts/mobile-ux/after/${name}.png`,fullPage:false})};
-  await shot("today-393");await section(page,"Операции");await shot("operations-393");await page.locator(".quick-add-accessory").click();await shot("quick-add-393");await page.getByRole("button",{name:/^Потратил/}).click();await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();await shot("transaction-form-393");await page.getByRole("button",{name:"Закрыть форму"}).click();
+  await shot("today-393");await section(page,"Операции");await shot("operations-393");await page.locator(".quick-add-accessory").click();await shot("quick-add-393");await page.getByRole("button",{name:"Добавить расход",exact:true}).click();await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();await shot("transaction-form-393");await page.getByRole("button",{name:"Закрыть форму"}).click();
   await section(page,"План");await shot("plan-393");await page.locator(".plan-tabs").getByRole("button",{name:"Подписки"}).click();await shot("subscriptions-393");await page.locator(".plan-tabs").getByRole("button",{name:"Прогноз"}).click();await shot("forecast-393");
   await section(page,"Деньги");await shot("money-accounts-393");await page.locator(".money-tabs").getByRole("button",{name:"Долги"}).click();await shot("money-debts-393");await page.locator(".money-tabs").getByRole("button",{name:"Инвестиции"}).click();await shot("investments-393");
   await section(page,"Ещё");await shot("more-393");await page.getByRole("button",{name:/^Помощник/}).click();await shot("assistant-393");await page.getByRole("button",{name:/Назад/}).first().click();await page.getByRole("button",{name:/^Мои данные/}).click();await shot("data-393");

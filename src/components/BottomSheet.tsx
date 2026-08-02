@@ -25,6 +25,7 @@ export function BottomSheet({open,title,description,children,onClose,onExited,di
   const dragStartRef=useRef<number|null>(null);
   const dragDeltaRef=useRef(0);
   const titleId=useId();
+  const descriptionId=useId();
   closeRef.current=onClose;
   onExitedRef.current=onExited;
 
@@ -84,9 +85,9 @@ export function BottomSheet({open,title,description,children,onClose,onExited,di
   }
 
   return <div className={`bottom-sheet-layer ${active?"is-open":"is-closing"}`} onMouseDown={event=>{if(event.target===event.currentTarget&&dismissible)onClose()}}>
-    <section ref={sheetRef} className={`bottom-sheet ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} onTransitionEnd={event=>{if(event.target===event.currentTarget&&!active&&!exitedRef.current){exitedRef.current=true;setRendered(false);onExitedRef.current?.()}}}>
+    <section ref={sheetRef} className={`bottom-sheet ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description?descriptionId:undefined} onTransitionEnd={event=>{if(event.target===event.currentTarget&&!active&&!exitedRef.current){exitedRef.current=true;setRendered(false);onExitedRef.current?.()}}}>
       <button className="bottom-sheet-handle" type="button" aria-label="Потянуть вниз, чтобы закрыть" onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}><span/></button>
-      <header className="bottom-sheet-head"><div><h2 id={titleId}>{title}</h2>{description&&<small>{description}</small>}</div>{dismissible&&<button type="button" aria-label="Закрыть" onClick={onClose}><X size={20}/></button>}</header>
+      <header className="bottom-sheet-head"><div><h2 id={titleId}>{title}</h2>{description&&<small id={descriptionId}>{description}</small>}</div>{dismissible&&<button type="button" aria-label="Закрыть" onClick={onClose}><X size={20}/></button>}</header>
       <div className="bottom-sheet-body">{children}</div>
     </section>
   </div>;
