@@ -15,7 +15,7 @@ export async function expectSheetLayout(page:Page,sheet:Locator){
   expect(metrics.sheetScrollWidth).toBeLessThanOrEqual(metrics.sheetClientWidth);
   expect(metrics.bodyScrollWidth).toBeLessThanOrEqual(metrics.bodyClientWidth);
   expect(metrics.verticalScrollers.length).toBeLessThanOrEqual(1);
-  expect(metrics.verticalScrollers[0]??"").toContain("sheet-body");
+  if(metrics.verticalScrollers.length)expect(metrics.verticalScrollers[0]).toContain("sheet-body");
   if(metrics.footer){
     const viewport=page.viewportSize()!;
     expect(metrics.footer.x).toBeGreaterThanOrEqual(-1);

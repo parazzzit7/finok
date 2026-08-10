@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {expectClickable,expectFieldVisible,expectNoPageOverflow,expectOverlayReleased,expectSheetLayout} from "./mobileAssertions";
+import {seedState} from "../src/lib/seed";
 
 const mobileProjects=new Set(["iphone-375","iphone-390","iphone-393","iphone-430","iphone-landscape"]);
 
@@ -13,6 +14,26 @@ async function ready(page:Page){
 async function go(page:Page,name:"Сегодня"|"Операции"|"План"|"Деньги"|"Ещё"){
   await page.locator(".mobile-nav").getByRole("button",{name,exact:true}).click();
   await expect(page.getByRole("heading",{name,exact:true}).first()).toBeVisible();
+}
+
+async function installTransactionDetailsFixture(page:Page){
+  const fixture={...seedState,accounts:[...seedState.accounts,{id:"eur",name:"Евро",type:"cash" as const,currency:"EUR",initialBalance:800,icon:"€"}],transactions:[
+    {id:"details-income",type:"income" as const,amount:300,baseAmount:300,accountId:"card",categoryId:"salary",title:"Зарплата",date:"2026-08-02",comment:"Продал игристое коллеге"},
+    {id:"details-expense",type:"expense" as const,amount:1250,baseAmount:1250,accountId:"card",categoryId:"food",title:"Большая семейная покупка",date:"2026-08-03",comment:"Очень длинный комментарий, который должен переноситься внутри строки и не расширять мобильный sheet за пределы iPhone"},
+    {id:"details-transfer",type:"transfer" as const,amount:5000,baseAmount:5000,accountId:"card",destinationAccountId:"cash",title:"Перевод на наличные",date:"2026-08-04",parts:[{id:"transfer-out",operationGroupId:"group-rub",accountId:"card",currency:"RUB",amount:5000,exchangeRate:1,baseAmount:5000,direction:"out" as const},{id:"transfer-in",operationGroupId:"group-rub",accountId:"cash",currency:"RUB",amount:5000,exchangeRate:1,baseAmount:5000,direction:"in" as const}]},
+    {id:"details-fx",type:"transfer" as const,amount:10000,baseAmount:10000,accountId:"card",destinationAccountId:"eur",title:"Покупка евро",date:"2026-08-05",transferExchangeRate:100,parts:[{id:"fx-out",operationGroupId:"group-fx",accountId:"card",currency:"RUB",amount:10000,exchangeRate:1,baseAmount:10000,direction:"out" as const},{id:"fx-in",operationGroupId:"group-fx",accountId:"eur",currency:"EUR",amount:100,exchangeRate:100,baseAmount:10000,direction:"in" as const}]},
+    {id:"details-compound",type:"expense" as const,amount:1800,baseAmount:1800,accountId:"card",categoryId:"food",title:"Составная покупка",date:"2026-08-06",parts:[{id:"compound-main",operationGroupId:"group-compound",accountId:"card",currency:"RUB",amount:1700,exchangeRate:1,baseAmount:1700,direction:"out" as const},{id:"compound-extra",operationGroupId:"group-compound",accountId:"card",currency:"RUB",amount:100,exchangeRate:1,baseAmount:100,direction:"out" as const}]},
+    {id:"details-commission",type:"expense" as const,amount:75,baseAmount:75,accountId:"card",title:"Комиссия банка",date:"2026-08-06",comment:"Комиссия за перевод"},
+    {id:"details-import",type:"expense" as const,amount:90,baseAmount:90,accountId:"cash",title:"Импорт без категории",date:"2026-08-07",importSource:"moneyok",externalImportId:"moneyok:record:42",sourceRecordIndex:41,importBatchId:"details-batch"},
+    {id:"details-reimbursement",type:"reimbursement" as const,amount:250,baseAmount:250,accountId:"card",title:"Возмещение",date:"2026-08-08",linkedExpenseId:"details-expense"}
+  ],importBatches:[{id:"details-batch",fileName:"money-ok-export.csv",fileHash:"fixture",createdAt:"2026-08-07T10:00:00.000Z",status:"completed" as const,counts:{transactions:1},duplicateCount:0,errorCount:0,backupKey:"fixture",source:"moneyok" as const}],auditEvents:[{id:"details-created",entityType:"transaction",entityId:"details-income",action:"create" as const,createdAt:"2026-08-02T10:00:00.000Z"}]};
+  await page.evaluate(async state=>{
+    localStorage.clear();
+    await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});
+    localStorage.setItem("finok-state-v1",JSON.stringify(state));
+  },fixture);
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
 }
 
 async function openProduct(page:Page){
@@ -134,6 +155,43 @@ test("детали и редактирование операции исполь
   sheet=page.locator(".mobile-sheet").filter({has:page.getByRole("heading",{name:"Редактировать операцию"})});await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);
   await page.screenshot({path:"artifacts/mobile-regression-2026-08-10/transaction-edit-iphone-393.png",fullPage:false});
   await sheet.getByRole("button",{name:"Закрыть форму"}).click();await expect(page.getByRole("heading",{name:"Редактировать операцию"})).toBeHidden();await expectOverlayReleased(page,initialScrollY);
+});
+
+test("компактные детали дохода, расхода и переводов не переполняют iPhone",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые размеры деталей операции");
+  await installTransactionDetailsFixture(page);await go(page,"Операции");
+  for(const title of ["Зарплата","Большая семейная покупка","Перевод на наличные","Покупка евро"]){
+    await page.locator(".transaction").filter({has:page.getByText(title,{exact:true})}).click();
+    const sheet=page.locator(".detail-modal");await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
+    const widths=await sheet.evaluate(node=>({scroll:node.scrollWidth,client:node.clientWidth}));expect(widths.scroll).toBe(widths.client);
+    await expect(sheet.locator(".detail-more")).not.toHaveAttribute("open","");
+    await expectClickable(sheet.getByRole("button",{name:"Редактировать"}),page);
+    await sheet.getByLabel("Дополнительные действия").click();await expect(sheet.getByRole("button",{name:"Удалить"})).toBeVisible();await expectSheetLayout(page,sheet);await sheet.getByLabel("Дополнительные действия").click();
+    if(title==="Зарплата"){
+      await expect(sheet.getByText("Категория",{exact:true})).toHaveCount(0);
+      await expect(sheet.getByText(/авг.*2026/)).toHaveCount(1);
+      if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/transaction-details-2026-08-10/income-iphone-393.png",fullPage:false});
+    }
+    if(title==="Большая семейная покупка")await expect(sheet.getByText(/Очень длинный комментарий/)).toBeVisible();
+    if(title==="Покупка евро")await expect(sheet.getByText("Курс перевода",{exact:true})).toBeVisible();
+    await sheet.getByRole("button",{name:"Закрыть форму"}).click();await expect(sheet).toBeHidden();
+  }
+});
+
+test("accordion изолирует импортные и технические поля, а основные состояния остаются компактными",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-393","Расширенная проверка состояний деталей");
+  await installTransactionDetailsFixture(page);await go(page,"Операции");
+  for(const title of ["Составная покупка","Комиссия банка","Импорт без категории","Возмещение"]){
+    await page.locator(".transaction").filter({has:page.getByText(title,{exact:true})}).click();const sheet=page.locator(".detail-modal");await expectSheetLayout(page,sheet);
+    if(title==="Составная покупка")await expect(sheet.getByRole("heading",{name:"Состав операции"})).toBeVisible();
+    if(title==="Комиссия банка")await expect(sheet.getByText("Комиссия за перевод",{exact:true})).toBeVisible();
+    if(title==="Импорт без категории"){
+      await expect(sheet.getByText("Без категории",{exact:true})).toBeVisible();
+      await sheet.locator(".detail-more > summary").click();await expect(sheet.getByText("money-ok-export.csv",{exact:true})).toBeVisible();await expect(sheet.getByText("moneyok:record:42",{exact:true})).toBeVisible();await expectSheetLayout(page,sheet);
+    }
+    if(title==="Возмещение")await expect(sheet.getByText("Связанный расход",{exact:true})).toBeVisible();
+    await sheet.getByRole("button",{name:"Закрыть форму"}).click();
+  }
 });
 
 test("чат занимает visual viewport и composer прилегает к нижнему краю",async({page},testInfo)=>{

@@ -2249,78 +2249,103 @@ function TransactionDetails({
   const transferIn = parts.find(part => part.direction === "in");
   const isCurrencyTransfer = transaction.type === "transfer" && transferOut && transferIn && transferOut.currency !== transferIn.currency;
   const transferRate = transaction.transferExchangeRate ?? (transferOut && transferIn?.amount ? transferOut.amount / transferIn.amount : undefined);
-  const actions=transaction.recordStatus==="refunded"?<span className="refunded-label">Возврат оформлен {transaction.refund?.effectiveDate}: {transaction.refund?.reason}</span>:transaction.recordStatus==="cancelled"?<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>:<div className="detail-actions"><button className="small-button" onClick={onEdit}>Редактировать</button>{transaction.type==="expense"&&<button className="refund-button" onClick={()=>{const date=prompt("Дата возврата",new Date().toISOString().slice(0,10));if(!date)return;const reason=prompt("Комментарий к возврату","Товар возвращён продавцу");if(reason===null)return;finance.refundTransaction(transaction.id,date,reason)}}>Оформить возврат</button>}<button className="danger-button" onClick={onDelete}>Удалить</button></div>;
+  const primaryPart=transferOut??parts[0];
+  const primaryAccount=finance.state.accounts.find(item=>item.id===(primaryPart?.accountId??transaction.accountId));
+  const destinationAccount=finance.state.accounts.find(item=>item.id===(transferIn?.accountId??transaction.destinationAccountId));
+  const operationCurrency=primaryPart?.currency??primaryAccount?.currency??finance.state.baseCurrency;
+  const displayAmount=primaryPart?.amount??transaction.amount;
+  const accountLine=transaction.type==="transfer"
+    ? `${primaryAccount?.name??"Счёт списания не найден"} → ${destinationAccount?.name??transaction.legacyCounterparty??"Счёт получения не найден"}`
+    : primaryAccount?.name;
+  const categoryRepeatsTitle=Boolean(category&&title.trim().toLocaleLowerCase("ru-RU")===category.name.trim().toLocaleLowerCase("ru-RU"));
+  const importBatch=transaction.importBatchId?finance.state.importBatches?.find(item=>item.id===transaction.importBatchId):undefined;
+  const auditEvents=(finance.state.auditEvents??[]).filter(event=>event.entityType==="transaction"&&event.entityId===transaction.id);
+  const createdAt=[...auditEvents].sort((left,right)=>left.createdAt.localeCompare(right.createdAt))[0]?.createdAt;
+  const updatedAt=[...auditEvents].sort((left,right)=>right.createdAt.localeCompare(left.createdAt))[0]?.createdAt??transaction.revisions?.at(-1)?.date;
+  const analyticsDiffers=transaction.type!=="transfer"&&transaction.type!=="reimbursement"&&(
+    operationCurrency!==finance.state.baseCurrency||Math.abs(amount-displayAmount)>.000001
+  );
+  const actions=transaction.recordStatus==="refunded"?<span className="refunded-label">Возврат оформлен {transaction.refund?.effectiveDate}: {transaction.refund?.reason}</span>:transaction.recordStatus==="cancelled"?<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>:<div className="detail-actions"><button className="primary-button" onClick={onEdit}>Редактировать</button><details className="detail-action-menu"><summary aria-label="Дополнительные действия"><MoreHorizontal size={22}/><span>Ещё</span></summary><div>{transaction.type==="expense"&&<button className="refund-button" onClick={()=>{const date=prompt("Дата возврата",new Date().toISOString().slice(0,10));if(!date)return;const reason=prompt("Комментарий к возврату","Товар возвращён продавцу");if(reason===null)return;finance.refundTransaction(transaction.id,date,reason)}}>Оформить возврат</button>}<button className="detail-delete-action" onClick={onDelete}>Удалить</button></div></details></div>;
 
   return (
     <MobileSheet open title="Детали операции" onClose={onClose} className="wide-form-sheet detail-modal edge-swipe-surface" surfaceProps={edgeSwipe} footer={actions}>
 
-        <div className={`detail-hero ${transaction.type}`}>
+        <div className={`detail-hero ${transaction.type}`} data-testid="transaction-detail-summary">
           <span className="detail-icon">{icon}</span>
-          <div>
+          <div className="detail-hero-copy">
             <strong>{title}</strong>
-            {category && <small>{category.name}</small>}
-            <small>{formatDate(transaction.date)} · {typeLabel}</small>
+            <small>{typeLabel} · {formatDate(transaction.date)}</small>
+            {accountLine&&<small className="detail-account-line">{transaction.type==="transfer"?accountLine:`Счёт: ${accountLine}`}</small>}
           </div>
-          <b>{transaction.type === "transfer" ? formatMoney(amount) : `${sign} ${formatMoney(amount)}`}</b>
+          <b>{transaction.type === "transfer" ? formatMoney(displayAmount,operationCurrency) : `${sign} ${formatMoney(displayAmount,operationCurrency)}`}</b>
         </div>
 
-        <section className="detail-section">
-          <h2>Основная информация</h2>
-          <div className="detail-grid">
-            <DetailItem label="Тип операции" value={typeLabel} />
-            <DetailItem label="Название" value={transaction.title || "Не задано"} />
-            <DetailItem label="Категория" value={category?.name ?? "Нет"} />
-            <DetailItem label="Дата" value={formatDate(transaction.date)} />
-            <DetailItem label="Комментарий" value={transaction.comment || "Нет"} wide />
-            {transaction.type==="reimbursement"&&<DetailItem label="Связанный расход" value={finance.state.transactions.find(item=>item.id===transaction.linkedExpenseId)?.title||finance.state.categories.find(item=>item.id===finance.state.transactions.find(value=>value.id===transaction.linkedExpenseId)?.categoryId)?.name||"Не найден"} wide />}
+        <section className="detail-section detail-main-section" aria-label="Основные данные">
+          <div className="detail-list">
+            {!categoryRepeatsTitle&&<DetailRow label="Категория" value={category?.name??"Без категории"}/>}
+            {transaction.comment&&<DetailRow label="Комментарий" value={transaction.comment} multiline/>}
+            {transaction.type==="reimbursement"&&(
+              <DetailRow label="Связанный расход" value={finance.state.transactions.find(item=>item.id===transaction.linkedExpenseId)?.title||finance.state.categories.find(item=>item.id===finance.state.transactions.find(value=>value.id===transaction.linkedExpenseId)?.categoryId)?.name||"Не найден"}/>
+            )}
           </div>
         </section>
 
-        <section className="detail-section">
-          <h2>Сумма</h2>
-          <div className="detail-grid">
-            <DetailItem label="Общая сумма" value={formatMoney(amount)} />
-            <DetailItem label="Базовая валюта" value="RUB" />
-            <DetailItem label="Для аналитики" value={transaction.type === "transfer" ? "Не участвует" : transaction.type==="reimbursement"?"Уменьшает связанный расход":formatMoney(amount)} />
-          </div>
-        </section>
-
-        <section className="detail-section">
-          <h2>Движение средств</h2>
+        {(transaction.type==="transfer"||parts.length>1)&&<section className="detail-section detail-movement-section">
+          <h2>{transaction.type==="transfer"?"Перевод":"Состав операции"}</h2>
+          {transaction.type==="transfer"&&<div className="transfer-route">{accountLine}</div>}
           <div className="movement-list">
             {parts.map(part => {
               const account = finance.state.accounts.find(item => item.id === part.accountId);
               const isCurrentEntry = currentAccountId === part.accountId;
               return (
                 <div className={isCurrentEntry ? "movement-row current" : "movement-row"} key={part.id}>
-                  <span>{part.direction === "in" ? "Получено" : "Списано"}{isCurrentEntry ? " · текущая запись" : ""}</span>
-                  <strong>{account?.icon} {account?.name ?? "Счёт не найден"}</strong>
+                  <span>{part.direction === "in" ? "Сумма получения" : "Сумма списания"}{isCurrentEntry ? " · текущий счёт" : ""}</span>
                   <b className={part.direction === "in" ? "income" : "expense"}>
                     {part.direction === "in" ? "+" : "−"} {formatMoney(part.amount, part.currency)}
                   </b>
-                  <small>ID группы: {part.operationGroupId ?? transaction.id} · Курс к RUB: {formatTransferRate(part.exchangeRate)} · {formatMoney(part.baseAmount)}</small>
+                  {transaction.type!=="transfer"&&<small>{account?.icon} {account?.name??"Счёт не найден"}</small>}
                 </div>
               );
             })}
             {!parts.length && <div className="empty">Движение средств не найдено.</div>}
           </div>
-          {!!parts.length && (
-            <div className="base-total">
-              <span>Связанные операции</span>
-              <strong>{parts.length} движ.</strong>
-            </div>
-          )}
           {isCurrencyTransfer && transferRate && (
-            <div className="base-total">
+            <div className="transfer-rate">
               <span>Курс перевода</span>
               <strong>1 {transferIn.currency} = {formatTransferRate(transferRate)} {transferOut.currency}</strong>
             </div>
           )}
-        </section>
+        </section>}
 
-        {!!transaction.revisions?.length && (
-          <section className="detail-section">
-            <h2>История изменений</h2>
+        <details className="detail-more">
+          <summary>Дополнительная информация <ChevronRight size={18}/></summary>
+          <div className="detail-more-content">
+            {operationCurrency!==finance.state.baseCurrency&&(
+              <DetailRow label="Базовая валюта" value={finance.state.baseCurrency}/>
+            )}
+            {analyticsDiffers&&(
+              <DetailRow label="Сумма для аналитики" value={formatMoney(amount,finance.state.baseCurrency)}/>
+            )}
+            {isCurrencyTransfer&&transferRate&&(
+              <DetailRow label="Валютный курс" value={`1 ${transferIn.currency} = ${formatTransferRate(transferRate)} ${transferOut.currency}`}/>
+            )}
+            {transaction.importSource&&(
+              <DetailRow label="Источник" value={transaction.importSource}/>
+            )}
+            {importBatch?.fileName&&<DetailRow label="Файл импорта" value={importBatch.fileName} multiline/>}
+            {transaction.externalImportId&&<DetailRow label="ID импорта" value={transaction.externalImportId} multiline/>}
+            {transaction.sourceRecordIndex!==undefined&&(
+              <DetailRow label="Строка источника" value={String(transaction.sourceRecordIndex+1)}/>
+            )}
+            {createdAt&&(
+              <DetailRow label="Создано" value={new Date(createdAt).toLocaleString("ru-RU")}/>
+            )}
+            {updatedAt&&updatedAt!==createdAt&&(
+              <DetailRow label="Изменено" value={new Date(updatedAt).toLocaleString("ru-RU")}/>
+            )}
+            <DetailRow label="ID операции" value={transaction.id} multiline/>
+            {parts.some(part=>part.operationGroupId)&&<DetailRow label="ID группы" value={[...new Set(parts.map(part=>part.operationGroupId).filter(Boolean))].join(", ")} multiline/>}
+            {!!transaction.revisions?.length&&<div className="detail-revisions"><h3>История версий</h3>
             <div className="revision-list">
               {transaction.revisions.map(revision => (
                 <div className="revision-row" key={revision.id}>
@@ -2329,19 +2354,19 @@ function TransactionDetails({
                 </div>
               ))}
             </div>
-          </section>
-        )}
-
-        <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="transaction"&&event.entityId===transaction.id)}/>
+            </div>}
+            <AuditHistory events={auditEvents}/>
+          </div>
+        </details>
     </MobileSheet>
   );
 }
 
-function DetailItem({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+function DetailRow({label,value,multiline=false}:{label:string;value:string;multiline?:boolean}) {
   return (
-    <div className={wide ? "detail-item wide" : "detail-item"}>
+    <div className={multiline?"detail-row multiline":"detail-row"}>
       <span>{label}</span>
-      <b>{value}</b>
+      <strong>{value}</strong>
     </div>
   );
 }
