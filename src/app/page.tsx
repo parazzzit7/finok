@@ -48,6 +48,7 @@ import { userDataCounts } from "@/lib/dataCleanup";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import { QuickAddSheet } from "@/components/QuickAddSheet";
 import { BottomSheet } from "@/components/BottomSheet";
+import {MobileSheet} from "@/components/MobileSheet";
 import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
@@ -748,7 +749,8 @@ function transactionTypeLabel(type:TransactionType){return type==="income"?"До
 
 function ReconciliationForm({account,balanceAt,onSubmit,onClose}:{account:Account;balanceAt:(date:string)=>number;onSubmit:(value:{date:string;actualBalance:number;comment?:string;confirmed:boolean;createAdjustment:boolean})=>void;onClose:()=>void}){
   const [date,setDate]=useState(new Date().toISOString().slice(0,10));const [actual,setActual]=useState("");const [comment,setComment]=useState("");const [confirmed,setConfirmed]=useState(true);const [createAdjustment,setCreateAdjustment]=useState(true);const calculated=balanceAt(date);const actualNumber=Number(actual);const difference=Number.isFinite(actualNumber)?actualNumber-calculated:0;
-  return <div className="modal-backdrop" onMouseDown={onClose}><form className="modal" onMouseDown={event=>event.stopPropagation()} onSubmit={event=>{event.preventDefault();if(!actual||!Number.isFinite(actualNumber))return;onSubmit({date,actualBalance:actualNumber,comment:comment||undefined,confirmed,createAdjustment})}}><div className="modal-head"><h2>Сверка счёта</h2><button type="button" className="icon-button" onClick={onClose}>×</button></div><p>{account.icon} <b>{account.name}</b> · {account.currency}</p><label>Дата сверки<input type="date" value={date} onChange={event=>setDate(event.target.value)} required/></label><label>Фактический баланс<input inputMode="decimal" value={actual} onChange={event=>setActual(event.target.value.replace(",","."))} placeholder="0" required/></label><div className="reconciliation-preview"><span>Рассчитано <b>{formatMoney(calculated,account.currency)}</b></span><span>Разница <b className={difference===0?"income":"expense"}>{formatMoney(difference,account.currency)}</b></span></div><label>Комментарий<textarea value={comment} onChange={event=>setComment(event.target.value)} placeholder="Например, остаток из банковского приложения"/></label><label className="check-row"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>Подтверждаю сверку</label><label className="check-row"><input type="checkbox" checked={createAdjustment} disabled={!confirmed||Math.abs(difference)<0.000001} onChange={event=>setCreateAdjustment(event.target.checked)}/>Создать корректирующую запись на сумму разницы</label><div className="form-actions"><button type="button" className="small-button" onClick={onClose}>Отмена</button><button type="submit" className="primary-button">Сохранить сверку</button></div></form></div>
+  const formId="reconciliation-form";
+  return <MobileSheet open title="Сверка счёта" onClose={onClose} formId={formId} className="form-sheet" onSubmit={event=>{event.preventDefault();if(!actual||!Number.isFinite(actualNumber))return;onSubmit({date,actualBalance:actualNumber,comment:comment||undefined,confirmed,createAdjustment})}} footer={<button type="submit" form={formId} className="primary-button">Сохранить сверку</button>}><p>{account.icon} <b>{account.name}</b> · {account.currency}</p><label>Дата сверки<input type="date" value={date} onChange={event=>setDate(event.target.value)} required/></label><label>Фактический баланс<input autoFocus inputMode="decimal" value={actual} onChange={event=>setActual(event.target.value.replace(",","."))} placeholder="0" required/></label><div className="reconciliation-preview"><span>Рассчитано <b>{formatMoney(calculated,account.currency)}</b></span><span>Разница <b className={difference===0?"income":"expense"}>{formatMoney(difference,account.currency)}</b></span></div><label>Комментарий<textarea value={comment} onChange={event=>setComment(event.target.value)} placeholder="Например, остаток из банковского приложения"/></label><label className="check-row"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>Подтверждаю сверку</label><label className="check-row"><input type="checkbox" checked={createAdjustment} disabled={!confirmed||Math.abs(difference)<0.000001} onChange={event=>setCreateAdjustment(event.target.checked)}/>Создать корректирующую запись на сумму разницы</label></MobileSheet>
 }
 
 function ReconciliationHistory({account,reconciliations}:{account:Account;reconciliations:AccountReconciliation[]}){if(!reconciliations.length)return null;return <details className="reconciliation-history"><summary>Сверки ({reconciliations.length})</summary><div className="audit-list">{reconciliations.map(item=><div className="reconciliation-row" key={item.id}><span className={`reconciliation-status ${item.status}`}>{reconciliationLabel(item.status)}</span><div><strong>{item.date} · факт {formatMoney(item.actualBalance,account.currency)}</strong><small>расчёт {formatMoney(item.calculatedBalance,account.currency)} · разница {formatMoney(item.difference,account.currency)}</small>{item.comment&&<small>{item.comment}</small>}</div></div>)}</div></details>}
@@ -2247,14 +2249,10 @@ function TransactionDetails({
   const transferIn = parts.find(part => part.direction === "in");
   const isCurrencyTransfer = transaction.type === "transfer" && transferOut && transferIn && transferOut.currency !== transferIn.currency;
   const transferRate = transaction.transferExchangeRate ?? (transferOut && transferIn?.amount ? transferOut.amount / transferIn.amount : undefined);
+  const actions=transaction.recordStatus==="refunded"?<span className="refunded-label">Возврат оформлен {transaction.refund?.effectiveDate}: {transaction.refund?.reason}</span>:transaction.recordStatus==="cancelled"?<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>:<div className="detail-actions"><button className="small-button" onClick={onEdit}>Редактировать</button>{transaction.type==="expense"&&<button className="refund-button" onClick={()=>{const date=prompt("Дата возврата",new Date().toISOString().slice(0,10));if(!date)return;const reason=prompt("Комментарий к возврату","Товар возвращён продавцу");if(reason===null)return;finance.refundTransaction(transaction.id,date,reason)}}>Оформить возврат</button>}<button className="danger-button" onClick={onDelete}>Удалить</button></div>;
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <section className="modal wide-modal detail-modal edge-swipe-surface" onMouseDown={e => e.stopPropagation()} {...edgeSwipe}>
-        <div className="modal-head">
-          <h2>Детали операции</h2>
-          <button type="button" className="icon-button" onClick={onClose}>×</button>
-        </div>
+    <MobileSheet open title="Детали операции" onClose={onClose} className="wide-form-sheet detail-modal edge-swipe-surface" surfaceProps={edgeSwipe} footer={actions}>
 
         <div className={`detail-hero ${transaction.type}`}>
           <span className="detail-icon">{icon}</span>
@@ -2334,12 +2332,8 @@ function TransactionDetails({
           </section>
         )}
 
-        <div className="detail-actions">
-          {transaction.recordStatus==="refunded"?<span className="refunded-label">Возврат оформлен {transaction.refund?.effectiveDate}: {transaction.refund?.reason}</span>:transaction.recordStatus==="cancelled"?<span className="cancelled-label">Операция отменена {transaction.cancellation?.effectiveDate}: {transaction.cancellation?.reason}</span>:<><button className="small-button" onClick={onEdit}>Редактировать</button>{transaction.type==="expense"&&<button className="refund-button" onClick={()=>{const date=prompt("Дата возврата",new Date().toISOString().slice(0,10));if(!date)return;const reason=prompt("Комментарий к возврату","Товар возвращён продавцу");if(reason===null)return;finance.refundTransaction(transaction.id,date,reason)}}>Оформить возврат</button>}<button className="danger-button" onClick={onDelete}>Удалить</button></>}
-        </div>
         <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="transaction"&&event.entityId===transaction.id)}/>
-      </section>
-    </div>
+    </MobileSheet>
   );
 }
 

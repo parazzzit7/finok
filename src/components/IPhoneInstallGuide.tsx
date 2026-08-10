@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { PWA_VALUE_EVENT, PWA_VALUE_KEY } from "@/lib/pwaInstall";
+import {MobileSheet} from "@/components/MobileSheet";
 
 const DISMISSED_KEY = "finok-install-guide-dismissed";
 const SESSION_COUNT_KEY = "finok-session-count";
@@ -29,5 +30,5 @@ export function IPhoneInstallGuide() {
 
   if(!visible)return null;
   const close=()=>{localStorage.setItem(DISMISSED_KEY,"1");setVisible(false)};
-  return <><aside className="iphone-install-banner"><span className="install-app-icon">💳</span><div><strong>FinOK всегда под рукой</strong><small>Быстрый запуск и последние данные офлайн</small></div><button onClick={()=>setExpanded(true)}>Установить</button><button className="install-dismiss" aria-label="Закрыть" onClick={close}>×</button></aside>{expanded&&<div className="install-guide-backdrop" onMouseDown={()=>setExpanded(false)}><section data-overlay-scroll-body className="install-guide-sheet" onMouseDown={event=>event.stopPropagation()}><i/><button className="install-guide-close" onClick={()=>setExpanded(false)}>×</button><span className="install-guide-logo">💳</span><h2>FinOK на экране iPhone</h2><ol><li>Откройте эту страницу именно в Safari.</li><li>Нажмите кнопку <b>Поделиться</b> <span className="share-symbol">↥</span> в панели Safari.</li><li>Выберите <b>«На экран Домой»</b>.</li><li>Нажмите <b>«Добавить»</b>.</li></ol><p>После установки FinOK откроется без адресной строки Safari и сможет запускаться с последними загруженными данными без интернета.</p><button className="primary" onClick={close}>Понятно</button></section></div>}</>;
+  return <><aside className="iphone-install-banner"><span className="install-app-icon">💳</span><div><strong>FinOK всегда под рукой</strong><small>Быстрый запуск и последние данные офлайн</small></div><button onClick={()=>setExpanded(true)}>Установить</button><button className="install-dismiss" aria-label="Закрыть" onClick={close}>×</button></aside><MobileSheet open={expanded} title="FinOK на экране iPhone" onClose={()=>setExpanded(false)} className="form-sheet install-guide-sheet" footer={<button className="primary" onClick={close}>Понятно</button>}><span className="install-guide-logo">💳</span><ol><li>Откройте эту страницу именно в Safari.</li><li>Нажмите кнопку <b>Поделиться</b> <span className="share-symbol">↥</span> в панели Safari.</li><li>Выберите <b>«На экран Домой»</b>.</li><li>Нажмите <b>«Добавить»</b>.</li></ol><p>После установки FinOK откроется без адресной строки Safari и сможет запускаться с последними загруженными данными без интернета.</p></MobileSheet></>;
 }

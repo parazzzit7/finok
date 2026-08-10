@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import {expectClickable,expectFieldVisible,expectNoPageOverflow,expectOverlayReleased,expectSheetLayout} from "./mobileAssertions";
 
-const mobileProjects=new Set(["iphone-390","iphone-393","iphone-landscape"]);
+const mobileProjects=new Set(["iphone-375","iphone-390","iphone-393","iphone-430","iphone-landscape"]);
 
 async function ready(page:Page){
   await page.goto("/");
@@ -23,7 +24,7 @@ async function openProduct(page:Page){
   return opener;
 }
 
-test.beforeEach(async({page},testInfo)=>{test.skip(!mobileProjects.has(testInfo.project.name)&&testInfo.project.name!=="desktop-1440","Целевые viewport");await ready(page)});
+test.beforeEach(async({page},testInfo)=>{test.skip(!mobileProjects.has(testInfo.project.name)&&!testInfo.project.name.startsWith("desktop-"),"Целевые viewport");await ready(page)});
 
 test("нижняя навигация остаётся hit-target после повторной прокрутки",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная навигация");
@@ -92,14 +93,47 @@ test("единый scroll lock удерживает вложенный overlay �
 test("активное поле и footer остаются внутри visual viewport клавиатуры",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная клавиатура");
   await openProduct(page);await page.locator(".form-disclosure summary").click();
-  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:520});viewport.dispatchEvent(new Event("resize"))});
-  await expect(page.locator("html")).toHaveClass(/keyboard-open/);await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--visual-viewport-height").trim())).toBe("520px");
+  const keyboardHeight=await page.evaluate(()=>{const viewport=window.visualViewport!;const height=Math.max(180,window.innerHeight-160);Object.defineProperty(viewport,"height",{configurable:true,value:height});viewport.dispatchEvent(new Event("resize"));return height});
+  await expect(page.locator("html")).toHaveClass(/keyboard-open/);await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--visual-viewport-height").trim())).toBe(`${keyboardHeight}px`);
   const comment=page.getByLabel("Комментарий");await comment.focus();
   const body=page.locator(".product-sheet .bottom-sheet-body");await expect.poll(async()=>{const field=await comment.boundingBox();const box=await body.boundingBox();return Boolean(field&&box&&field.y+field.height<=box.y+box.height+1&&field.y>=box.y-1)}).toBe(true);
-  const footer=await page.locator(".product-sheet .bottom-sheet-footer").boundingBox();expect((footer?.y??Infinity)+(footer?.height??0)).toBeLessThanOrEqual(521);
+  const footer=await page.locator(".product-sheet .bottom-sheet-footer").boundingBox();expect((footer?.y??Infinity)+(footer?.height??0)).toBeLessThanOrEqual(keyboardHeight+1);
   const keyboardScroll=await body.evaluate(node=>node.scrollTop);expect(keyboardScroll).toBeGreaterThan(0);
   await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:window.innerHeight});viewport.dispatchEvent(new Event("resize"))});
   await expect(page.locator("html")).not.toHaveClass(/keyboard-open/);await expect.poll(()=>body.evaluate((node,previous)=>node.scrollTop-Math.min(previous,node.scrollHeight-node.clientHeight),keyboardScroll)).toBe(0);expect(await body.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
+});
+
+test("форма операции сохраняет ширину, scroll и доступный footer во всех mobile viewport",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная форма операции");
+  const initialScrollY=await page.evaluate(()=>window.scrollY);
+  await page.locator(".quick-add-accessory").click();await page.getByRole("button",{name:"Добавить расход",exact:true}).click();
+  const sheet=page.locator(".mobile-sheet").filter({has:page.getByRole("heading",{name:"Новая операция"})});
+  const body=sheet.locator(".sheet-body"),footer=sheet.locator(".sheet-footer"),save=footer.getByRole("button",{name:"Сохранить операцию"});
+  await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);await expectClickable(save,page);
+  const chipRows=sheet.locator(".scrollable-chip-row");
+  for(let index=0;index<await chipRows.count();index++)expect(await chipRows.nth(index).evaluate(node=>node.scrollWidth>=node.clientWidth)).toBe(true);
+  const bodyScroll=await body.evaluate(node=>node.scrollTop);
+  if(["iphone-390","iphone-393"].includes(testInfo.project.name))await page.screenshot({path:`artifacts/mobile-regression-2026-08-10/transaction-${testInfo.project.name}-chips-footer.png`,fullPage:false});
+  await sheet.locator(".transaction-advanced summary").click();
+  await expect.poll(()=>body.evaluate((node,before)=>node.scrollTop>=before,bodyScroll)).toBe(true);
+  const comment=page.getByLabel("Комментарий");await comment.fill("Очень длинный комментарий для проверки переноса и стабильной ширины мобильной формы операции без горизонтального переполнения");await comment.focus();
+  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:Math.max(180,window.innerHeight-160)});viewport.dispatchEvent(new Event("resize"))});
+  await expectFieldVisible(comment,body);await expectSheetLayout(page,sheet);await expectClickable(save,page);
+  if(["iphone-390","iphone-393","iphone-landscape"].includes(testInfo.project.name))await page.screenshot({path:`artifacts/mobile-regression-2026-08-10/transaction-${testInfo.project.name}-keyboard-accordion.png`,fullPage:false});
+  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:window.innerHeight});viewport.dispatchEvent(new Event("resize"))});
+  page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Закрыть форму"}).click();
+  await expectOverlayReleased(page,initialScrollY);
+});
+
+test("детали и редактирование операции используют один sheet без двойного scroll",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-393","Каноническая проверка деталей и редактирования");
+  const initialScrollY=await page.evaluate(()=>window.scrollY);
+  await go(page,"Операции");await page.locator(".transaction").first().click();
+  let sheet=page.locator(".mobile-sheet").filter({has:page.getByRole("heading",{name:"Детали операции"})});await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
+  await sheet.getByRole("button",{name:"Редактировать"}).click();
+  sheet=page.locator(".mobile-sheet").filter({has:page.getByRole("heading",{name:"Редактировать операцию"})});await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);
+  await page.screenshot({path:"artifacts/mobile-regression-2026-08-10/transaction-edit-iphone-393.png",fullPage:false});
+  await sheet.getByRole("button",{name:"Закрыть форму"}).click();await expect(page.getByRole("heading",{name:"Редактировать операцию"})).toBeHidden();await expectOverlayReleased(page,initialScrollY);
 });
 
 test("чат занимает visual viewport и composer прилегает к нижнему краю",async({page},testInfo)=>{
@@ -115,8 +149,8 @@ test("чат занимает visual viewport и composer прилегает к 
   if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/mobile-ux/audit/after-chat-keyboard-393.png",fullPage:false});
 });
 
-test("desktop 1440 сохраняет layout без переполнения",async({page},testInfo)=>{
-  test.skip(testInfo.project.name!=="desktop-1440","Desktop regression");
+test("desktop 1280 и 1440 сохраняют layout без переполнения",async({page},testInfo)=>{
+  test.skip(!testInfo.project.name.startsWith("desktop-"),"Desktop regression");
   await expect(page.locator(".desktop-nav")).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);
   await page.locator(".desktop-nav").getByRole("button",{name:"Деньги",exact:true}).click();await page.locator(".money-tabs").getByRole("button",{name:"Вклады",exact:true}).click();
   const opener=page.locator(".panel").filter({has:page.getByRole("heading",{name:"Вклады",exact:true})}).last().getByRole("button",{name:"Создать",exact:true});

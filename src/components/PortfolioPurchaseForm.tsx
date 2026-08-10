@@ -6,6 +6,7 @@ import { convertViaRub, formatMoney } from "@/lib/money";
 import { EXCHANGES } from "@/lib/quotes";
 import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
+import {MobileSheet} from "@/components/MobileSheet";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -118,14 +119,10 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
   const debitPreview = previewAccountRate
     ? convertViaRub(numericAmount, previewPurchaseRate, previewAccountRate) + convertViaRub(numericCommission, previewCommissionRate, previewAccountRate)
     : 0;
+  const formId="portfolio-purchase-form";
 
   return (
-    <div className="modal-backdrop" onMouseDown={requestClose}>
-      <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2>Купить актив</h2>
-          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
-        </div>
+    <MobileSheet open title="Купить актив" onClose={requestClose} formId={formId} onSubmit={submit} className="wide-form-sheet" footer={<button className="primary" type="submit" form={formId}>Сохранить покупку</button>}>
 
         <div className="asset-type-grid">
           {ASSET_TYPES.map(item => (
@@ -226,8 +223,6 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
         </label>
 
-        <div className="modal-save-dock"><button className="primary" type="submit">Сохранить покупку</button></div>
-      </form>
-    </div>
+    </MobileSheet>
   );
 }

@@ -63,7 +63,7 @@ test("первый запуск не маскируется демо-данны�
 });
 
 test.describe("daily mobile flows",()=>{
-  test.beforeEach(async({page},testInfo)=>{test.skip(testInfo.project.name==="desktop-1440"||testInfo.project.name==="iphone-landscape","Проверяется отдельным layout-набором");await ready(page)});
+  test.beforeEach(async({page},testInfo)=>{test.skip(testInfo.project.name.startsWith("desktop-")||testInfo.project.name==="iphone-landscape","Проверяется отдельным layout-набором");await ready(page)});
 
   test("переключает пять стабильных разделов и сохраняет новую IA",async({page})=>{
     await expect(page.locator(".mobile-nav > button")).toHaveCount(5);
@@ -210,7 +210,7 @@ test.describe("daily mobile flows",()=>{
     await section(page,"Ещё");await page.getByRole("button",{name:/^Помощник/}).click();await page.getByRole("textbox",{name:"Опишите операцию…"}).focus();
     await page.evaluate(()=>document.documentElement.classList.add("keyboard-open"));
     await expect(page.locator(".quick-add-accessory")).toHaveCount(0);
-    const composer=await page.locator(".chat-input").boundingBox();expect(composer).not.toBeNull();expect((composer?.y??0)+(composer?.height??0)).toBeLessThanOrEqual(853);
+    const composer=await page.locator(".chat-input").boundingBox();expect(composer).not.toBeNull();expect((composer?.y??0)+(composer?.height??0)).toBeLessThanOrEqual(page.viewportSize()!.height+1);
   });
 });
 

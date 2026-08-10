@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { Account, InvestmentAsset } from "@/lib/types";
 import { convertViaRub, formatMoney } from "@/lib/money";
+import {MobileSheet} from "@/components/MobileSheet";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -75,14 +76,10 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
   }
 
   const account = accounts.find(item => item.id === saleAccountId);
+  const formId="portfolio-sale-form";
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2>Продать актив</h2>
-          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={onClose}>×</button>
-        </div>
+    <MobileSheet open title="Продать актив" onClose={onClose} formId={formId} onSubmit={submit} className="wide-form-sheet" footer={<button className="primary" type="submit" form={formId}>Сохранить продажу</button>}>
 
         <div className="sale-context">
           <strong>{asset.name}</strong>
@@ -141,8 +138,6 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
           <input value={saleComment} onChange={e => setSaleComment(e.target.value)} placeholder="Необязательно" />
         </label>
 
-        <div className="modal-save-dock"><button className="primary" type="submit">Сохранить продажу</button></div>
-      </form>
-    </div>
+    </MobileSheet>
   );
 }

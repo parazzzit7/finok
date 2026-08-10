@@ -6,7 +6,7 @@ import { Account, Category, FinancialEvent, OperationPart, Transaction, Transact
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
 import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
-import {MobileSheet,ScrollableChipRow} from "@/components/MobileSheet";
+import {MobileFormSection,MobileSheet,ScrollableChipRow} from "@/components/MobileSheet";
 
 type DraftPart = {
   id: string;
@@ -88,10 +88,12 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   const reimbursableExpenses=useMemo(()=>transactions.filter(tx=>tx.type==="expense"&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&remainingExpenseAmount(tx,transactions)>0),[transactions]);
   const [linkedExpenseId,setLinkedExpenseId]=useState(initialTransaction?.linkedExpenseId??reimbursableExpenses[0]?.id??"");
   const [eventId,setEventId]=useState(initialTransaction?.eventId??initialEventId??"");
-  const [showAdvanced,setShowAdvanced]=useState(Boolean(initialTransaction||initialEventId));
+  const [showAdvanced,setShowAdvanced]=useState(Boolean(initialEventId||initialTransaction?.comment||initialTransaction?.title||initialTransaction?.eventId||initialTransaction?.linkedExpenseId));
   const linkedExpense=transactions.find(tx=>tx.id===linkedExpenseId);
   const reimbursementLimit=linkedExpense?remainingExpenseAmount(linkedExpense,transactions.filter(tx=>tx.id!==initialTransaction?.id)):0;
-  const requestClose=useUnsavedForm(Boolean(title||categoryId||comment||parts.some(part=>part.amount)||destinationPart.amount||type!==initialType||eventId!==(initialTransaction?.eventId??initialEventId??"")),onClose);
+  const formStateSignature=JSON.stringify({type,parts,destinationPart,transferRate,categoryId,title,date,comment,linkedExpenseId,eventId});
+  const initialFormStateSignature=useRef(formStateSignature);
+  const requestClose=useUnsavedForm(formStateSignature!==initialFormStateSignature.current,onClose);
 
   const filteredCategories = useMemo(
     () => categories.filter(c => c.type === (type === "reimbursement" ? "expense" : type) && !c.archived),
@@ -171,25 +173,15 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   return (
     <MobileSheet open title={initialTransaction ? "Редактировать операцию" : "Новая операция"} onClose={requestClose} formId={formId} onSubmit={submit} className="wide-form-sheet" footer={submitButton}>
 
-        <label className="amount-first">Сумма <span className="required-mark">Обязательно</span>
-          <span><input autoFocus inputMode="decimal" value={parts[0]?.amount??""} onChange={event=>parts[0]&&updatePart(parts[0].id,{amount:event.target.value})} placeholder="0,00"/><b>{accounts.find(account=>account.id===parts[0]?.accountId)?.currency??"RUB"}</b></span>
-        </label>
-
-        <div className="segmented operation-intents">
-          {(["expense", "income", "transfer"] as const).map(value => (
-            <button
-              type="button"
-              className={type === value ? "active" : ""}
-              onClick={() => setOperationType(value)}
-              key={value}
-            >
-              {value === "expense" ? "Потратил" : value === "income" ? "Получил" : "Перевёл"}
-            </button>
-          ))}
-        </div>
-        {type==="reimbursement"&&<div className="special-operation-label"><span>↩️ Возврат расхода</span><button type="button" onClick={()=>setOperationType("expense")}>Обычный расход</button></div>}
-
-        {(recentCategoryIds.length>0||recentAccountIds.length>0)&&type!=="transfer"&&<div className="recent-choices">{recentCategoryIds.length>0&&<div><small>Недавние категории</small><ScrollableChipRow>{recentCategoryIds.map(id=>{const category=categories.find(item=>item.id===id)!;return <button className={categoryId===id?"active":""} type="button" key={id} onClick={()=>setCategoryId(id)}>{category.icon} {category.name}</button>})}</ScrollableChipRow></div>}{recentAccountIds.length>0&&<div><small>Недавние счета</small><ScrollableChipRow>{recentAccountIds.map(id=>{const account=accounts.find(item=>item.id===id)!;return <button className={parts[0]?.accountId===id?"active":""} type="button" key={id} onClick={()=>parts[0]&&updatePart(parts[0].id,{accountId:id,currency:account.currency,sourceRate:account.currency==="RUB"?"1":"",accountRate:account.currency==="RUB"?"1":""})}>{account.icon} {account.name}</button>})}</ScrollableChipRow></div>}</div>}
+        <MobileFormSection className="transaction-primary-section">
+          <label className="amount-first">Сумма <span className="required-mark">Обязательно</span>
+            <span><input autoFocus inputMode="decimal" value={parts[0]?.amount??""} onChange={event=>parts[0]&&updatePart(parts[0].id,{amount:event.target.value})} placeholder="0,00"/><b>{accounts.find(account=>account.id===parts[0]?.accountId)?.currency??"RUB"}</b></span>
+          </label>
+          <div className="segmented operation-intents">
+            {(["expense", "income", "transfer"] as const).map(value => <button type="button" className={type === value ? "active" : ""} onClick={() => setOperationType(value)} key={value}>{value === "expense" ? "Потратил" : value === "income" ? "Получил" : "Перевёл"}</button>)}
+          </div>
+          {type==="reimbursement"&&<div className="special-operation-label"><span>↩️ Возврат расхода</span><button type="button" onClick={()=>setOperationType("expense")}>Обычный расход</button></div>}
+        </MobileFormSection>
 
         {type === "transfer" ? (
           <TransferFields
@@ -220,37 +212,18 @@ export function TransactionForm({ accounts, categories, transactions, events, in
               </select>
               {linkedExpense&&<small>Можно возместить не более {formatMoney(reimbursementLimit)}</small>}
             </label>}
-            {type!=="reimbursement"&&<label>Категория <span className="required-mark">Обязательно</span>
-              <select value={categoryId} onChange={e => setCategoryId(e.target.value)}>
-                <option value="">Выберите категорию</option>
-                {filteredCategories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
-              </select>
-            </label>}
+            {type!=="reimbursement"&&<MobileFormSection title="Категория"><label>Текущая категория <span className="required-mark">Обязательно</span><select value={categoryId} onChange={e => setCategoryId(e.target.value)}><option value="">Выберите категорию</option>{filteredCategories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select></label>{recentCategoryIds.length>0&&<div className="recent-choices"><small>Недавние категории</small><ScrollableChipRow aria-label="Недавние категории">{recentCategoryIds.map(id=>{const category=categories.find(item=>item.id===id)!;return <button aria-pressed={categoryId===id} className={categoryId===id?"active":""} type="button" key={id} onClick={()=>setCategoryId(id)}>{category.icon} {category.name}</button>})}</ScrollableChipRow></div>}</MobileFormSection>}
 
-          <div className="operation-parts">
-            <div className="panel-title">
-              <div><h2>{parts.length>1?"Составная операция":"Счёт и сумма"}</h2><small>{parts.length>1?"Суммы будут записаны одной операцией":"Обязательные данные"}</small></div>
-              <button type="button" className="small-button" onClick={addPart}><Plus size={16} /> Разбить</button>
-            </div>
-            {visibleParts.map((part, index) => (
-              <PartFields
-                accounts={accounts}
-                canDelete={parts.length > 1}
-                key={part.id}
-                part={part}
-                title={parts.length===1?"Счёт":`Часть ${index + 1}`}
-                hideAmount={index===0}
-                onChange={patch => updatePart(part.id, patch)}
-                onDelete={() => setParts(items => items.filter(item => item.id !== part.id))}
-              />
-            ))}
-          </div>
+          <MobileFormSection title={parts.length>1?"Составная операция":"Счёт"} description={parts.length>1?"Суммы будут записаны одной операцией":"Счёт списания или зачисления"} action={<button type="button" className="small-button" onClick={addPart}><Plus size={16} /> Разбить</button>}>
+            <div className="operation-parts">{visibleParts.map((part, index) => <PartFields accounts={accounts} canDelete={parts.length > 1} key={part.id} part={part} title={parts.length===1?"Счёт":`Часть ${index + 1}`} hideAmount={index===0} onChange={patch => updatePart(part.id, patch)} onDelete={() => setParts(items => items.filter(item => item.id !== part.id))}/>)}</div>
+            {recentAccountIds.length>0&&<div className="recent-choices"><small>Недавние счета</small><ScrollableChipRow aria-label="Недавние счета">{recentAccountIds.map(id=>{const account=accounts.find(item=>item.id===id)!;return <button aria-pressed={parts[0]?.accountId===id} className={parts[0]?.accountId===id?"active":""} type="button" key={id} onClick={()=>parts[0]&&updatePart(parts[0].id,{accountId:id,currency:account.currency,sourceRate:account.currency==="RUB"?"1":"",accountRate:account.currency==="RUB"?"1":""})}>{account.icon} {account.name}</button>})}</ScrollableChipRow></div>}
+          </MobileFormSection>
           </>
         )}
 
         <details className="transaction-advanced" open={showAdvanced} onToggle={event=>setShowAdvanced(event.currentTarget.open)}>
           <summary>Дополнительные параметры <span>Название, дата, возврат и комментарий</span></summary>
-          <div className="transaction-advanced-fields">{type!=="reimbursement"&&<button className="secondary-action" type="button" onClick={()=>setOperationType("reimbursement")}>Оформить возврат исходного расхода</button>}<label>Название
+          <div className="transaction-advanced-fields">{type!=="reimbursement"&&<button className="secondary-action" type="button" onClick={()=>setOperationType("reimbursement")}>Оформить возврат</button>}<label>Название
             <input list="transaction-title-suggestions" value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, продукты" /><datalist id="transaction-title-suggestions">{titleSuggestions.map(value=><option key={value} value={value}/>)}</datalist>
           </label>
           {(type==="income"||type==="expense")&&<label>Событие
@@ -259,7 +232,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
           <div className="form-grid"><label>Дата
               <input type="date" value={date} onChange={e => setDate(e.target.value)} />
             </label><label>Комментарий
-              <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
+              <textarea rows={2} value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
             </label></div></div>
         </details>
 
