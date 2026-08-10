@@ -6,6 +6,7 @@ import { Account, Category, FinancialEvent, OperationPart, Transaction, Transact
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
 import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
+import {MobileSheet,ScrollableChipRow} from "@/components/MobileSheet";
 
 type DraftPart = {
   id: string;
@@ -164,14 +165,11 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   }
 
   const visibleParts = type === "transfer" ? parts.slice(0, 1) : parts;
+  const formId="transaction-form";
+  const submitButton=<button className="primary stable-submit" type="submit" form={formId} aria-busy={isSubmitting} disabled={isSubmitting||!normalizedParts.length||baseAmount<=0||(type!=="transfer"&&type!=="reimbursement"&&!categoryId)||(type==="transfer"&&normalizedParts[0]?.accountId===normalizedParts[1]?.accountId)||(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit))}><span>{isSubmitting?"Сохраняем…":"Сохранить операцию"}</span></button>;
 
   return (
-    <div className="modal-backdrop" onMouseDown={requestClose}>
-      <form className="modal wide-modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2>{initialTransaction ? "Редактировать операцию" : "Новая операция"}</h2>
-          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
-        </div>
+    <MobileSheet open title={initialTransaction ? "Редактировать операцию" : "Новая операция"} onClose={requestClose} formId={formId} onSubmit={submit} className="wide-form-sheet" footer={submitButton}>
 
         <label className="amount-first">Сумма <span className="required-mark">Обязательно</span>
           <span><input autoFocus inputMode="decimal" value={parts[0]?.amount??""} onChange={event=>parts[0]&&updatePart(parts[0].id,{amount:event.target.value})} placeholder="0,00"/><b>{accounts.find(account=>account.id===parts[0]?.accountId)?.currency??"RUB"}</b></span>
@@ -191,7 +189,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
         </div>
         {type==="reimbursement"&&<div className="special-operation-label"><span>↩️ Возврат расхода</span><button type="button" onClick={()=>setOperationType("expense")}>Обычный расход</button></div>}
 
-        {(recentCategoryIds.length>0||recentAccountIds.length>0)&&type!=="transfer"&&<div className="recent-choices">{recentCategoryIds.length>0&&<div><small>Недавние категории</small><span>{recentCategoryIds.map(id=>{const category=categories.find(item=>item.id===id)!;return <button className={categoryId===id?"active":""} type="button" key={id} onClick={()=>setCategoryId(id)}>{category.icon} {category.name}</button>})}</span></div>}{recentAccountIds.length>0&&<div><small>Недавние счета</small><span>{recentAccountIds.map(id=>{const account=accounts.find(item=>item.id===id)!;return <button className={parts[0]?.accountId===id?"active":""} type="button" key={id} onClick={()=>parts[0]&&updatePart(parts[0].id,{accountId:id,currency:account.currency,sourceRate:account.currency==="RUB"?"1":"",accountRate:account.currency==="RUB"?"1":""})}>{account.icon} {account.name}</button>})}</span></div>}</div>}
+        {(recentCategoryIds.length>0||recentAccountIds.length>0)&&type!=="transfer"&&<div className="recent-choices">{recentCategoryIds.length>0&&<div><small>Недавние категории</small><ScrollableChipRow>{recentCategoryIds.map(id=>{const category=categories.find(item=>item.id===id)!;return <button className={categoryId===id?"active":""} type="button" key={id} onClick={()=>setCategoryId(id)}>{category.icon} {category.name}</button>})}</ScrollableChipRow></div>}{recentAccountIds.length>0&&<div><small>Недавние счета</small><ScrollableChipRow>{recentAccountIds.map(id=>{const account=accounts.find(item=>item.id===id)!;return <button className={parts[0]?.accountId===id?"active":""} type="button" key={id} onClick={()=>parts[0]&&updatePart(parts[0].id,{accountId:id,currency:account.currency,sourceRate:account.currency==="RUB"?"1":"",accountRate:account.currency==="RUB"?"1":""})}>{account.icon} {account.name}</button>})}</ScrollableChipRow></div>}</div>}
 
         {type === "transfer" ? (
           <TransferFields
@@ -275,9 +273,7 @@ export function TransactionForm({ accounts, categories, transactions, events, in
 
         {normalizedParts.length>0&&baseAmount>0&&<div className="operation-preview"><b>Перед сохранением</b>{type==="transfer"?<><span>Со счёта «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» будет списано {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span><span>На счёт «{accounts.find(account=>account.id===normalizedParts[1]?.accountId)?.name}» поступит {formatMoney(normalizedParts[1]?.amount??0,normalizedParts[1]?.currency)}.</span></>:<span>{type==="income"||type==="reimbursement"?"На счёт":"Со счёта"} «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» {type==="income"||type==="reimbursement"?"поступит":"будет списано"} {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span>}</div>}
 
-        <div className="modal-save-dock"><button className="primary stable-submit" type="submit" aria-busy={isSubmitting} disabled={isSubmitting||!normalizedParts.length||baseAmount<=0||(type!=="transfer"&&type!=="reimbursement"&&!categoryId)||(type==="transfer"&&normalizedParts[0]?.accountId===normalizedParts[1]?.accountId)||(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit))}><span>{isSubmitting?"Сохраняем…":"Сохранить операцию"}</span></button></div>
-      </form>
-    </div>
+    </MobileSheet>
   );
 }
 

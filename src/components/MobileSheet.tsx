@@ -1,0 +1,70 @@
+"use client";
+
+import {FormEventHandler, HTMLAttributes, ReactNode, RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from "react";
+import {X} from "lucide-react";
+
+let lockCount=0;
+let lockedScrollY=0;
+let savedBodyStyle:Partial<CSSStyleDeclaration>|null=null;
+
+export function ModalScrollLock({active=true}:{active?:boolean}){
+  useLayoutEffect(()=>{
+    if(!active)return;
+    const body=document.body;
+    if(lockCount++===0){
+      lockedScrollY=window.scrollY;
+      savedBodyStyle={position:body.style.position,top:body.style.top,left:body.style.left,right:body.style.right,width:body.style.width,overflow:body.style.overflow};
+      Object.assign(body.style,{position:"fixed",top:`-${lockedScrollY}px`,left:"0",right:"0",width:"100%",overflow:"hidden"});
+    }
+    return()=>{
+      if(--lockCount!==0)return;
+      Object.assign(body.style,savedBodyStyle??{});savedBodyStyle=null;
+      window.scrollTo({top:lockedScrollY,left:0,behavior:"instant"});
+    };
+  },[active]);
+  return null;
+}
+
+export function useVisualViewport(){
+  const [metrics,setMetrics]=useState(()=>({height:0,width:0,offsetTop:0,offsetLeft:0,keyboardOpen:false}));
+  useLayoutEffect(()=>{
+    let frame=0;
+    const update=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
+      const viewport=window.visualViewport;
+      const height=Math.round(viewport?.height??window.innerHeight);
+      setMetrics({height,width:Math.round(viewport?.width??window.innerWidth),offsetTop:Math.round(viewport?.offsetTop??0),offsetLeft:Math.round(viewport?.offsetLeft??0),keyboardOpen:window.innerHeight-height>120});
+    })};
+    update();viewportEvents(window.visualViewport,"addEventListener",update);window.addEventListener("orientationchange",update);
+    return()=>{cancelAnimationFrame(frame);viewportEvents(window.visualViewport,"removeEventListener",update);window.removeEventListener("orientationchange",update)};
+  },[]);
+  return metrics;
+}
+
+function viewportEvents(viewport:VisualViewport|null,method:"addEventListener"|"removeEventListener",listener:()=>void){viewport?.[method]("resize",listener);viewport?.[method]("scroll",listener)}
+
+export function useScrollIntoView(containerRef:RefObject<HTMLElement|null>){
+  return useCallback((target:HTMLElement|null=document.activeElement as HTMLElement|null)=>{
+    const container=containerRef.current;if(!target||!container?.contains(target))return;
+    requestAnimationFrame(()=>target.scrollIntoView({block:"nearest",inline:"nearest",behavior:"auto"}));
+  },[containerRef]);
+}
+
+type SheetProps={open:boolean;title:string;description?:string;children:ReactNode;footer?:ReactNode;onClose:()=>void;onExited?:()=>void;dismissible?:boolean;className?:string;formId?:string;onSubmit?:FormEventHandler<HTMLFormElement>;closeLabel?:string};
+
+export function MobileSheet({open,title,description,children,footer,onClose,onExited,dismissible=true,className="",formId,onSubmit,closeLabel="Закрыть форму"}:SheetProps){
+  const [rendered,setRendered]=useState(open),[active,setActive]=useState(false);const layerRef=useRef<HTMLDivElement>(null),sheetRef=useRef<HTMLElement>(null),bodyRef=useRef<HTMLDivElement>(null);const openerRef=useRef<HTMLElement|null>(typeof document==="undefined"?null:document.activeElement as HTMLElement|null);const closeRef=useRef(onClose),exitedRef=useRef(false),dragStart=useRef<number|null>(null),dragDelta=useRef(0);const titleId=useId(),descriptionId=useId();const viewport=useVisualViewport();const reveal=useScrollIntoView(bodyRef);closeRef.current=onClose;
+  useLayoutEffect(()=>{if(open&&!rendered)openerRef.current=document.activeElement as HTMLElement|null},[open,rendered]);
+  useEffect(()=>{if(open){exitedRef.current=false;setRendered(true);requestAnimationFrame(()=>setActive(true))}else setActive(false)},[open]);
+  useEffect(()=>{if(!rendered)return;const layer=layerRef.current;const siblings=[...(layer?.parentElement?.children??[])].filter(node=>node!==layer).map(element=>({element,hidden:element.getAttribute("aria-hidden"),inert:element.hasAttribute("inert")}));siblings.forEach(({element})=>{element.setAttribute("inert","");element.setAttribute("aria-hidden","true")});const timer=window.setTimeout(()=>{(bodyRef.current?.querySelector<HTMLElement>("[autofocus],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled])")??sheetRef.current)?.focus()},30);const key=(event:KeyboardEvent)=>{if(event.key==="Escape"&&dismissible)return closeRef.current();if(event.key!=="Tab"||!sheetRef.current)return;const nodes=[...sheetRef.current.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')];if(!nodes.length)return;const first=nodes[0],last=nodes.at(-1)!;if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}};document.addEventListener("keydown",key);return()=>{clearTimeout(timer);document.removeEventListener("keydown",key);siblings.forEach(({element,hidden,inert})=>{hidden===null?element.removeAttribute("aria-hidden"):element.setAttribute("aria-hidden",hidden);if(!inert)element.removeAttribute("inert")});openerRef.current?.focus()}},[rendered,dismissible]);
+  useEffect(()=>{if(rendered)reveal()},[viewport.height,viewport.offsetTop,rendered,reveal]);
+  useEffect(()=>{if(!rendered||active)return;const timer=setTimeout(()=>{if(!exitedRef.current){exitedRef.current=true;setRendered(false);onExited?.()}},260);return()=>clearTimeout(timer)},[rendered,active,onExited]);
+  if(!rendered)return null;
+  const dragHandlers={onPointerDown:(event:React.PointerEvent<HTMLButtonElement>)=>{if(!dismissible)return;dragStart.current=event.clientY;dragDelta.current=0},onPointerMove:(event:React.PointerEvent<HTMLButtonElement>)=>{if(dragStart.current===null||!sheetRef.current)return;dragDelta.current=Math.max(0,event.clientY-dragStart.current);sheetRef.current.style.setProperty("--sheet-drag",`${dragDelta.current}px`)},onPointerUp:()=>{if(dragStart.current===null)return;const close=dragDelta.current>84;dragStart.current=null;dragDelta.current=0;sheetRef.current?.style.removeProperty("--sheet-drag");if(close)onClose()},onPointerCancel:()=>{dragStart.current=null;dragDelta.current=0;sheetRef.current?.style.removeProperty("--sheet-drag")}};
+  const content=<><SheetHeader title={title} description={description} titleId={titleId} descriptionId={descriptionId} dismissible={dismissible} onClose={onClose} closeLabel={closeLabel} dragHandlers={dragHandlers}/><SheetBody ref={bodyRef}>{children}</SheetBody>{footer&&<SheetFooter>{footer}</SheetFooter>}</>;
+  return <div ref={layerRef} className={`mobile-sheet-layer bottom-sheet-layer ${active?"is-open":"is-closing"}`} onPointerDown={event=>{if(event.target===event.currentTarget&&dismissible)onClose()}}><ModalScrollLock/><section ref={sheetRef} tabIndex={-1} className={`mobile-sheet bottom-sheet ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description?descriptionId:undefined} onTransitionEnd={()=>{if(!active&&!exitedRef.current){exitedRef.current=true;setRendered(false);onExited?.()}}}>{onSubmit?<form id={formId} className="mobile-sheet-layout" onSubmit={onSubmit}>{content}</form>:<div className="mobile-sheet-layout">{content}</div>}</section></div>;
+}
+
+export function SheetHeader({title,description,titleId,descriptionId,dismissible=true,onClose,closeLabel="Закрыть",dragHandlers}:{title:string;description?:string;titleId?:string;descriptionId?:string;dismissible?:boolean;onClose:()=>void;closeLabel?:string;dragHandlers?:React.HTMLAttributes<HTMLButtonElement>}){return <header className="sheet-header bottom-sheet-head"><button type="button" className="sheet-handle bottom-sheet-handle" aria-label="Потянуть вниз, чтобы закрыть" {...dragHandlers}><span/></button><div><h2 id={titleId}>{title}</h2>{description&&<small id={descriptionId}>{description}</small>}</div>{dismissible&&<button type="button" aria-label={closeLabel} onClick={onClose}><X size={20}/></button>}</header>}
+export const SheetBody=({children,...props}:HTMLAttributes<HTMLDivElement>&{ref?:React.Ref<HTMLDivElement>})=><div className="sheet-body bottom-sheet-body" {...props}>{children}</div>;
+export function SheetFooter({children}:{children:ReactNode}){return <footer className="sheet-footer bottom-sheet-footer">{children}</footer>}
+export function ScrollableChipRow({children,className="",...props}:HTMLAttributes<HTMLDivElement>){return <div className={`scrollable-chip-row ${className}`} {...props}>{children}</div>}

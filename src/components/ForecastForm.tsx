@@ -3,6 +3,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { Account, Category, ForecastRepeat } from "@/lib/types";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
+import {MobileSheet} from "@/components/MobileSheet";
 
 type Props = {
   accounts: Account[];
@@ -75,13 +76,9 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
     onClose();
   }
 
+  const formId="forecast-form";
   return (
-    <div className="modal-backdrop" onMouseDown={requestClose}>
-      <form className="modal forecast-bottom-sheet" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2>Новый прогноз</h2>
-          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
-        </div>
+    <MobileSheet open title="Новый прогноз" onClose={requestClose} formId={formId} onSubmit={submit} className="forecast-form-sheet forecast-bottom-sheet" footer={<button className="primary" type="submit" form={formId} disabled={!amount || Number(amount.replace(",","."))<=0 || !accountId}>Сохранить прогноз</button>}>
 
         <div className="segmented two">
           {(["expense", "income"] as const).map(value => (
@@ -132,8 +129,6 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
         {type==="expense"&&(repeat==="monthly"||repeat==="yearly")&&<label>Предыдущая стоимость<input inputMode="decimal" value={previousAmount} onChange={e=>setPreviousAmount(e.target.value.replace(",","."))} placeholder="Необязательно, для расчёта роста"/></label>}
         </div>}
 
-        <div className="forecast-save-bar"><button className="primary" type="submit" disabled={!amount || Number(amount.replace(",","."))<=0 || !accountId}>Сохранить прогноз</button></div>
-      </form>
-    </div>
+    </MobileSheet>
   );
 }

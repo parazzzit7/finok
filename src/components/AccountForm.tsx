@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import type { AccountPurpose, AccountSubtype, AccountType } from "@/lib/types";
 import { ACCOUNT_TYPE_GROUPS, accountTypeIcon, accountTypeLabel } from "@/lib/accountTypes";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
+import {MobileSheet} from "@/components/MobileSheet";
 
 export const ACCOUNT_TYPES:Array<{value:AccountType;label:string;icon:string}>=[...new Map(ACCOUNT_TYPE_GROUPS.flatMap(group=>group.options).map(option=>[option.value,{value:option.value,label:accountTypeLabel(option.value),icon:accountTypeIcon(option.value)}])).values()];
 const CURRENCIES=["RUB","USD","EUR","KZT","CNY"];
@@ -23,12 +24,12 @@ export function AccountForm({onSubmit,onClose}:Props){
     {type:"cash",label:"Наличные",description:"Кошелёк или касса"},
     {type:"savings_account",purpose:"savings",label:"Накопления",description:"Деньги, отложенные на будущее"}
   ];
-  return <div className="modal-backdrop" onMouseDown={requestClose}><form className="modal" onSubmit={submit} onMouseDown={event=>event.stopPropagation()}><div className="modal-head"><h2>Новый счёт</h2><button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button></div>
+  const formId="account-form";
+  return <MobileSheet open title="Новый счёт" onClose={requestClose} formId={formId} onSubmit={submit} className="form-sheet" footer={<button className="primary" type="submit" form={formId} disabled={!name.trim()||Number.isNaN(Number(initialBalance.replace(/\s/g,"").replace(",",".")))}>Создать счёт</button>}>
     <div className="account-type-grid primary-account-types">{primary.map(item=><button type="button" className={selection.type===item.type&&!showMore?"account-type active":"account-type"} onClick={()=>{choose(item);setShowMore(false)}} key={item.type}><span>{accountTypeIcon(item.type)}</span>{item.label}</button>)}<button type="button" className={showMore?"account-type active":"account-type"} onClick={()=>setShowMore(value=>!value)}><span>•••</span>Другой тип</button></div>
     {showMore&&<div className="account-type-groups">{ACCOUNT_TYPE_GROUPS.filter(group=>group.id!=="cash").map(group=><details key={group.id} open={group.options.some(item=>item.value===selection.type&&item.subtype===selection.subtype)}><summary><b>{group.label}</b><small>{group.description}</small></summary><div>{group.options.map(item=><button type="button" className={selection.type===item.value&&selection.subtype===item.subtype?"account-type-option active":"account-type-option"} onClick={()=>choose({type:item.value,purpose:item.purpose,subtype:item.subtype,label:item.label,description:item.description})} key={`${item.value}:${item.subtype??item.label}`}><span><b>{item.label}</b><small>{item.description}</small></span></button>)}</div></details>)}</div>}
     <small className="account-type-help"><b>{selection.label}.</b> {selection.description}. Тип влияет на группировку, назначение можно изменить позже.</small>
     <label>Название <span className="required-mark">Обязательно</span><input autoFocus value={name} onChange={event=>setName(event.target.value)} placeholder={selection.label}/></label>
     <div className="form-grid"><label>Валюта<select value={currency} onChange={event=>setCurrency(event.target.value)}>{CURRENCIES.map(value=><option key={value}>{value}</option>)}</select></label><label>Начальный баланс <span className="field-hint">Можно изменить сверкой</span><input inputMode="decimal" value={initialBalance} onChange={event=>setInitialBalance(event.target.value)} placeholder="0,00"/></label></div>
-    <div className="modal-save-dock"><button className="primary" type="submit" disabled={!name.trim()||Number.isNaN(Number(initialBalance.replace(/\s/g,"").replace(",",".")))}>Создать счёт</button></div>
-  </form></div>;
+  </MobileSheet>;
 }
