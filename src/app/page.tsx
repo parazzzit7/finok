@@ -19,6 +19,7 @@ import { AdvancedAnalytics, DepositGrowthChart, ForecastBalanceChart } from "@/c
 import { CurrencySettings } from "@/components/CurrencySettings";
 import { CurrencyAnalytics } from "@/components/CurrencyAnalytics";
 import { ProductEventForm } from "@/components/ProductEventForm";
+import { ProductTermsForm } from "@/components/ProductTermsForm";
 import { BackupPanel } from "@/components/BackupPanel";
 import { ActualDepositChart, LoanRepaymentChart } from "@/components/ProductAnalytics";
 import { CategoryManager, CategorizationRuleManager } from "@/components/CategoryManager";
@@ -26,6 +27,7 @@ import { FinancialPlanning } from "@/components/FinancialPlanning";
 import { OverviewMobileControls } from "@/components/OverviewMobileControls";
 import { MobileSettings } from "@/components/MobileSettings";
 import { calculateProductValue } from "@/lib/productMath";
+import { productTermsChangeSummary, resolveProductTermsAtDate } from "@/lib/productTerms";
 import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { Account, AccountReconciliation, AuditEvent, Category, CategoryLearningRule, ChatMessage, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
@@ -670,6 +672,7 @@ function Accounts({
 }) {
   const [reconcileAccountId,setReconcileAccountId]=useState<string|null>(null);
   const [selectedAccountId,setSelectedAccountId]=useState<string|null>(null);
+  const [editingAccountId,setEditingAccountId]=useState<string|null>(null);
   const [accountMenuId,setAccountMenuId]=useState<string|null>(null);
   const activeAccounts = finance.state.accounts.filter(account => !account.archived&&isLiquidAccount(account));
   const creditAccounts = finance.state.accounts.filter(account => !account.archived&&isCreditAccount(account));
@@ -682,7 +685,7 @@ function Accounts({
   const unconvertedAccounts=activeConversions.filter(item=>item.value===undefined);
   const selectedAccount=selectedAccountId?finance.state.accounts.find(account=>account.id===selectedAccountId):undefined;
 
-  if(selectedAccount)return <AccountDetail account={selectedAccount} balance={finance.balances[selectedAccount.id]??0} transactions={finance.state.transactions.filter(transaction=>transactionHasAccountEntry(transaction,selectedAccount.id)).slice(0,5)} reconciliations={(finance.state.reconciliations??[]).filter(item=>item.accountId===selectedAccount.id)} auditEvents={(finance.state.auditEvents??[]).filter(event=>event.entityType==="account"&&event.entityId===selectedAccount.id)} onQuickTransaction={type=>onQuickTransaction(selectedAccount.id,type)} onBack={()=>setSelectedAccountId(null)} onReconcile={()=>{setSelectedAccountId(null);setReconcileAccountId(selectedAccount.id)}} onArchive={()=>{finance.archiveAccount(selectedAccount.id,true);setSelectedAccountId(null)}} onDelete={()=>{if(!confirm(`Удалить счёт «${selectedAccount.name}»?`))return;if(finance.deleteAccount(selectedAccount.id))setSelectedAccountId(null);else alert("Счёт связан с финансовой историей. Переместите его в архив.")}}/>;
+  if(selectedAccount)return <><AccountDetail account={selectedAccount} balance={finance.balances[selectedAccount.id]??0} transactions={finance.state.transactions.filter(transaction=>transactionHasAccountEntry(transaction,selectedAccount.id)).slice(0,5)} reconciliations={(finance.state.reconciliations??[]).filter(item=>item.accountId===selectedAccount.id)} auditEvents={(finance.state.auditEvents??[]).filter(event=>event.entityType==="account"&&event.entityId===selectedAccount.id)} onQuickTransaction={type=>onQuickTransaction(selectedAccount.id,type)} onBack={()=>setSelectedAccountId(null)} onReconcile={()=>{setSelectedAccountId(null);setReconcileAccountId(selectedAccount.id)}} onEdit={()=>setEditingAccountId(selectedAccount.id)} onArchive={()=>{finance.archiveAccount(selectedAccount.id,true);setSelectedAccountId(null)}} onDelete={()=>{if(!confirm(`Удалить счёт «${selectedAccount.name}»?`))return;if(finance.deleteAccount(selectedAccount.id))setSelectedAccountId(null);else alert("Счёт связан с финансовой историей. Переместите его в архив.")}}/>{editingAccountId&&<AccountForm initialAccount={finance.state.accounts.find(item=>item.id===editingAccountId)} onSubmit={patch=>finance.updateAccount(editingAccountId,patch)} onClose={()=>setEditingAccountId(null)}/>}</>;
 
   return (
     <>
@@ -740,11 +743,11 @@ function Accounts({
   );
 }
 
-function AccountDetail({account,balance,transactions,reconciliations,auditEvents,onQuickTransaction,onBack,onReconcile,onArchive,onDelete}:{account:Account;balance:number;transactions:Transaction[];reconciliations:AccountReconciliation[];auditEvents:AuditEvent[];onQuickTransaction:(type:"income"|"expense"|"transfer")=>void;onBack:()=>void;onReconcile:()=>void;onArchive:()=>void;onDelete:()=>void}){
+function AccountDetail({account,balance,transactions,reconciliations,auditEvents,onQuickTransaction,onBack,onReconcile,onEdit,onArchive,onDelete}:{account:Account;balance:number;transactions:Transaction[];reconciliations:AccountReconciliation[];auditEvents:AuditEvent[];onQuickTransaction:(type:"income"|"expense"|"transfer")=>void;onBack:()=>void;onReconcile:()=>void;onEdit:()=>void;onArchive:()=>void;onDelete:()=>void}){
   const accountType=ACCOUNT_TYPES.find(type=>type.value===account.type);
   const edgeSwipe=useEdgeSwipeBack(onBack);
   useEffect(()=>{const buttons=document.querySelectorAll<HTMLButtonElement>(".account-daily-actions button");const types=["income","expense","transfer"] as const;const handlers=types.map((type,index)=>{const handler=()=>onQuickTransaction(type);buttons[index]?.addEventListener("click",handler);return handler});return()=>handlers.forEach((handler,index)=>buttons[index]?.removeEventListener("click",handler))},[onQuickTransaction]);
-  return <div className="account-detail-screen edge-swipe-surface" {...edgeSwipe}><header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{account.icon} {account.name}</h2><small>{accountType?.label??"Счёт"} · {account.currency}</small></div></header><section className="account-detail-balance"><span>Текущий баланс</span><strong>{formatMoney(balance,account.currency)}</strong><small>Начальный баланс {formatMoney(account.initialBalance,account.currency)}</small></section><div className="account-daily-actions"><button>＋ Доход</button><button>− Расход</button><button>⇄ Перевод</button></div><section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>Пять последних движений по счёту</small></div></div><div className="account-recent-transactions">{transactions.map(transaction=><div key={transaction.id}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><div><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}</small></div><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></div>)}{!transactions.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section><details className="panel account-management"><summary><span><b>Управление счётом</b><small>Сверка, архив и история изменений</small></span><ChevronRight size={19}/></summary><div className="account-management-content"><button onClick={onReconcile}>Сверить баланс <small>Сравнить расчётный остаток с фактическим</small></button><button onClick={onArchive}>Переместить в архив <small>Скрыть счёт, сохранив финансовую историю</small></button><ReconciliationHistory account={account} reconciliations={reconciliations}/><AuditHistory events={auditEvents}/><div className="account-danger-action"><span><b>Удаление счёта</b><small>Доступно только если нет связанных данных</small></span><button className="danger" onClick={onDelete}>Удалить</button></div></div></details></div>
+  return <div className="account-detail-screen edge-swipe-surface" {...edgeSwipe}><header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{account.icon} {account.name}</h2><small>{accountType?.label??"Счёт"} · {account.currency}</small></div></header><section className="account-detail-balance"><span>Текущий баланс</span><strong>{formatMoney(balance,account.currency)}</strong><small>Начальный баланс {formatMoney(account.initialBalance,account.currency)}</small></section><div className="account-daily-actions"><button>＋ Доход</button><button>− Расход</button><button>⇄ Перевод</button></div><section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>Пять последних движений по счёту</small></div></div><div className="account-recent-transactions">{transactions.map(transaction=><div key={transaction.id}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><div><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}</small></div><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></div>)}{!transactions.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section><details className="panel account-management"><summary><span><b>Управление счётом</b><small>Сверка, архив и история изменений</small></span><ChevronRight size={19}/></summary><div className="account-management-content"><button onClick={onEdit}>Редактировать данные <small>Название, тип, валюта и назначение</small></button><button onClick={onReconcile}>Сверить баланс <small>Сравнить расчётный остаток с фактическим</small></button><button onClick={onArchive}>Переместить в архив <small>Скрыть счёт, сохранив финансовую историю</small></button><ReconciliationHistory account={account} reconciliations={reconciliations}/><AuditHistory events={auditEvents}/><div className="account-danger-action"><span><b>Удаление счёта</b><small>Доступно только если нет связанных данных</small></span><button className="danger" onClick={onDelete}>Удалить</button></div></div></details></div>
 }
 function transactionTypeLabel(type:TransactionType){return type==="income"?"Доход":type==="expense"?"Расход":type==="reimbursement"?"Возмещение расхода":type==="transfer"?"Перевод":"Инвестиция"}
 
@@ -907,6 +910,7 @@ function Products({ finance, onAdd, fixedType }: { finance: ReturnType<typeof us
   const [productTab, setProductTab] = useState<FinancialProductType>(fixedType??"loan");
   useEffect(()=>{if(fixedType)setProductTab(fixedType)},[fixedType]);
   const [productEvent, setProductEvent] = useState<{productId:string;type:"deposit_contribution"|"deposit_interest"|"loan_payment"|"early_repayment"}|null>(null);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const productStats = finance.state.products.filter(product => !product.archived).map(product => ({
     product,
@@ -941,53 +945,59 @@ function Products({ finance, onAdd, fixedType }: { finance: ReturnType<typeof us
           <button className="small-button" onClick={() => onAdd(productTab)}><Plus size={16} /> Создать</button>
         </div>
         <div className="product-list">
-          {filteredStats.map(({ product, current, target }) => (
-            <div className="product-card" key={product.id}>
+          {filteredStats.map(({ product, current, target }) => {
+            const terms=resolveProductTermsAtDate(product,product.termsChanges,today);
+            const future=(product.termsChanges??[]).filter(change=>!change.cancelledAt&&change.effectiveFrom>today).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)||a.createdAt.localeCompare(b.createdAt));
+            return <div className="product-card" key={product.id}>
               <div className="product-main">
                 <span className="account-icon">{product.type === "loan" ? "🏦" : "💰"}</span>
                 <div>
-                  <strong>{product.name}</strong>
-                  <small>{productTypeLabel(product.type)} · {product.annualRate}% · {interestFrequencyLabel(product.interestFrequency).toLowerCase()}</small>
+                  <strong>{terms.name}</strong>
+                  <small>{productTypeLabel(product.type)} · {terms.annualRate}% · {interestFrequencyLabel(terms.interestFrequency).toLowerCase()}</small>
                   {product.recordStatus==="cancelled"&&<small className="cancelled-label">Отменён · {product.cancellation?.effectiveDate} · {product.cancellation?.reason}</small>}
-                  <small>{product.capitalization === "simple" ? "Без капитализации" : "С капитализацией"}</small>
-                  <small>с {formatDate(product.startDate)}{product.endDate ? ` до ${formatDate(product.endDate)}` : ""}</small>
+                  {product.type === "deposit" && <small>{terms.capitalization === "simple" ? "Без капитализации" : "С капитализацией"}</small>}
+                  <small>с {formatDate(terms.startDate)}{terms.endDate ? ` до ${formatDate(terms.endDate)}` : ""}</small>
                 </div>
               </div>
 
               <div className="product-values">
                 <div>
                   <span>Основная сумма</span>
-                  <b>{formatMoney(product.principal, product.currency)}</b>
+                  <b>{formatMoney(terms.principal, terms.currency)}</b>
                 </div>
                 <div>
                   <span>{product.type === "loan" ? "Долг сегодня" : "Сумма сегодня"}</span>
-                  <b>{formatMoney(current.total, product.currency)}</b>
+                  <b>{formatMoney(current.total, terms.currency)}</b>
                 </div>
                 <div>
                   <span>{product.endDate ? "К окончанию" : "Через год"}</span>
-                  <b>{formatMoney(target.total, product.currency)}</b>
+                  <b>{formatMoney(target.total, terms.currency)}</b>
                 </div>
                 <div>
                   <span>Начислено</span>
                   <b className={product.type === "loan" ? "expense" : "income"}>
-                    {formatMoney(current.interest, product.currency)}
+                    {formatMoney(current.interest, terms.currency)}
                   </b>
                 </div>
               </div>
 
-              {product.comment && <small className="product-comment">{product.comment}</small>}
+              {terms.comment && <small className="product-comment">{terms.comment}</small>}
 
-              {product.accountId && product.recordStatus!=="cancelled" && <div className="product-event-actions">{product.type==="deposit"?<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_contribution"})}>Пополнить</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_interest"})}>Начислить проценты</button></>:<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"loan_payment"})}>Внести платёж</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"early_repayment"})}>Погасить досрочно</button></>}</div>}
-              {(product.events??[]).length>0&&<details className="product-events"><summary>История движений ({product.events?.length})</summary>{[...(product.events??[])].sort((a,b)=>b.date.localeCompare(a.date)).map(event=><div key={event.id}><span><b>{event.type==="deposit_contribution"?"Пополнение":event.type==="deposit_interest"?"Проценты":event.type==="early_repayment"?"Досрочное погашение":"Платёж"}</b><small>{event.date}</small></span><strong>{formatMoney(event.amount,product.currency)}</strong>{event.type==="loan_payment"||event.type==="early_repayment"?<small>тело {formatMoney(event.principalAmount,product.currency)} · проценты {formatMoney(event.interestAmount,product.currency)}</small>:null}</div>)}</details>}
+              {future.map(change=>{const before=resolveProductTermsAtDate(product,product.termsChanges,addDays(change.effectiveFrom,-1));const after=resolveProductTermsAtDate(product,[...(product.termsChanges??[]).filter(item=>item.id!==change.id),change],change.effectiveFrom);return <div className="product-comment" key={change.id}><b>Запланировано с {formatDate(change.effectiveFrom)}</b>{productTermsChangeSummary(before,after).map(item=><small key={item.label}>{item.label}: {item.before} → {item.after}</small>)}<button className="small-button" onClick={()=>finance.cancelFutureProductTermsChange(product.id,change.id,today)}>Отменить</button></div>})}
+
+              {terms.accountId && product.recordStatus!=="cancelled" && <div className="product-event-actions">{product.type==="deposit"?<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_contribution"})}>Пополнить</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"deposit_interest"})}>Начислить проценты</button></>:<><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"loan_payment"})}>Внести платёж</button><button className="small-button" onClick={()=>setProductEvent({productId:product.id,type:"early_repayment"})}>Погасить досрочно</button></>}</div>}
+              {(product.events??[]).length>0&&<details className="product-events"><summary>История движений ({product.events?.length})</summary>{[...(product.events??[])].sort((a,b)=>b.date.localeCompare(a.date)).map(event=><div key={event.id}><span><b>{event.type==="deposit_contribution"?"Пополнение":event.type==="deposit_interest"?"Проценты":event.type==="early_repayment"?"Досрочное погашение":"Платёж"}</b><small>{event.date}</small></span><strong>{formatMoney(event.amount,terms.currency)}</strong>{event.type==="loan_payment"||event.type==="early_repayment"?<small>тело {formatMoney(event.principalAmount,terms.currency)} · проценты {formatMoney(event.interestAmount,terms.currency)}</small>:null}</div>)}</details>}
+              {(product.termsChanges??[]).length>0&&<details className="product-events"><summary>История изменений ({product.termsChanges?.length})</summary>{[...(product.termsChanges??[])].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom)||b.createdAt.localeCompare(a.createdAt)).map(change=>{const before=resolveProductTermsAtDate(product,(product.termsChanges??[]).filter(item=>item.id!==change.id),addDays(change.effectiveFrom,-1));const after=resolveProductTermsAtDate(product,product.termsChanges,change.effectiveFrom);return <div key={change.id}><span><b>{change.cancelledAt?"Отменено":change.effectiveFrom>today?"Запланировано":"Действует"} · {formatDate(change.effectiveFrom)}</b><small>Создано {formatDate(change.createdAt.slice(0,10))}</small>{productTermsChangeSummary(before,after).map(item=><small key={item.label}>{item.label}: {item.before} → {item.after}</small>)}</span></div>})}</details>}
               <AuditHistory events={(finance.state.auditEvents??[]).filter(event=>event.entityType==="product"&&event.entityId===product.id)}/>
 
-              <div className="product-card-actions">{product.recordStatus!=="cancelled"&&<><button className="small-button" onClick={() => finance.archiveProduct(product.id, true)}>В архив</button><button className="delete" onClick={() => { const reason=requestCancellationReason(product.name);if(reason)finance.deleteProduct(product.id,reason); }} aria-label="Удалить"><Trash2 size={16} /></button></>}</div>
+              <div className="product-card-actions">{product.recordStatus!=="cancelled"&&<><button className="small-button" onClick={() => setEditingProductId(product.id)}>Редактировать данные</button><button className="small-button" onClick={() => finance.archiveProduct(product.id, true)}>В архив</button><button className="delete" onClick={() => { const reason=requestCancellationReason(terms.name);if(reason)finance.deleteProduct(product.id,reason); }} aria-label="Удалить"><Trash2 size={16} /></button></>}</div>
             </div>
-          ))}
+          })}
           {!filteredStats.length && <div className="empty actionable-empty"><b>{productTab === "loan" ? "Кредитов пока нет" : "Вкладов пока нет"}</b><span>{productTab==="loan"?"Добавьте кредит, чтобы видеть общий долг и ближайшие платежи.":"Добавьте вклад, чтобы отслеживать сумму, доход и дату окончания."}</span><button className="primary" onClick={()=>onAdd(productTab)}>Создать {productTab==="loan"?"кредит":"вклад"}</button></div>}
         </div>
       </section>
       {productEvent&&(()=>{const product=finance.state.products.find(item=>item.id===productEvent.productId);return product?<ProductEventForm product={product} type={productEvent.type} accounts={finance.state.accounts} onSubmit={event=>finance.addProductEvent(product.id,event)} onClose={()=>setProductEvent(null)}/>:null})()}
+      {editingProductId&&(()=>{const product=finance.state.products.find(item=>item.id===editingProductId);return product?<ProductTermsForm product={product} accounts={finance.state.accounts} onSubmit={(patch,effectiveFrom)=>finance.addProductTermsChange(product.id,patch,effectiveFrom)} onClose={()=>setEditingProductId(null)}/>:null})()}
     </>
   );
 }

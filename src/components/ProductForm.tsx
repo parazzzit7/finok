@@ -132,13 +132,13 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
         </div>
 
         <details ref={disclosureRef} className="form-disclosure" onToggle={event=>{if(event.currentTarget.open)requestAnimationFrame(()=>disclosureRef.current?.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}))}}>
-          <summary>Дополнительные параметры <span>Начисление, капитализация и срок</span></summary>
-          <div className="disclosure-fields"><label>Капитализация процентов
+          <summary>Дополнительные параметры <span>{type === "deposit" ? "Начисление, капитализация и срок" : "Начисление, срок и комментарий"}</span></summary>
+          <div className="disclosure-fields">{type === "deposit" && <label>Капитализация процентов
           <select value={capitalization} onChange={e => setCapitalization(e.target.value as InterestCapitalization)}>
             <option value="capitalized">С капитализацией</option>
             <option value="simple">Без капитализации</option>
           </select>
-        </label>
+        </label>}
           <label>Начисление процентов
             <select value={interestFrequency} onChange={e => setInterestFrequency(e.target.value as InterestFrequency)}>
               {FREQUENCIES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}

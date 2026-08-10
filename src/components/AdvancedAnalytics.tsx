@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Account, Budget, CalendarSettings, Category, DashboardWidgetId, FinancialProduct, Forecast, Transaction } from "@/lib/types";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
+import { calculateProductValue } from "@/lib/productMath";
 
 type Props = { transactions: Transaction[]; categories: Category[]; budgets: Budget[]; anchorMonth: string; visibleWidgets: DashboardWidgetId[]; calendarSettings:CalendarSettings; onSelectDate: (date: string) => void };
 const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
@@ -94,7 +95,7 @@ export function ForecastBalanceChart({ accounts, balances, forecasts, days }: { 
 export function DepositGrowthChart({ deposits }: { deposits: FinancialProduct[] }) {
   const [id,setId]=useState(deposits[0]?.id??""); const deposit=deposits.find(x=>x.id===id)??deposits[0];
   if(!deposit)return null; const end=deposit.endDate?new Date(`${deposit.endDate}T12:00:00`):new Date(new Date(`${deposit.startDate}T12:00:00`).setFullYear(new Date(`${deposit.startDate}T12:00:00`).getFullYear()+1)); const start=new Date(`${deposit.startDate}T12:00:00`); const months=Math.max(1,Math.ceil((end.getTime()-start.getTime())/2629800000));
-  const data=Array.from({length:months+1},(_,i)=>{ const periods=deposit.interestFrequency==="daily"?i*30:deposit.interestFrequency==="monthly"?i:i/12; const yearly=deposit.interestFrequency==="daily"?365:deposit.interestFrequency==="monthly"?12:1; const total=deposit.capitalization==="simple"?deposit.principal*(1+deposit.annualRate/100/yearly*periods):deposit.principal*Math.pow(1+deposit.annualRate/100/yearly,periods); return {month:i,principal:deposit.principal,interest:Math.max(0,total-deposit.principal),total}; });
+  const data=Array.from({length:months+1},(_,i)=>{const at=new Date(start);at.setMonth(at.getMonth()+i);const value=calculateProductValue(deposit,at.toISOString().slice(0,10));return {month:i,principal:deposit.principal,interest:value.interest,total:value.total};});
   return <section className="panel deposit-growth"><div className="panel-title"><div><h2>Рост вклада</h2><small>Основная сумма и расчётные проценты</small></div><select value={deposit.id} onChange={e=>setId(e.target.value)}>{deposits.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div><ResponsiveContainer width="100%" height={280}><ComposedChart data={data}><Grid/><XAxis dataKey="month" tickFormatter={v=>`${v} мес.`}/><YAxis tickFormatter={moneyTick}/><Tooltip formatter={v=>formatMoney(Number(v),deposit.currency)}/><Legend/><Bar dataKey="principal" name="Внесено" stackId="a" fill="#dcd7ff"/><Bar dataKey="interest" name="Проценты" stackId="a" fill="#00a884"/></ComposedChart></ResponsiveContainer></section>;
 }
 

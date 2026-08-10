@@ -224,8 +224,27 @@ export type FinancialProduct = {
   recordStatus?: FinancialRecordStatus;
   cancellation?: CancellationInfo;
   rateHistory?: Array<{date:string;annualRate:number}>;
+  /** Changes to contractual terms. The base fields above remain the original terms. */
+  termsChanges?: ProductTermsChange[];
   openingExchangeRate?: number;
   importBatchId?: string;
+};
+
+export type ProductTerms = Pick<FinancialProduct,
+  "name" | "principal" | "currency" | "annualRate" | "interestFrequency" |
+  "capitalization" | "startDate" | "endDate" | "comment" | "accountId"
+>;
+
+export type ProductTermsPatch = Partial<ProductTerms>;
+
+export type ProductTermsChange = {
+  id: string;
+  productId: string;
+  effectiveFrom: string;
+  createdAt: string;
+  patch: ProductTermsPatch;
+  source: "user" | "import" | "system";
+  cancelledAt?: string;
 };
 
 export type FinancialProductEvent = {

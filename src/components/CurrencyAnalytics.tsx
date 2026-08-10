@@ -7,6 +7,7 @@ import { Account, Category, ExchangeRate, FinancialProduct, InvestmentAsset, Led
 import { convertCurrency, missingRates } from "@/lib/currency";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 import { accountBalanceFromLedger } from "@/lib/ledger";
+import { calculateProductValue } from "@/lib/productMath";
 
 type Props = { accounts: Account[]; transactions: Transaction[]; categories: Category[]; products: FinancialProduct[]; portfolio: InvestmentAsset[]; ledgerEntries: LedgerEntry[]; balances: Record<string,number>; baseCurrency: string; rates: ExchangeRate[]; reserveAccountIds: string[]; visible: Set<string> };
 const COLORS=["#6d5dfc","#00a884","#f5a623","#e85d75","#3f8cff","#9b59b6"];
@@ -33,5 +34,5 @@ export function CurrencyAnalytics(props:Props){
   </div></>;
 }
 
-function productValue(p:FinancialProduct,date:string){if(p.accountId){const events=(p.events??[]).filter(event=>event.date<=date);return p.type==="deposit"?p.principal+events.reduce((sum,event)=>sum+event.principalAmount+event.interestAmount,0):Math.max(0,p.principal-events.reduce((sum,event)=>sum+event.principalAmount,0))}const days=Math.max(0,(new Date(`${date}T12:00:00`).getTime()-new Date(`${p.startDate}T12:00:00`).getTime())/86400000);const periods=p.interestFrequency==="daily"?Math.floor(days):p.interestFrequency==="monthly"?Math.floor(days/30):Math.floor(days/365);const perYear=p.interestFrequency==="daily"?365:p.interestFrequency==="monthly"?12:1;return p.capitalization==="simple"?p.principal*(1+p.annualRate/100/perYear*periods):p.principal*Math.pow(1+p.annualRate/100/perYear,periods)}
+function productValue(p:FinancialProduct,date:string){return calculateProductValue(p,date).total}
 function Panel({title,subtitle,wide,children}:{title:string;subtitle:string;wide?:boolean;children:ReactNode}){return <section className={`panel insight-panel${wide?" insight-wide":""}`}><div className="panel-title"><div><h2>{title}</h2><small>{subtitle}</small></div></div>{children}</section>};function Grid(){return <CartesianGrid stroke="#eceef3" vertical={false}/>};function compact(v:number){return new Intl.NumberFormat("ru-RU",{notation:"compact",maximumFractionDigits:1}).format(v)}

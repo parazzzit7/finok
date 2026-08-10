@@ -157,6 +157,25 @@ test("детали и редактирование операции исполь
   await sheet.getByRole("button",{name:"Закрыть форму"}).click();await expect(page.getByRole("heading",{name:"Редактировать операцию"})).toBeHidden();await expectOverlayReleased(page,initialScrollY);
 });
 
+test("вклад получает версию условий без переполнения на iPhone",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Проверка patch-формы вклада");
+  await openProduct(page);
+  await page.getByLabel("Название").fill("Тестовый вклад");
+  await page.getByLabel("Сумма").fill("100000");
+  await page.getByLabel("Ставка, %").fill("10");
+  await page.getByRole("button",{name:"Создать",exact:true}).click();
+  await expect(page.locator(".product-card").getByText("Тестовый вклад",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Редактировать данные",exact:true}).click();
+  const sheet=page.locator(".product-sheet").filter({has:page.getByRole("heading",{name:"Редактировать вклад",exact:true})});
+  await expect(sheet).toBeVisible(); await expectNoPageOverflow(page);
+  await page.getByLabel("Ставка, %").fill("14");
+  await page.getByLabel("Дата применения изменений").fill("2099-09-01");
+  await page.getByRole("button",{name:"Сохранить изменения",exact:true}).click();
+  await expect(page.getByText(/Запланировано с/)).toBeVisible();
+  const widths=await page.evaluate(()=>{const sheet=document.querySelector<HTMLElement>(".product-sheet");return {document:[document.documentElement.scrollWidth,document.documentElement.clientWidth],sheet:sheet?[sheet.scrollWidth,sheet.clientWidth]:[0,0]}});
+  expect(widths.document[0]).toBeLessThanOrEqual(widths.document[1]); expect(widths.sheet[0]).toBeLessThanOrEqual(widths.sheet[1]);
+});
+
 test("компактные детали дохода, расхода и переводов не переполняют iPhone",async({page},testInfo)=>{
   test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые размеры деталей операции");
   await installTransactionDetailsFixture(page);await go(page,"Операции");
