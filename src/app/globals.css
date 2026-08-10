@@ -223,9 +223,11 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 .sidebar { background: #171821; color: white; padding: 28px 18px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; height:100dvh; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; padding: 0 10px 30px; }
 .sidebar nav { display: grid; gap: 7px; }
-.sidebar nav button { border: 0; background: transparent; color: #aeb2c0; text-align: left; padding: 12px 14px; border-radius: 12px; }
+.sidebar nav button { min-height: 44px; border: 0; background: transparent; color: #aeb2c0; text-align: left; padding: 12px 14px; border-radius: 12px; }
 .sidebar nav button { display: flex; align-items: center; gap: 9px; }
 .sidebar nav button svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.sidebar nav button:not(.active) .cash-cat-icon { color: #aeb2c0; }
+.sidebar nav button.active .cash-cat-icon { color: var(--accent); }
 .sidebar nav button:hover, .sidebar nav button.active { color: white; background: #2a2b38; }
 .sidebar .mobile-nav { display: none; }
 .content { padding: 38px; max-width: 1500px; width: 100%; margin: 0 auto; }
@@ -676,9 +678,11 @@ body:has(.modal-backdrop) .iphone-install-banner, body:has(.overview-sheet-backd
 .settings-section-list button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 17px 8px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; }
 .settings-section-list button:last-child { border-bottom: 0; }
 .settings-section-list button span { display: grid; gap: 4px; }
+.settings-section-list button > span { flex: 1; min-width: 0; }
 .settings-section-list button b { font-size: 16px; }
 .settings-section-list button small { color: var(--muted); }
 .settings-section-list button svg { flex: 0 0 auto; color: var(--muted); }
+.settings-section-list .settings-section-icon { width: 24px; height: 24px; color: var(--accent); }
 .settings-section-screen { position: fixed; inset: 0; z-index: 100; overflow-y: auto; background: var(--bg); padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
 .settings-screen-head { max-width: 1180px; margin: 0 auto 18px; display: flex; align-items: center; gap: 16px; }
 .settings-screen-head > div { display: grid; gap: 3px; }

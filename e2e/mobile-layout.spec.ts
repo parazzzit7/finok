@@ -11,9 +11,9 @@ async function ready(page:Page){
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
 }
 
-async function go(page:Page,name:"Сегодня"|"Операции"|"План"|"Деньги"|"Ещё"){
+async function go(page:Page,name:"Сегодня"|"Операции"|"План"|"Деньги"|"Помощник"){
   await page.locator(".mobile-nav").getByRole("button",{name,exact:true}).click();
-  await expect(page.getByRole("heading",{name,exact:true}).first()).toBeVisible();
+  await expect(page.getByRole("heading",{name:name==="Помощник"?"Ещё":name,exact:true}).first()).toBeVisible();
 }
 
 async function installTransactionDetailsFixture(page:Page){
@@ -53,13 +53,13 @@ test("нижняя навигация остаётся hit-target после п�
   const content=page.locator(".content");
   for(const direction of ["down","up","down"] as const){
     await content.evaluate((node,next)=>node.scrollTo(0,next==="down"?node.scrollHeight:0),direction);
-    for(const name of ["Операции","План","Деньги","Ещё","Сегодня"] as const){
+    for(const name of ["Операции","План","Деньги","Помощник","Сегодня"] as const){
       const button=page.locator(".mobile-nav").getByRole("button",{name,exact:true});
       const box=await button.boundingBox();expect(box).not.toBeNull();
       const hit=await page.evaluate(({x,y,label})=>{const target=document.elementFromPoint(x,y);return {label:(target?.closest("button")?.textContent??"").trim(),tag:target?.tagName??""}}, {x:(box?.x??0)+(box?.width??0)/2,y:(box?.y??0)+(box?.height??0)/2,label:name});
       expect(hit.label,`${name}: elementFromPoint=${hit.tag}`).toBe(name);
       await button.click();
-      await expect(page.getByRole("heading",{name,exact:true}).first()).toBeVisible();
+      await expect(page.getByRole("heading",{name:name==="Помощник"?"Ещё":name,exact:true}).first()).toBeVisible();
       await content.evaluate((node,next)=>node.scrollTo(0,next==="down"?node.scrollHeight:0),direction);
     }
   }
@@ -196,7 +196,7 @@ test("accordion изолирует импортные и технические 
 
 test("чат занимает visual viewport и composer прилегает к нижнему краю",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильный чат");
-  await go(page,"Ещё");await page.getByRole("button",{name:/^Помощник/}).click();await expect(page.getByRole("heading",{name:"Помощник",exact:true})).toBeVisible();
+  await go(page,"Помощник");await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();await expect(page.getByRole("heading",{name:"Помощник",exact:true})).toBeVisible();
   const viewport=page.viewportSize()!;const screen=await page.locator(".assistant-screen").boundingBox();const panel=await page.locator(".assistant-screen .chat-panel").boundingBox();const composer=await page.locator(".chat-input").boundingBox();
   expect(screen?.x).toBe(0);expect(screen?.width).toBe(viewport.width);expect(screen?.height).toBe(viewport.height);expect(panel?.x).toBe(0);expect(panel?.width).toBe(viewport.width);expect((composer?.y??0)+(composer?.height??0)).toBeGreaterThanOrEqual(viewport.height-1);
   await expect(page.locator(".sidebar")).toHaveCSS("visibility","hidden");

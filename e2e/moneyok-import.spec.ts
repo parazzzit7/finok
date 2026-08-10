@@ -44,7 +44,7 @@ test("Money OK автоматически использует специаль�
   await page.getByRole("button",{name:"Вклады",exact:true}).click();
   await expect(page.getByText("Сбер Вклад",{exact:true})).toBeVisible();
 
-  await page.getByRole("button",{name:"Ещё",exact:true}).click({force:true});
+  await page.getByRole("button",{name:"Помощник",exact:true}).click({force:true});
   await page.getByRole("button",{name:/Мои данные/}).click();
   const wizard=page.locator('[data-testid="smart-import-wizard"]');
   await wizard.locator('input[type="file"]').setInputFiles(path.join(process.cwd(),"tests/fixtures/moneyok-sanitized.tsv"));
