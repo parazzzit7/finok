@@ -1,6 +1,6 @@
 "use client";
 
-import {FormEventHandler, HTMLAttributes, ReactNode, RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from "react";
+import {FormEventHandler, HTMLAttributes, ReactNode, RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore} from "react";
 import {X} from "lucide-react";
 
 let lockCount=0;
@@ -25,27 +25,53 @@ export function ModalScrollLock({active=true}:{active?:boolean}){
   return null;
 }
 
-export function useVisualViewport(){
-  const [metrics,setMetrics]=useState(()=>({height:0,width:0,offsetTop:0,offsetLeft:0,keyboardOpen:false}));
-  useLayoutEffect(()=>{
-    let frame=0;
-    const update=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
-      const viewport=window.visualViewport;
-      const height=Math.round(viewport?.height??window.innerHeight);
-      setMetrics({height,width:Math.round(viewport?.width??window.innerWidth),offsetTop:Math.round(viewport?.offsetTop??0),offsetLeft:Math.round(viewport?.offsetLeft??0),keyboardOpen:window.innerHeight-height>120});
-    })};
-    update();viewportEvents(window.visualViewport,"addEventListener",update);window.addEventListener("orientationchange",update);
-    return()=>{cancelAnimationFrame(frame);viewportEvents(window.visualViewport,"removeEventListener",update);window.removeEventListener("orientationchange",update)};
-  },[]);
-  return metrics;
+type ViewportMetrics={height:number;width:number;offsetTop:number;offsetLeft:number;keyboardOpen:boolean};
+const serverViewport:ViewportMetrics={height:0,width:0,offsetTop:0,offsetLeft:0,keyboardOpen:false};
+let viewportSnapshot=serverViewport;
+let viewportFrame=0;
+let stopViewportListeners:(()=>void)|null=null;
+const viewportSubscribers=new Set<()=>void>();
+
+function readViewport():ViewportMetrics{
+  const viewport=window.visualViewport;
+  const height=Math.round(viewport?.height??window.innerHeight);
+  const width=Math.round(viewport?.width??window.innerWidth);
+  const offsetTop=Math.round(viewport?.offsetTop??0);
+  const offsetLeft=Math.round(viewport?.offsetLeft??0);
+  return {height,width,offsetTop,offsetLeft,keyboardOpen:window.innerHeight-height>120};
 }
 
-function viewportEvents(viewport:VisualViewport|null,method:"addEventListener"|"removeEventListener",listener:()=>void){viewport?.[method]("resize",listener);viewport?.[method]("scroll",listener)}
+function publishViewport(){
+  cancelAnimationFrame(viewportFrame);
+  viewportFrame=requestAnimationFrame(()=>{
+    const next=readViewport(),current=viewportSnapshot;
+    if(next.height===current.height&&next.width===current.width&&next.offsetTop===current.offsetTop&&next.offsetLeft===current.offsetLeft&&next.keyboardOpen===current.keyboardOpen)return;
+    viewportSnapshot=next;viewportSubscribers.forEach(listener=>listener());
+  });
+}
+
+function subscribeViewport(listener:()=>void){
+  viewportSubscribers.add(listener);
+  if(!stopViewportListeners){
+    const viewport=window.visualViewport;
+    viewportSnapshot=readViewport();
+    viewport?.addEventListener("resize",publishViewport);viewport?.addEventListener("scroll",publishViewport);window.addEventListener("resize",publishViewport);window.addEventListener("orientationchange",publishViewport);
+    stopViewportListeners=()=>{cancelAnimationFrame(viewportFrame);viewport?.removeEventListener("resize",publishViewport);viewport?.removeEventListener("scroll",publishViewport);window.removeEventListener("resize",publishViewport);window.removeEventListener("orientationchange",publishViewport)};
+  }
+  return()=>{viewportSubscribers.delete(listener);if(viewportSubscribers.size===0){stopViewportListeners?.();stopViewportListeners=null}};
+}
+
+export function useVisualViewport(){return useSyncExternalStore(subscribeViewport,()=>viewportSnapshot,()=>serverViewport)}
 
 export function useScrollIntoView(containerRef:RefObject<HTMLElement|null>){
   return useCallback((target:HTMLElement|null=document.activeElement as HTMLElement|null)=>{
     const container=containerRef.current;if(!target||!container?.contains(target))return;
-    requestAnimationFrame(()=>target.scrollIntoView({block:"nearest",inline:"nearest",behavior:"auto"}));
+    requestAnimationFrame(()=>{
+      const body=containerRef.current;if(!body||!body.contains(target))return;
+      const bodyRect=body.getBoundingClientRect(),targetRect=target.getBoundingClientRect(),gap=12;
+      if(targetRect.top<bodyRect.top+gap)body.scrollTop+=targetRect.top-bodyRect.top-gap;
+      else if(targetRect.bottom>bodyRect.bottom-gap)body.scrollTop+=targetRect.bottom-bodyRect.bottom+gap;
+    });
   },[containerRef]);
 }
 
@@ -56,7 +82,8 @@ export function MobileSheet({open,title,description,children,footer,onClose,onEx
   useLayoutEffect(()=>{if(open&&!rendered)openerRef.current=document.activeElement as HTMLElement|null},[open,rendered]);
   useEffect(()=>{if(open){exitedRef.current=false;setRendered(true);requestAnimationFrame(()=>setActive(true))}else setActive(false)},[open]);
   useEffect(()=>{if(!rendered)return;const layer=layerRef.current;const siblings=[...(layer?.parentElement?.children??[])].filter(node=>node!==layer).map(element=>({element,hidden:element.getAttribute("aria-hidden"),inert:element.hasAttribute("inert")}));siblings.forEach(({element})=>{element.setAttribute("inert","");element.setAttribute("aria-hidden","true")});const timer=window.setTimeout(()=>{(bodyRef.current?.querySelector<HTMLElement>("[autofocus],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled])")??sheetRef.current)?.focus()},30);const key=(event:KeyboardEvent)=>{if(event.key==="Escape"&&dismissible)return closeRef.current();if(event.key!=="Tab"||!sheetRef.current)return;const nodes=[...sheetRef.current.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')];if(!nodes.length)return;const first=nodes[0],last=nodes.at(-1)!;if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}};document.addEventListener("keydown",key);return()=>{clearTimeout(timer);document.removeEventListener("keydown",key);siblings.forEach(({element,hidden,inert})=>{hidden===null?element.removeAttribute("aria-hidden"):element.setAttribute("aria-hidden",hidden);if(!inert)element.removeAttribute("inert")});openerRef.current?.focus()}},[rendered,dismissible]);
-  useEffect(()=>{if(rendered)reveal()},[viewport.height,viewport.offsetTop,rendered,reveal]);
+  useEffect(()=>{if(!rendered||!viewport.keyboardOpen)return;reveal()},[viewport.height,viewport.offsetTop,viewport.keyboardOpen,rendered,reveal]);
+  useEffect(()=>{const body=bodyRef.current;if(!rendered||!body)return;const focus=()=>{if(viewport.keyboardOpen)reveal()};body.addEventListener("focusin",focus);return()=>body.removeEventListener("focusin",focus)},[rendered,viewport.keyboardOpen,reveal]);
   useEffect(()=>{if(!rendered||active)return;const timer=setTimeout(()=>{if(!exitedRef.current){exitedRef.current=true;setRendered(false);onExited?.()}},260);return()=>clearTimeout(timer)},[rendered,active,onExited]);
   if(!rendered)return null;
   const dragHandlers={onPointerDown:(event:React.PointerEvent<HTMLButtonElement>)=>{if(!dismissible)return;dragStart.current=event.clientY;dragDelta.current=0},onPointerMove:(event:React.PointerEvent<HTMLButtonElement>)=>{if(dragStart.current===null||!sheetRef.current)return;dragDelta.current=Math.max(0,event.clientY-dragStart.current);sheetRef.current.style.setProperty("--sheet-drag",`${dragDelta.current}px`)},onPointerUp:()=>{if(dragStart.current===null)return;const close=dragDelta.current>84;dragStart.current=null;dragDelta.current=0;sheetRef.current?.style.removeProperty("--sheet-drag");if(close)onClose()},onPointerCancel:()=>{dragStart.current=null;dragDelta.current=0;sheetRef.current?.style.removeProperty("--sheet-drag")}};

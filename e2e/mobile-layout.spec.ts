@@ -77,10 +77,14 @@ test("sheet вклада имеет независимые header, body и foote
 test("активное поле и footer остаются внутри visual viewport клавиатуры",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная клавиатура");
   await openProduct(page);await page.locator(".form-disclosure summary").click();
-  await page.evaluate(()=>{document.documentElement.style.setProperty("--visual-viewport-height","520px");document.documentElement.classList.add("keyboard-open")});
+  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:520});viewport.dispatchEvent(new Event("resize"))});
+  await expect(page.locator("html")).toHaveClass(/keyboard-open/);await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--visual-viewport-height").trim())).toBe("520px");
   const comment=page.getByLabel("Комментарий");await comment.focus();
-  await expect.poll(async()=>{const field=await comment.boundingBox();const body=await page.locator(".product-sheet .bottom-sheet-body").boundingBox();return Boolean(field&&body&&field.y+field.height<=body.y+body.height+1&&field.y>=body.y-1)}).toBe(true);
+  const body=page.locator(".product-sheet .bottom-sheet-body");await expect.poll(async()=>{const field=await comment.boundingBox();const box=await body.boundingBox();return Boolean(field&&box&&field.y+field.height<=box.y+box.height+1&&field.y>=box.y-1)}).toBe(true);
   const footer=await page.locator(".product-sheet .bottom-sheet-footer").boundingBox();expect((footer?.y??Infinity)+(footer?.height??0)).toBeLessThanOrEqual(521);
+  const keyboardScroll=await body.evaluate(node=>node.scrollTop);expect(keyboardScroll).toBeGreaterThan(0);
+  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:window.innerHeight});viewport.dispatchEvent(new Event("resize"))});
+  await expect(page.locator("html")).not.toHaveClass(/keyboard-open/);await expect.poll(()=>body.evaluate((node,previous)=>node.scrollTop-Math.min(previous,node.scrollHeight-node.clientHeight),keyboardScroll)).toBe(0);expect(await body.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
 });
 
 test("чат занимает visual viewport и composer прилегает к нижнему краю",async({page},testInfo)=>{
