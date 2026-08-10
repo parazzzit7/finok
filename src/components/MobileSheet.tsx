@@ -7,21 +7,16 @@ let lockCount=0;
 let lockedScrollY=0;
 let savedBodyStyle:Partial<CSSStyleDeclaration>|null=null;
 
-export function ModalScrollLock({active=true}:{active?:boolean}){
+export function ModalScrollLock(){
   useLayoutEffect(()=>{
-    if(!active)return;
-    const body=document.body;
-    if(lockCount++===0){
-      lockedScrollY=window.scrollY;
-      savedBodyStyle={position:body.style.position,top:body.style.top,left:body.style.left,right:body.style.right,width:body.style.width,overflow:body.style.overflow};
-      Object.assign(body.style,{position:"fixed",top:`-${lockedScrollY}px`,left:"0",right:"0",width:"100%",overflow:"hidden"});
-    }
-    return()=>{
-      if(--lockCount!==0)return;
-      Object.assign(body.style,savedBodyStyle??{});savedBodyStyle=null;
-      window.scrollTo({top:lockedScrollY,left:0,behavior:"instant"});
-    };
-  },[active]);
+    const body=document.body;const overlaySelector='[data-scroll-lock-overlay], .modal-backdrop, .install-guide-backdrop';
+    const lock=()=>{if(lockCount++!==0)return;lockedScrollY=window.scrollY;savedBodyStyle={position:body.style.position,top:body.style.top,left:body.style.left,right:body.style.right,width:body.style.width,overflow:body.style.overflow,paddingRight:body.style.paddingRight,overscrollBehavior:body.style.overscrollBehavior};const scrollbar=Math.max(0,window.innerWidth-document.documentElement.clientWidth);Object.assign(body.style,{position:"fixed",top:`-${lockedScrollY}px`,left:"0",right:"0",width:"100%",overflow:"hidden",overscrollBehavior:"none",paddingRight:scrollbar?`${scrollbar}px`:body.style.paddingRight});body.dataset.scrollLocked="true"};
+    const unlock=()=>{if(lockCount===0||--lockCount!==0)return;Object.assign(body.style,savedBodyStyle??{});savedBodyStyle=null;delete body.dataset.scrollLocked;window.scrollTo({top:lockedScrollY,left:0,behavior:"instant"})};
+    let observedCount=0;const sync=()=>{const next=document.querySelectorAll(overlaySelector).length;while(observedCount<next){lock();observedCount++}while(observedCount>next){unlock();observedCount--}};
+    const preventBackdropScroll=(event:TouchEvent)=>{if(!event.cancelable||observedCount===0)return;const activeOverlay=[...document.querySelectorAll<HTMLElement>(overlaySelector)].at(-1);const scrollBody=activeOverlay?.querySelector<HTMLElement>("[data-overlay-scroll-body], .modal, .install-guide-sheet");if(!(event.target instanceof Node)||!scrollBody?.contains(event.target))event.preventDefault()};
+    sync();const observer=new MutationObserver(sync);observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["class","data-scroll-lock-overlay"]});document.addEventListener("touchmove",preventBackdropScroll,{capture:true,passive:false});
+    return()=>{observer.disconnect();document.removeEventListener("touchmove",preventBackdropScroll,{capture:true});while(observedCount>0){unlock();observedCount--}};
+  },[]);
   return null;
 }
 
@@ -88,10 +83,10 @@ export function MobileSheet({open,title,description,children,footer,onClose,onEx
   if(!rendered)return null;
   const dragHandlers={onPointerDown:(event:React.PointerEvent<HTMLButtonElement>)=>{if(!dismissible)return;dragStart.current=event.clientY;dragDelta.current=0},onPointerMove:(event:React.PointerEvent<HTMLButtonElement>)=>{if(dragStart.current===null||!sheetRef.current)return;dragDelta.current=Math.max(0,event.clientY-dragStart.current);sheetRef.current.style.setProperty("--sheet-drag",`${dragDelta.current}px`)},onPointerUp:()=>{if(dragStart.current===null)return;const close=dragDelta.current>84;dragStart.current=null;dragDelta.current=0;sheetRef.current?.style.removeProperty("--sheet-drag");if(close)onClose()},onPointerCancel:()=>{dragStart.current=null;dragDelta.current=0;sheetRef.current?.style.removeProperty("--sheet-drag")}};
   const content=<><SheetHeader title={title} description={description} titleId={titleId} descriptionId={descriptionId} dismissible={dismissible} onClose={onClose} closeLabel={closeLabel} dragHandlers={dragHandlers}/><SheetBody ref={bodyRef}>{children}</SheetBody>{footer&&<SheetFooter>{footer}</SheetFooter>}</>;
-  return <div ref={layerRef} className={`mobile-sheet-layer bottom-sheet-layer ${active?"is-open":"is-closing"}`} onPointerDown={event=>{if(event.target===event.currentTarget&&dismissible)onClose()}}><ModalScrollLock/><section ref={sheetRef} tabIndex={-1} className={`mobile-sheet bottom-sheet ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description?descriptionId:undefined} onTransitionEnd={()=>{if(!active&&!exitedRef.current){exitedRef.current=true;setRendered(false);onExited?.()}}}>{onSubmit?<form id={formId} className="mobile-sheet-layout" onSubmit={onSubmit}>{content}</form>:<div className="mobile-sheet-layout">{content}</div>}</section></div>;
+  return <div ref={layerRef} data-scroll-lock-overlay className={`mobile-sheet-layer bottom-sheet-layer ${active?"is-open":"is-closing"}`} onPointerDown={event=>{if(event.target===event.currentTarget&&dismissible)onClose()}}><section ref={sheetRef} tabIndex={-1} className={`mobile-sheet bottom-sheet ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description?descriptionId:undefined} onTransitionEnd={()=>{if(!active&&!exitedRef.current){exitedRef.current=true;setRendered(false);onExited?.()}}}>{onSubmit?<form id={formId} className="mobile-sheet-layout" onSubmit={onSubmit}>{content}</form>:<div className="mobile-sheet-layout">{content}</div>}</section></div>;
 }
 
 export function SheetHeader({title,description,titleId,descriptionId,dismissible=true,onClose,closeLabel="Закрыть",dragHandlers}:{title:string;description?:string;titleId?:string;descriptionId?:string;dismissible?:boolean;onClose:()=>void;closeLabel?:string;dragHandlers?:React.HTMLAttributes<HTMLButtonElement>}){return <header className="sheet-header bottom-sheet-head"><button type="button" className="sheet-handle bottom-sheet-handle" aria-label="Потянуть вниз, чтобы закрыть" {...dragHandlers}><span/></button><div><h2 id={titleId}>{title}</h2>{description&&<small id={descriptionId}>{description}</small>}</div>{dismissible&&<button type="button" aria-label={closeLabel} onClick={onClose}><X size={20}/></button>}</header>}
-export const SheetBody=({children,...props}:HTMLAttributes<HTMLDivElement>&{ref?:React.Ref<HTMLDivElement>})=><div className="sheet-body bottom-sheet-body" {...props}>{children}</div>;
+export const SheetBody=({children,...props}:HTMLAttributes<HTMLDivElement>&{ref?:React.Ref<HTMLDivElement>})=><div data-overlay-scroll-body className="sheet-body bottom-sheet-body" {...props}>{children}</div>;
 export function SheetFooter({children}:{children:ReactNode}){return <footer className="sheet-footer bottom-sheet-footer">{children}</footer>}
 export function ScrollableChipRow({children,className="",...props}:HTMLAttributes<HTMLDivElement>){return <div className={`scrollable-chip-row ${className}`} {...props}>{children}</div>}

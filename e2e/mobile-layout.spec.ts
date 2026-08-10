@@ -74,6 +74,21 @@ test("sheet вклада имеет независимые header, body и foote
   if(testInfo.project.name==="iphone-393"){await openProduct(page);await page.locator(".form-disclosure summary").click();await page.waitForTimeout(300);await page.screenshot({path:"artifacts/mobile-ux/audit/after-deposit-expanded-393.png",fullPage:false});await page.mouse.click(page.viewportSize()!.width/2,2);await expect(page.getByRole("heading",{name:"Вклад",exact:true})).toBeHidden()}
 });
 
+test("единый scroll lock удерживает вложенный overlay и блокирует touchmove на backdrop",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Мобильный scroll lock");
+  await openProduct(page);await expect(page.locator("body")).toHaveCSS("position","fixed");
+  const touch=await page.evaluate(()=>{
+    const layer=document.querySelector<HTMLElement>("[data-scroll-lock-overlay]")!;const scrollBody=layer.querySelector<HTMLElement>("[data-overlay-scroll-body]")!;
+    const backdropEvent=new Event("touchmove",{bubbles:true,cancelable:true});layer.dispatchEvent(backdropEvent);
+    const bodyEvent=new Event("touchmove",{bubbles:true,cancelable:true});scrollBody.dispatchEvent(bodyEvent);
+    return {backdropBlocked:backdropEvent.defaultPrevented,bodyAllowed:!bodyEvent.defaultPrevented};
+  });
+  expect(touch).toEqual({backdropBlocked:true,bodyAllowed:true});
+  await page.evaluate(()=>{const nested=document.createElement("div");const scrollBody=document.createElement("div");nested.id="nested-scroll-lock-test";nested.dataset.scrollLockOverlay="";scrollBody.dataset.overlayScrollBody="";nested.append(scrollBody);document.body.append(nested)});
+  await page.getByRole("button",{name:"Закрыть",exact:true}).click();await expect(page.getByRole("heading",{name:"Вклад",exact:true})).toBeHidden();await expect(page.locator("body")).toHaveCSS("position","fixed");
+  await page.evaluate(()=>document.getElementById("nested-scroll-lock-test")?.remove());await expect(page.locator("body")).toHaveCSS("position","static");
+});
+
 test("активное поле и footer остаются внутри visual viewport клавиатуры",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная клавиатура");
   await openProduct(page);await page.locator(".form-disclosure summary").click();
