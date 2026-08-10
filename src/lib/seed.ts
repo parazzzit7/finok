@@ -1,6 +1,7 @@
 import { FinanceState } from "./types";
 import { defaultDashboardSections } from "./dashboardSections";
 import { DEFAULT_CALENDAR_SETTINGS } from "./calendarSettings";
+import { DEFAULT_ACCOUNT_TYPE_DEFINITIONS } from "./accountTypes";
 
 const month = new Date().toISOString().slice(0, 7);
 const today = new Date().toISOString().slice(0, 10);
@@ -14,10 +15,12 @@ export const defaultCategories: FinanceState["categories"] = [
 ];
 
 export const emptyState: FinanceState = {
-  stateSchemaVersion: 4,
+  stateSchemaVersion: 5,
   dataMode: "uninitialized",
   onboardingCompleted: false,
   accounts: [],
+  accountTypeDefinitions: DEFAULT_ACCOUNT_TYPE_DEFINITIONS,
+  simplifiedAccountTypes: false,
   categories: defaultCategories,
   transactions: [],
   budgets: [],
@@ -48,13 +51,15 @@ export const emptyState: FinanceState = {
 
 /** Isolated sample workspace. It is never merged into user data. */
 export const seedState: FinanceState = {
-  stateSchemaVersion: 4,
+  stateSchemaVersion: 5,
   dataMode: "demo",
   onboardingCompleted: true,
   accounts: [
     { id: "cash", name: "Наличные", type: "cash", currency: "RUB", initialBalance: 12000, icon: "💵" },
     { id: "card", name: "Основная карта", type: "debit_card", purpose:"everyday", currency: "RUB", initialBalance: 68000, icon: "💳" }
   ],
+  accountTypeDefinitions: DEFAULT_ACCOUNT_TYPE_DEFINITIONS,
+  simplifiedAccountTypes: false,
   categories: defaultCategories,
   transactions: [
     {

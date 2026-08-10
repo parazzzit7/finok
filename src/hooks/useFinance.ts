@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyState, seedState } from "@/lib/seed";
-import { Account, AccountType, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
@@ -17,9 +17,10 @@ import { DefaultImportCommitService } from "@/services/importCommitService";
 import { DefaultImportRollbackService } from "@/services/importRollbackService";
 import { SmartImportPreview } from "@/types/import";
 import { markPwaValueAchieved } from "@/lib/pwaInstall";
-import { migrateAccount } from "@/lib/accountTypes";
+import { legacyTypeForKind, migrateAccount, normalizeAccountTypeDefinitions } from "@/lib/accountTypes";
 import { learnCategoryDecision, removeStaleCategoryLearning, updateLearnedCategoryIcon } from "@/services/categoryLearningService";
 import { hasProductTermsPatch, nonEmptyProductTermsPatch, validateProductTermsPatch } from "@/lib/productTerms";
+import { hasAccountTermsPatch, nonEmptyAccountTermsPatch, validateAccountTermsPatch } from "@/lib/accountTerms";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -237,7 +238,7 @@ export function useFinance() {
       });const next=transactions.find(item=>item.id===id);return addAudit({...s,transactions},"transaction",id,"update",previous,next);
     });
 
-  const addAccount = (account: Omit<Account, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...account,id};return addAudit({...s,accounts:[...s.accounts,created]},"account",created.id,"create",undefined,created)});return id};
+  const addAccount = (account: Omit<Account, "id">) => {const id=crypto.randomUUID();setState(s => {const created=migrateAccount({...account,id});return addAudit({...s,accounts:[...s.accounts,created]},"account",created.id,"create",undefined,created)});return id};
 
   /** Keeps the account id and all ledger links. Currency changes are refused while any history is attached. */
   const updateAccount = (id: string, patch: Partial<Omit<Account, "id">>) => {
@@ -275,6 +276,38 @@ export function useFinance() {
     if (linked) return false;
     setState(s => ({ ...s, accounts: s.accounts.filter(account => account.id !== id) }));
     return true;
+  };
+
+  const setSimplifiedAccountTypes = (enabled:boolean) => setState(s=>({...s,simplifiedAccountTypes:enabled}));
+  const addAccountTypeDefinition = (input:Omit<AccountTypeDefinition,"id"|"custom"|"order">) => {
+    const id=`custom:${crypto.randomUUID()}`;
+    setState(s=>({...s,accountTypeDefinitions:[...(s.accountTypeDefinitions??[]),{...input,id,custom:true,order:(s.accountTypeDefinitions??[]).length}]}));
+    return id;
+  };
+  const updateAccountTypeDefinition = (id:string,patch:Partial<Omit<AccountTypeDefinition,"id"|"custom">>) => setState(s=>{const current=(s.accountTypeDefinitions??[]).find(item=>item.id===id);if(!current)return s;if(patch.baseKind&&patch.baseKind!==current.baseKind&&s.accounts.some(account=>account.accountTypeDefinitionId===id))return s;return{...s,accountTypeDefinitions:(s.accountTypeDefinitions??[]).map(item=>item.id===id?{...item,...patch,id,custom:item.custom}:item)}});
+  const moveAccountTypeDefinition = (id:string,direction:-1|1) => setState(s=>{const definitions=[...(s.accountTypeDefinitions??[])].sort((a,b)=>(a.order??0)-(b.order??0));const index=definitions.findIndex(item=>item.id===id);const target=index+direction;if(index<0||target<0||target>=definitions.length)return s;[definitions[index],definitions[target]]=[definitions[target],definitions[index]];return{...s,accountTypeDefinitions:definitions.map((item,order)=>({...item,order}))}});
+  const reassignAccountTypeDefinition = (fromId:string,toId:string,confirmed=false) => {
+    const count=currentState.current.accounts.filter(account=>account.accountTypeDefinitionId===fromId).length;
+    if(!confirmed)return{ok:false as const,previewCount:count,error:"Требуется подтверждение переназначения"};
+    const target=currentState.current.accountTypeDefinitions?.find(item=>item.id===toId);
+    if(!target)return{ok:false as const,previewCount:count,error:"Тип назначения не найден"};
+    setState(s=>{const accounts=s.accounts.map(account=>account.accountTypeDefinitionId===fromId?migrateAccount({...account,accountTypeDefinitionId:toId,baseKind:target.baseKind,...legacyTypeForKind(target.baseKind,toId)}):account);return addAudit({...s,accounts},"accountTypeDefinition",fromId,"update",{fromId,count},{toId,count},"Массовое переназначение типов после preview и подтверждения")});
+    return{ok:true as const,previewCount:count};
+  };
+  const addAccountTermsChange = (accountId:string,effectiveFrom:string,patch:AccountTermsPatch,kindOverride?:Account["baseKind"]) => {
+    const account=currentState.current.accounts.find(item=>item.id===accountId);
+    if(!account)return{ok:false as const,error:"Счёт не найден"};
+    if(!hasAccountTermsPatch(patch))return{ok:false as const,error:"Нет изменённых условий"};
+    const validation=validateAccountTermsPatch(kindOverride??account.baseKind??"other",patch);if(!validation.ok)return validation;
+    for(const linkedId of [patch.paymentAccountId,patch.interestPayoutAccountId])if(linkedId&&!currentState.current.accounts.some(item=>item.id===linkedId))return{ok:false as const,error:"Связанный счёт не найден"};
+    const change:AccountTermsChange={id:crypto.randomUUID(),accountId,effectiveFrom,createdAt:new Date().toISOString(),patch:nonEmptyAccountTermsPatch(patch),source:"user"};
+    setState(s=>{const previous=s.accounts.find(item=>item.id===accountId);const next=previous?{...previous,termsChanges:[...(previous.termsChanges??[]),change]}:undefined;return next?addAudit({...s,accounts:s.accounts.map(item=>item.id===accountId?next:item)},"accountTermsChange",change.id,"create",undefined,change,"Изменение условий счёта"):s});
+    return{ok:true as const,change};
+  };
+  const cancelFutureAccountTermsChange = (accountId:string,changeId:string) => {
+    const today=new Date().toISOString().slice(0,10);const account=currentState.current.accounts.find(item=>item.id===accountId);const change=account?.termsChanges?.find(item=>item.id===changeId);
+    if(!change||change.effectiveFrom<=today||change.cancelledAt)return{ok:false as const,error:"Отменить можно только будущее изменение"};
+    const cancelledAt=new Date().toISOString();setState(s=>({...s,accounts:s.accounts.map(item=>item.id===accountId?{...item,termsChanges:(item.termsChanges??[]).map(entry=>entry.id===changeId?{...entry,cancelledAt}:entry)}:item)}));return{ok:true as const};
   };
 
   const addCategory = (category: Omit<Category, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...category,id,order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});return id};
@@ -537,7 +570,7 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
-  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:4,dataMode:"user",onboardingCompleted:true}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:5,dataMode:"user",onboardingCompleted:true}));
   const startDemoMode = () => setState(normalizeState(seedState));
   const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
@@ -561,6 +594,13 @@ export function useFinance() {
     updateAccountInitialBalance,
     reconcileAccount,
     deleteAccount,
+    setSimplifiedAccountTypes,
+    addAccountTypeDefinition,
+    updateAccountTypeDefinition,
+    moveAccountTypeDefinition,
+    reassignAccountTypeDefinition,
+    addAccountTermsChange,
+    cancelFutureAccountTermsChange,
     addCategory,
     updateCategory,
     archiveCategory,
@@ -634,10 +674,12 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 4,
+    stateSchemaVersion: 5,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
+    accountTypeDefinitions:normalizeAccountTypeDefinitions(state.accountTypeDefinitions),
+    simplifiedAccountTypes:state.simplifiedAccountTypes??false,
     categories: (state.categories ?? emptyState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false})),
     transactions: (state.transactions ?? []).map(tx => {const normalized=normalizeTransaction(tx,accounts);return normalized.eventId&&(!eventIds.has(normalized.eventId)||(normalized.type!=="income"&&normalized.type!=="expense"))?{...normalized,eventId:undefined}:normalized}),
     budgets: state.budgets ?? [],
