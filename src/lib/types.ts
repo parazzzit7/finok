@@ -11,90 +11,37 @@ export type AccountType =
   | "crypto_wallet"
   | "electronic_wallet"
   | "other"
-  // Legacy values remain readable while persisted state and backups migrate to v4.
+  // Legacy values remain readable while persisted state and backups migrate to v6.
   | "debit"
   | "credit"
   | "savings"
   | "investment";
 export type AccountPurpose = "everyday" | "salary" | "savings" | "emergency_fund" | "travel" | "business" | "bills" | "investment" | "custom";
 export type AccountSubtype = "salary_account" | "virtual_card" | "goal_savings" | "consumer_loan" | "mortgage" | "installment" | "other_debt" | "iis" | "investment_portfolio" | "other_investment" | "yoomoney" | "paypal" | "other_wallet";
-export type AccountKind = "asset" | "credit" | "installment" | "savings" | "investment" | "wallet" | "other";
-export type AccountFieldType = "text" | "number" | "money" | "percentage" | "date" | "boolean" | "select" | "recurrence";
-export type AccountFieldDefinition = {
+export type AccountBaseKind = "asset" | "credit_card" | "loan" | "installment" | "savings" | "deposit" | "investment" | "wallet" | "other";
+export type AccountCustomFieldType = "text" | "number" | "money" | "percentage" | "date" | "boolean" | "select";
+export type AccountCustomFieldDefinition = {
   id: string;
+  key: string;
   label: string;
-  type: AccountFieldType;
+  type: AccountCustomFieldType;
   required?: boolean;
-  defaultValue?: string | number | boolean;
-  options?: string[];
+  defaultValue?: unknown;
+  options?: Array<{value:string;label:string}>;
   validation?: { min?: number; max?: number; pattern?: string };
-  showWhen?: { fieldId: string; equals: string | number | boolean };
 };
 export type AccountTypeDefinition = {
   id: string;
   name: string;
   icon: string;
-  baseKind: AccountKind;
+  baseKind: AccountBaseKind;
   description?: string;
-  enabled: boolean;
-  custom: boolean;
-  order?: number;
-  fieldSchema?: AccountFieldDefinition[];
-};
-export type AccountTerms = {
-  creditLimit?: number;
-  annualInterestRate?: number;
-  paymentAccountId?: string;
-  statementDay?: number;
-  mandatoryPaymentDay?: number;
-  statementDate?: string;
-  mandatoryPaymentDate?: string;
-  minimumPayment?: number;
-  graceEnabled?: boolean;
-  gracePeriodDays?: number;
-  graceStartDate?: string;
-  graceEndDate?: string;
-  gracePurchases?: boolean;
-  graceCashWithdrawals?: boolean;
-  graceTransfers?: boolean;
-  notifyBeforeGraceDays?: number;
-  notifyOnGraceEnd?: boolean;
-  notifyBeforePaymentDays?: number;
-  cashFreeLimit?: number;
-  cashFreeLimitPeriod?: "day" | "month" | "billing_period";
-  cashRuleStartDate?: string;
-  cashRuleEndDate?: string;
-  cashOverLimitRate?: number;
-  cashOverLimitFee?: number;
-  cashThresholdNotification?: boolean;
-  installmentAmount?: number;
-  installmentTerm?: number;
-  installmentTermUnit?: "months" | "years";
-  installmentStartDate?: string;
-  installmentEndDate?: string;
-  installmentPayment?: number;
-  paymentFrequency?: "weekly" | "monthly" | "quarterly" | "yearly";
-  commission?: number;
-  interestAccrualPeriod?: "daily" | "monthly" | "yearly";
-  nextPaymentDate?: string;
-  savingsRateEffectiveFrom?: string;
-  savingsAccrualFrequency?: "daily" | "monthly" | "yearly";
-  savingsPayoutFrequency?: "monthly" | "quarterly" | "yearly";
-  savingsCapitalization?: boolean;
-  minimumBalance?: number;
-  interestPayoutAccountId?: string;
-  nextAccrualDate?: string;
-  comment?: string;
-};
-export type AccountTermsPatch = Partial<AccountTerms>;
-export type AccountTermsChange = {
-  id: string;
-  accountId: string;
-  effectiveFrom: string;
+  isSystem: boolean;
+  isEnabled: boolean;
+  sortOrder: number;
+  fieldSchema?: AccountCustomFieldDefinition[];
   createdAt: string;
-  patch: Partial<AccountTerms>;
-  source: "user" | "import" | "system";
-  cancelledAt?: string;
+  updatedAt: string;
 };
 export type ForecastRepeat = "once" | "weekly" | "monthly" | "yearly";
 export type FinancialProductType = "loan" | "deposit";
@@ -148,21 +95,15 @@ export type Account = {
   name: string;
   type: AccountType;
   /** Stable financial semantics. Legacy `type` remains for imports and backwards compatibility. */
-  baseKind?: AccountKind;
+  baseKind?: AccountBaseKind;
   accountTypeDefinitionId?: string;
   purpose?: AccountPurpose;
   subtype?: AccountSubtype;
   currency: string;
   initialBalance: number;
   icon: string;
-  creditLimit?: number;
-  annualInterestRate?: number;
-  gracePeriodDays?: number;
-  paymentDate?: string;
   comment?: string;
-  baseTerms?: AccountTerms;
-  termsChanges?: AccountTermsChange[];
-  customFieldValues?: Record<string, string | number | boolean>;
+  customFieldValues?: Record<string, unknown>;
   archived?: boolean;
   archivedAt?: string;
   importBatchId?: string;
@@ -420,7 +361,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2 | 3 | 4 | 5;
+  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6;
   dataMode?: "uninitialized" | "user" | "demo";
   onboardingCompleted?: boolean;
   accounts: Account[];

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyState, seedState } from "@/lib/seed";
-import { Account, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
@@ -17,15 +17,15 @@ import { DefaultImportCommitService } from "@/services/importCommitService";
 import { DefaultImportRollbackService } from "@/services/importRollbackService";
 import { SmartImportPreview } from "@/types/import";
 import { markPwaValueAchieved } from "@/lib/pwaInstall";
-import { legacyTypeForKind, migrateAccount, normalizeAccountTypeDefinitions } from "@/lib/accountTypes";
+import { canDeleteAccountTypeDefinition, changeAccountType, migrateAccount, normalizeAccountTypeDefinitions } from "@/lib/accountTypes";
 import { learnCategoryDecision, removeStaleCategoryLearning, updateLearnedCategoryIcon } from "@/services/categoryLearningService";
 import { hasProductTermsPatch, nonEmptyProductTermsPatch, validateProductTermsPatch } from "@/lib/productTerms";
-import { hasAccountTermsPatch, nonEmptyAccountTermsPatch, validateAccountTermsPatch } from "@/lib/accountTerms";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
 const SYNC_KEY_STORAGE = "finok-sync-key-v1";
 const LOCAL_BACKUPS_KEY = "finok-safety-backups-v1";
+const ACCOUNT_TYPES_V6_BACKUP_KEY = "finok-account-types-v6-safety-backup";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
 type SyncDocument = { state: FinanceState; updatedAt: number };
@@ -61,7 +61,7 @@ export function useFinance() {
       setSyncKey(configuredSyncKey);
       if (cancelled) return;
       if (!configuredSyncKey) {
-        if (localState) setState(normalizeState(localState));
+        if (localState) setState(normalizePersistedStateWithSafety(localState));
         updatedAt.current = localUpdatedAt;
         setReady(true);
         return;
@@ -73,15 +73,15 @@ export function useFinance() {
         if (cancelled) return;
         if (remote && remote.updatedAt >= localUpdatedAt) {
           updatedAt.current = remote.updatedAt;
-          setState(normalizeState(remote.state));
+          setState(normalizePersistedStateWithSafety(remote.state));
         } else if (localState) {
           updatedAt.current = localUpdatedAt;
-          setState(normalizeState(localState));
+          setState(normalizePersistedStateWithSafety(localState));
         }
         setSyncStatus("synced");
       } catch {
         if (cancelled) return;
-        if (localState) setState(normalizeState(localState));
+        if (localState) setState(normalizePersistedStateWithSafety(localState));
         updatedAt.current = localUpdatedAt;
         setSyncStatus("offline");
       } finally {
@@ -189,7 +189,7 @@ export function useFinance() {
       if (remote && remote.updatedAt > updatedAt.current) {
         updatedAt.current = remote.updatedAt;
         skipNextUpload.current = true;
-        setState(normalizeState(remote.state));
+        setState(normalizePersistedStateWithSafety(remote.state));
       } else {
         const timestamp = Date.now();
         const upload = await fetch("/api/sync", { method: "PUT", headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) }, body: JSON.stringify({ state: currentState.current, updatedAt: timestamp }) });
@@ -251,7 +251,7 @@ export function useFinance() {
         || currentState.current.products.some(product => product.accountId === id || product.termsChanges?.some(change => change.patch.accountId === id));
       if (linked) return { ok: false as const, error: "Валюта не изменена: у счёта есть операции или связанные финансовые продукты. Конвертация не выполняется автоматически." };
     }
-    setState(s => { const before=s.accounts.find(account=>account.id===id); const next=before?{...before,...patch,id}:undefined; return next?addAudit({...s,accounts:s.accounts.map(account=>account.id===id?next:account)},"account",id,"update",before,next,"Редактирование данных счёта"):s; });
+    setState(s => { const before=s.accounts.find(account=>account.id===id); const next=before?migrateAccount({...before,...patch,id}):undefined; return next?addAudit({...s,accounts:s.accounts.map(account=>account.id===id?next:account)},"account",id,"update",before,next,"Редактирование данных счёта"):s; });
     return { ok: true as const };
   };
 
@@ -279,35 +279,22 @@ export function useFinance() {
   };
 
   const setSimplifiedAccountTypes = (enabled:boolean) => setState(s=>({...s,simplifiedAccountTypes:enabled}));
-  const addAccountTypeDefinition = (input:Omit<AccountTypeDefinition,"id"|"custom"|"order">) => {
+  const addAccountTypeDefinition = (input:Omit<AccountTypeDefinition,"id"|"isSystem"|"sortOrder"|"createdAt"|"updatedAt">) => {
     const id=`custom:${crypto.randomUUID()}`;
-    setState(s=>({...s,accountTypeDefinitions:[...(s.accountTypeDefinitions??[]),{...input,id,custom:true,order:(s.accountTypeDefinitions??[]).length}]}));
+    const now=new Date().toISOString();
+    setState(s=>({...s,accountTypeDefinitions:[...(s.accountTypeDefinitions??[]),{...input,id,isSystem:false,sortOrder:(s.accountTypeDefinitions??[]).length,createdAt:now,updatedAt:now}]}));
     return id;
   };
-  const updateAccountTypeDefinition = (id:string,patch:Partial<Omit<AccountTypeDefinition,"id"|"custom">>) => setState(s=>{const current=(s.accountTypeDefinitions??[]).find(item=>item.id===id);if(!current)return s;if(patch.baseKind&&patch.baseKind!==current.baseKind&&s.accounts.some(account=>account.accountTypeDefinitionId===id))return s;return{...s,accountTypeDefinitions:(s.accountTypeDefinitions??[]).map(item=>item.id===id?{...item,...patch,id,custom:item.custom}:item)}});
-  const moveAccountTypeDefinition = (id:string,direction:-1|1) => setState(s=>{const definitions=[...(s.accountTypeDefinitions??[])].sort((a,b)=>(a.order??0)-(b.order??0));const index=definitions.findIndex(item=>item.id===id);const target=index+direction;if(index<0||target<0||target>=definitions.length)return s;[definitions[index],definitions[target]]=[definitions[target],definitions[index]];return{...s,accountTypeDefinitions:definitions.map((item,order)=>({...item,order}))}});
+  const updateAccountTypeDefinition = (id:string,patch:Partial<Omit<AccountTypeDefinition,"id"|"isSystem"|"createdAt">>) => setState(s=>{const current=(s.accountTypeDefinitions??[]).find(item=>item.id===id);if(!current)return s;if(patch.baseKind&&patch.baseKind!==current.baseKind&&s.accounts.some(account=>account.accountTypeDefinitionId===id))return s;return{...s,accountTypeDefinitions:(s.accountTypeDefinitions??[]).map(item=>item.id===id?{...item,...patch,id,isSystem:item.isSystem,createdAt:item.createdAt,updatedAt:new Date().toISOString()}:item)}});
+  const moveAccountTypeDefinition = (id:string,direction:-1|1) => setState(s=>{const definitions=[...(s.accountTypeDefinitions??[])].sort((a,b)=>a.sortOrder-b.sortOrder);const index=definitions.findIndex(item=>item.id===id);const target=index+direction;if(index<0||target<0||target>=definitions.length)return s;[definitions[index],definitions[target]]=[definitions[target],definitions[index]];return{...s,accountTypeDefinitions:definitions.map((item,sortOrder)=>({...item,sortOrder,updatedAt:new Date().toISOString()}))}});
+  const deleteAccountTypeDefinition = (id:string) => {const definition=currentState.current.accountTypeDefinitions?.find(item=>item.id===id);if(!definition)return{ok:false as const,usageCount:0,error:"Тип не найден"};const result=canDeleteAccountTypeDefinition(definition,currentState.current.accounts);if(!result.ok)return result;setState(s=>({...s,accountTypeDefinitions:(s.accountTypeDefinitions??[]).filter(item=>item.id!==id)}));return result};
   const reassignAccountTypeDefinition = (fromId:string,toId:string,confirmed=false) => {
     const count=currentState.current.accounts.filter(account=>account.accountTypeDefinitionId===fromId).length;
     if(!confirmed)return{ok:false as const,previewCount:count,error:"Требуется подтверждение переназначения"};
     const target=currentState.current.accountTypeDefinitions?.find(item=>item.id===toId);
     if(!target)return{ok:false as const,previewCount:count,error:"Тип назначения не найден"};
-    setState(s=>{const accounts=s.accounts.map(account=>account.accountTypeDefinitionId===fromId?migrateAccount({...account,accountTypeDefinitionId:toId,baseKind:target.baseKind,...legacyTypeForKind(target.baseKind,toId)}):account);return addAudit({...s,accounts},"accountTypeDefinition",fromId,"update",{fromId,count},{toId,count},"Массовое переназначение типов после preview и подтверждения")});
+    setState(s=>{const accounts=s.accounts.map(account=>account.accountTypeDefinitionId===fromId?changeAccountType(account,target):account);return addAudit({...s,accounts},"accountTypeDefinition",fromId,"update",{fromId,count},{toId,count},"Массовое переназначение типов после preview и подтверждения")});
     return{ok:true as const,previewCount:count};
-  };
-  const addAccountTermsChange = (accountId:string,effectiveFrom:string,patch:AccountTermsPatch,kindOverride?:Account["baseKind"]) => {
-    const account=currentState.current.accounts.find(item=>item.id===accountId);
-    if(!account)return{ok:false as const,error:"Счёт не найден"};
-    if(!hasAccountTermsPatch(patch))return{ok:false as const,error:"Нет изменённых условий"};
-    const validation=validateAccountTermsPatch(kindOverride??account.baseKind??"other",patch);if(!validation.ok)return validation;
-    for(const linkedId of [patch.paymentAccountId,patch.interestPayoutAccountId])if(linkedId&&!currentState.current.accounts.some(item=>item.id===linkedId))return{ok:false as const,error:"Связанный счёт не найден"};
-    const change:AccountTermsChange={id:crypto.randomUUID(),accountId,effectiveFrom,createdAt:new Date().toISOString(),patch:nonEmptyAccountTermsPatch(patch),source:"user"};
-    setState(s=>{const previous=s.accounts.find(item=>item.id===accountId);const next=previous?{...previous,termsChanges:[...(previous.termsChanges??[]),change]}:undefined;return next?addAudit({...s,accounts:s.accounts.map(item=>item.id===accountId?next:item)},"accountTermsChange",change.id,"create",undefined,change,"Изменение условий счёта"):s});
-    return{ok:true as const,change};
-  };
-  const cancelFutureAccountTermsChange = (accountId:string,changeId:string) => {
-    const today=new Date().toISOString().slice(0,10);const account=currentState.current.accounts.find(item=>item.id===accountId);const change=account?.termsChanges?.find(item=>item.id===changeId);
-    if(!change||change.effectiveFrom<=today||change.cancelledAt)return{ok:false as const,error:"Отменить можно только будущее изменение"};
-    const cancelledAt=new Date().toISOString();setState(s=>({...s,accounts:s.accounts.map(item=>item.id===accountId?{...item,termsChanges:(item.termsChanges??[]).map(entry=>entry.id===changeId?{...entry,cancelledAt}:entry)}:item)}));return{ok:true as const};
   };
 
   const addCategory = (category: Omit<Category, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...category,id,order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});return id};
@@ -570,7 +557,7 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
-  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:5,dataMode:"user",onboardingCompleted:true}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:6,dataMode:"user",onboardingCompleted:true}));
   const startDemoMode = () => setState(normalizeState(seedState));
   const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
@@ -598,9 +585,8 @@ export function useFinance() {
     addAccountTypeDefinition,
     updateAccountTypeDefinition,
     moveAccountTypeDefinition,
+    deleteAccountTypeDefinition,
     reassignAccountTypeDefinition,
-    addAccountTermsChange,
-    cancelFutureAccountTermsChange,
     addCategory,
     updateCategory,
     archiveCategory,
@@ -665,6 +651,18 @@ function isCalendarDate(value: string) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
+  if((state.stateSchemaVersion??0)<6&&typeof window!=="undefined"&&!localStorage.getItem(ACCOUNT_TYPES_V6_BACKUP_KEY)){
+    try{
+      const safety=createBackup(state);let previous:FinanceBackup[]=[];
+      const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;
+      localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));
+      localStorage.setItem(ACCOUNT_TYPES_V6_BACKUP_KEY,safety.exportedAt);
+    }catch(error){console.error("Не удалось создать safety backup перед миграцией типов счетов",error)}
+  }
+  return normalizeState(state);
+}
+
 function normalizeState(state: Partial<FinanceState>): FinanceState {
   const accounts = (state.accounts ?? []).map(account => migrateAccount({
     ...account,
@@ -674,7 +672,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 5,
+    stateSchemaVersion: 6,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
