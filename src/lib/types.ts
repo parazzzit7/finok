@@ -74,6 +74,11 @@ export type Account = {
   currency: string;
   initialBalance: number;
   icon: string;
+  creditLimit?: number;
+  annualInterestRate?: number;
+  gracePeriodDays?: number;
+  paymentDate?: string;
+  comment?: string;
   archived?: boolean;
   archivedAt?: string;
   importBatchId?: string;

@@ -146,6 +146,31 @@ test("форма операции сохраняет ширину, scroll и д�
   await expectOverlayReleased(page,initialScrollY);
 });
 
+test("новый счёт использует один scroll-body и сохраняется из доступного footer",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393","iphone-landscape","desktop-1440"].includes(testInfo.project.name),"Целевые размеры формы счёта");
+  if(testInfo.project.name.startsWith("desktop-")){await page.getByRole("navigation",{name:"Основная навигация"}).getByRole("button",{name:"Деньги",exact:true}).click();await expect(page.getByRole("heading",{name:"Деньги",exact:true})).toBeVisible()}else await go(page,"Деньги");
+  const opener=page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/});
+  const content=page.locator(".content"),backgroundBefore=await content.evaluate(node=>node.scrollTop);
+  await opener.click();
+  const sheet=page.locator(".account-form-sheet"),body=sheet.locator(".sheet-body"),footer=sheet.locator(".sheet-footer"),name=page.getByLabel(/Название/),balance=page.getByLabel("Начальный баланс"),cta=footer.getByRole("button",{name:"Создать счёт"});
+  await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
+  await expect(name).toHaveAttribute("type","text");await expect(name).toHaveAttribute("inputmode","text");
+  await expect(page.getByLabel("Кредитный лимит")).toHaveCount(0);await page.getByRole("button",{name:/Другой тип/}).click();await page.getByText("Кредитные средства",{exact:true}).click();await page.getByRole("button",{name:/Кредитная карта/}).click();await expect(page.getByLabel("Кредитный лимит")).toHaveAttribute("inputmode","decimal");await expect(page.getByLabel("Процентная ставка, %")).toHaveAttribute("inputmode","decimal");await expect(page.getByLabel("Дата платежа")).toHaveAttribute("type","date");await page.getByRole("button",{name:/Карта или счёт/}).click();await expect(page.getByLabel("Кредитный лимит")).toHaveCount(0);
+  await name.focus();await expect(name).toBeFocused();await name.fill("Мобильный счёт");
+  await expect(balance).toHaveAttribute("inputmode","decimal");
+  const keyboardHeight=await page.evaluate(()=>{const viewport=window.visualViewport!;const height=Math.max(220,window.innerHeight-220);Object.defineProperty(viewport,"height",{configurable:true,value:height});viewport.dispatchEvent(new Event("resize"));return height});
+  await balance.focus();await balance.fill("12500,50");await expectFieldVisible(balance,body);await expectSheetLayout(page,sheet);
+  const footerBox=await footer.boundingBox();expect((footerBox?.y??Infinity)+(footerBox?.height??0)).toBeLessThanOrEqual(keyboardHeight+1);
+  await body.evaluate(node=>node.scrollTo(0,node.scrollHeight));await expectClickable(cta,page);
+  await page.mouse.move(8,120);await page.mouse.wheel(0,500);expect(await content.evaluate(node=>node.scrollTop)).toBe(backgroundBefore);
+  await expect(page.locator("body")).toHaveCSS("position","fixed");await expect(page.locator(".content")).toHaveAttribute("inert","");
+  const widths=await sheet.evaluate(node=>({sheet:[node.scrollWidth,node.clientWidth],document:[document.documentElement.scrollWidth,document.documentElement.clientWidth]}));expect(widths.sheet[0]).toBeLessThanOrEqual(widths.sheet[1]);expect(widths.document[0]).toBeLessThanOrEqual(widths.document[1]);
+  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:window.innerHeight});viewport.dispatchEvent(new Event("resize"))});
+  await cta.click();await expect(sheet).toBeHidden();await expect(page.getByText("Мобильный счёт",{exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(async()=>{const request=indexedDB.open("finok-device-v1",1);const db=await new Promise<IDBDatabase>((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});const state=await new Promise<any>((resolve,reject)=>{const read=db.transaction("state","readonly").objectStore("state").get("finance-state");read.onsuccess=()=>resolve(read.result);read.onerror=()=>reject(read.error)});return state?.accounts?.some((account:{name:string})=>account.name==="Мобильный счёт")??false})).toBe(true);
+  await expect(opener).toBeFocused();
+});
+
 test("детали и редактирование операции используют один sheet без двойного scroll",async({page},testInfo)=>{
   test.skip(testInfo.project.name!=="iphone-393","Каноническая проверка деталей и редактирования");
   const initialScrollY=await page.evaluate(()=>window.scrollY);
