@@ -39,7 +39,7 @@ import { Account, AccountReconciliation, AuditEvent, Category, CategoryLearningR
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { CategoryMatcher } from "@/services/categoryMatcher";
-import { mergePendingOperation } from "@/services/pendingOperationService";
+import { draftFromPendingOperation, mergePendingOperation } from "@/services/pendingOperationService";
 import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
 import { commitPendingOperation } from "@/services/operationCommitService";
 import { parseWithAi } from "@/services/aiChatService";
@@ -59,6 +59,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import {MobileSheet} from "@/components/MobileSheet";
 import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
 import { CashCatIcon } from "@/components/CashCatIcon";
+import { OperationDrafts } from "@/components/OperationDrafts";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 type PrimaryTab="today"|"operations"|"plan"|"money"|"more";
@@ -197,6 +198,7 @@ export default function Home() {
   const transactionFilterCount = [transactionFrom, transactionTo, transactionAccountId !== "all", transactionCategoryId !== "all", transactionType !== "all", transactionMinAmount, transactionMaxAmount].filter(Boolean).length;
 
   const title = tab === "today" ? "Сегодня" : tab === "operations" ? "Операции" : tab === "plan" ? "План" : tab === "money" ? "Деньги" : "Ещё";
+  const draftAttentionCount=(finance.state.operationDrafts??[]).filter(item=>item.status!=="converted"&&item.status!=="discarded").length;
   const canQuickAddOperation=tab==="today"||tab==="operations";
 
   if (!finance.ready) return <main className="loading">Загрузка…</main>;
@@ -208,14 +210,14 @@ export default function Home() {
         <div className="brand"><WalletCards size={27} /> FinOK</div>
         <nav className="desktop-nav" aria-label="Основная навигация">
           <button className={tab === "today" ? "active" : ""} onClick={() => setTab("today")}><House /><span>Сегодня</span></button>
-          <button className={tab === "operations" ? "active" : ""} onClick={() => setTab("operations")}><List /><span>Операции</span></button>
+          <button className={tab === "operations" ? "active" : ""} onClick={() => setTab("operations")}><List /><span>Операции</span>{draftAttentionCount>0&&<em className="nav-attention" aria-hidden="true">{draftAttentionCount}</em>}</button>
           <button className={tab === "plan" ? "active" : ""} onClick={() => setTab("plan")}><CalendarClock /><span>План</span></button>
           <button className={tab === "money" ? "active" : ""} onClick={() => setTab("money")}><WalletCards /><span>Деньги</span></button>
           <button className={tab === "more" ? "active" : ""} onClick={() => setTab("more")}><CashCatIcon className="cash-cat-icon" style={{color:tab==="more"?"var(--accent)":"#aeb2c0"}}/><span>Помощник</span></button>
         </nav>
         <nav className="mobile-nav" aria-label="Основная мобильная навигация">
           <button className={tab === "today" ? "active" : ""} onClick={() => setTab("today")}><House /><span>Сегодня</span></button>
-          <button className={tab === "operations" ? "active" : ""} onClick={() => setTab("operations")}><List /><span>Операции</span></button>
+          <button className={tab === "operations" ? "active" : ""} onClick={() => setTab("operations")}><List /><span>Операции</span>{draftAttentionCount>0&&<em className="nav-attention" aria-hidden="true">{draftAttentionCount}</em>}</button>
           <button className={tab === "plan" ? "active" : ""} onClick={() => setTab("plan")}><CalendarClock /><span>План</span></button>
           <button className={tab === "money" ? "active" : ""} onClick={() => setTab("money")}><WalletCards /><span>Деньги</span></button>
           <button className={tab === "more" ? "active" : ""} onClick={() => setTab("more")}><CashCatIcon className="cash-cat-icon" style={{color:tab==="more"?"var(--accent)":"#aeb2c0"}}/><span>Помощник</span></button>
@@ -346,6 +348,7 @@ export default function Home() {
 
         {tab === "operations" && (
           <>
+            <OperationDrafts drafts={finance.state.operationDrafts??[]} accounts={finance.state.accounts} categories={finance.state.categories} transactions={finance.state.transactions} baseCurrency={finance.state.baseCurrency} reminderDays={finance.state.draftReminderDays??1} onUpdate={finance.updateOperationDraft} onDiscard={finance.discardOperationDraft} onConvert={finance.convertOperationDraft} onMerge={finance.mergeOperationDrafts} onReminder={finance.setDraftReminderDays}/>
             <div className="transaction-tools">
               <label className="transaction-search"><Search size={18}/><input type="search" value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="Поиск по названию, счёту или категории" aria-label="Поиск операций"/>{transactionSearch&&<button type="button" aria-label="Очистить поиск" onClick={()=>setTransactionSearch("")}><X size={16}/></button>}</label>
               <button
@@ -456,6 +459,7 @@ export default function Home() {
           initialType={quickTransaction?.type}
           initialEventId={initialEventId}
           onSubmit={finance.addTransaction}
+          onSaveDraft={finance.saveOperationDraft}
           onClose={() => {setShowTransactionForm(false);setQuickTransaction(null);setInitialEventId(undefined)}}
         />
       )}
@@ -1491,6 +1495,7 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
   const messages = finance.state.chatMessages ?? [];
   const setMessages = finance.setChatMessages;
   const [pendingOperation, setPendingOperation] = useState<PendingOperation | null>(null);
+  const [pendingDraftSource,setPendingDraftSource]=useState<"cash_chat"|"receipt">("cash_chat");
   const [pendingEntity,setPendingEntity]=useState<{command:ChatEntityCommand;resume?:PendingOperation}|null>(null);
   const [pendingBatch,setPendingBatch]=useState<Array<{operation:PendingOperation;confidence:Record<string,number>}>>([]);
   const [isUnderstanding,setIsUnderstanding]=useState(false);
@@ -1537,9 +1542,12 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
     if (!text || isUnderstanding) return;
 
     const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text, createdAt:new Date().toISOString() };
+    if(pendingOperation&&/^(сохранить|сохрани)( как)? черновик$/i.test(text)){
+      const id=finance.saveOperationDraft(draftFromPendingOperation(pendingOperation,pendingDraftSource,pendingOperation.fields.comment));setPendingOperation(null);setMessage("");setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Черновик сохранён. Он не влияет на баланс. Откройте «Операции → Требует уточнения», чтобы продолжить. ID: ${id}`}]);return;
+    }
     if(pendingEntity){setMessage("");if(/^(да|подтверждаю|создать|ок)$/i.test(text)){confirmEntity(pendingEntity,userMessage);return}if(/^(нет|отмена|отмени|не надо)$/i.test(text)){setPendingEntity(null);setPendingOperation(null);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:"Создание отменено. Зависимая операция не сохранена. Повторите или уточните ввод."}]);return}const correction=parseEntityCommand(text,{currency:finance.state.chatDefaults?.currency??finance.state.baseCurrency,accountId:finance.state.chatDefaults?.accountId,today:new Date().toISOString().slice(0,10)});if(correction){setPendingEntity({...pendingEntity,command:correction});setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Исправленное резюме:\n${commandSummary(correction)}\n\nПодтвердить создание?`}]);return}setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:"Ответьте «да», «нет» или повторите исправленную команду целиком."}]);return}
     const entityCommand=parseEntityCommand(text,{currency:finance.state.chatDefaults?.currency??finance.state.baseCurrency,accountId:finance.state.chatDefaults?.accountId,today:new Date().toISOString().slice(0,10)});if(entityCommand){setMessage("");setPendingEntity({command:entityCommand});setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`${commandSummary(entityCommand)}\n\nПодтвердить создание? Ничего ещё не сохранено.`}]);return}
-    const context = chatContext();
+    setPendingDraftSource("cash_chat");const context = chatContext();
     const localParsed = parseChatOperationMessage(text, pendingOperation, context);
     if(localParsed.action==="confirm_operation"||localParsed.action==="cancel_operation")return handleParsedOperation(localParsed,userMessage);
     const automaticRoute=chooseChatRoute(text,localParsed,pendingOperation);
@@ -1610,7 +1618,7 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
         status: nextOperation.status === "awaiting_confirmation" ? "success" : "error",
         text: nextOperation.status === "awaiting_confirmation"
           ? `${formatPendingOperationConfirmation(nextOperation, finance)}\n\nПодтвердить операцию?`
-          : `${formatPendingOperationSummary(nextOperation, finance)}\nНе хватает: ${formatMissingFields(nextOperation.missingFields)}.${source==="local"?"\nОблачный ИИ сейчас недоступен — можно дописать недостающие данные.":""}`
+          : `${formatPendingOperationSummary(nextOperation, finance)}\nНе хватает: ${formatMissingFields(nextOperation.missingFields)}.${source==="local"?"\nОблачный ИИ сейчас недоступен — можно дописать недостающие данные.":""}\nСохранить как черновик и уточнить позже?`
       }
     ]);
   }
@@ -1636,7 +1644,7 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
     const userMessage:ChatMessage={id:crypto.randomUUID(),author:"user",text:"📷 Чек на распознавание",createdAt:new Date().toISOString()};
     try{
       const tier=finance.state.aiSettings?.plan==="plus"?"premium":"economy";
-      const result=await parseReceipt(file,chatContext(),tier);
+      const result=await parseReceipt(file,chatContext(),tier);setPendingDraftSource("receipt");
       handleParsedOperation(resolveAiNames(result.operation,chatContext()),userMessage,tier);
     }catch(error){
       setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:error instanceof Error?error.message:"Не удалось распознать чек. Введите операцию текстом."}]);
@@ -1658,6 +1666,7 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
           </div>
         ))}
       </div>
+      {pendingOperation&&pendingOperation.status==="collecting_fields"&&<div className="chat-draft-action"><span>Можно продолжить здесь или вернуться к операции позже.</span><button type="button" className="small-button" onClick={()=>{finance.saveOperationDraft(draftFromPendingOperation(pendingOperation,pendingDraftSource,pendingOperation.fields.comment));setPendingOperation(null);setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"success",text:"Черновик сохранён в разделе «Требует уточнения» и не влияет на баланс."}])}}>Сохранить как черновик</button></div>}
       {pendingBatch.length>0&&<div className="chat-batch"><div className="panel-title"><div><h2>Распознанные операции</h2><small>Нажмите на поле, чтобы исправить его до сохранения</small></div><span>{pendingBatch.length}</span></div>{pendingBatch.map((item,index)=>{const fields=item.operation.fields;const account=finance.state.accounts.find(value=>value.id===fields.accountId);const category=finance.state.categories.find(value=>value.id===fields.categoryId);const confidenceValues=Object.values(item.confidence);const confidence=confidenceValues.length?Math.round(confidenceValues.reduce((sum,value)=>sum+value,0)/confidenceValues.length*100):50;return <div className="chat-operation-preview" key={item.operation.id}><div><strong>{index+1}. {chatOperationLabel(item.operation)}</strong><small>Уверенность {confidence}%</small></div><button onClick={()=>editBatchField(index,"amount",fields.amount??fields.totalAmount,pendingBatch,setPendingBatch)}>Сумма: {fields.amount??fields.totalAmount??"?"}</button><button onClick={()=>editBatchField(index,"operationDate",fields.operationDate,pendingBatch,setPendingBatch)}>Дата: {fields.operationDate??"?"}</button><button onClick={()=>editBatchChoice(index,"accountId",finance.state.accounts,pendingBatch,setPendingBatch)}>Счёт: {account?.name??"?"}</button><button onClick={()=>editBatchChoice(index,"categoryId",finance.state.categories.filter(value=>!value.archived),pendingBatch,setPendingBatch,(source,id)=>finance.learnCategoryMapping(source,id,"chat"))}>Категория: {category?.name??"?"}</button><small>{item.operation.missingFields.length?`Не хватает: ${formatMissingFields(item.operation.missingFields)}`:"Готово к сохранению"}</small></div>})}<div className="form-actions"><button className="small-button" onClick={()=>setPendingBatch([])}>Отмена</button><button className="primary-button" onClick={()=>{const results=pendingBatch.map(item=>commitPendingOperation(item.operation,{addTransaction:finance.addTransaction,addInvestmentAsset:finance.addInvestmentAsset,sellInvestmentAsset:finance.sellInvestmentAsset}));const successful=results.filter(item=>item.ok).length;setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:successful===results.length?"success":"error",text:`Сохранено операций: ${successful} из ${results.length}.`}]);setPendingBatch([])}}>Создать фактические операции</button></div></div>}
       <form className="chat-input" onSubmit={submit}>
         <input ref={messageInputRef}

@@ -257,6 +257,44 @@ export type NotificationPreferences = { enabled:boolean; daysBefore:number[]; on
 export type InAppNotification = { id:string; eventId:string; date:string; title:string; description?:string; severity:"info"|"warning"|"critical"; deduplicationKey:string; read:boolean };
 export type EventAccountingMode = "as_event"|"by_operations";
 
+export type OperationDraftSource = "manual"|"cash_chat"|"receipt"|"screenshot"|"import"|"system";
+export type OperationDraftType = "expense"|"income"|"transfer"|"reimbursement"|"investment"|"debt_payment";
+export type OperationDraftStatus = "incomplete"|"needs_review"|"ready"|"converted"|"discarded";
+export type DraftMissingField = "operationType"|"amount"|"currency"|"date"|"sourceAccountId"|"destinationAccountId"|"destinationAmount"|"exchangeRate"|"assetType"|"quantity"|"unitPrice";
+export type DraftWarning = { code:"possible_duplicate"|"missing_exchange_rate"|"low_confidence"|"data_conflict"|"import_ambiguity"; message:string; severity:"info"|"warning"|"critical" };
+export type OperationDraft = {
+  id:string;
+  source:OperationDraftSource;
+  operationType?:OperationDraftType;
+  status:OperationDraftStatus;
+  rawText?:string;
+  rawPayload?:unknown;
+  amount?:number;
+  currency?:string;
+  date?:string;
+  sourceAccountId?:string;
+  destinationAccountId?:string;
+  destinationAmount?:number;
+  destinationCurrency?:string;
+  /** Explicit conversion to the base currency. Never inferred as 1 for foreign currency. */
+  baseExchangeRate?:number;
+  destinationBaseExchangeRate?:number;
+  categoryId?:string;
+  merchant?:string;
+  description?:string;
+  assetType?:PortfolioAssetType;
+  quantity?:number;
+  unitPrice?:number;
+  sourceReference?:string;
+  importRowId?:string;
+  missingFields:DraftMissingField[];
+  warnings:DraftWarning[];
+  confidence?:{operationType?:number;amount?:number;account?:number;category?:number;date?:number};
+  createdAt:string;
+  updatedAt:string;
+  convertedOperationId?:string;
+};
+
 export type FinancialGoal = {
   id: string;
   name: string;
@@ -530,6 +568,8 @@ export type FinanceState = {
   reviewItems?: ReviewItem[];
   notificationPreferences?: NotificationPreferences;
   productNotificationPreferences?: Record<string,Partial<NotificationPreferences>>;
+  operationDrafts?: OperationDraft[];
+  draftReminderDays?: 1 | 3 | null;
 };
 
 export type ChatDefaults = {

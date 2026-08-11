@@ -3,6 +3,7 @@
 import { FormEvent, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Account, Category, UserFinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
+import type { OperationDraftInput } from "@/lib/operationDrafts";
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
 import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
@@ -42,10 +43,11 @@ type Props = {
     linkedExpenseId?: string;
     eventId?: string;
   }) => void;
+  onSaveDraft?: (draft:OperationDraftInput)=>string;
   onClose: () => void;
 };
 
-export function TransactionForm({ accounts, categories, transactions, events, initialTransaction, initialAccountId, initialType: requestedType, initialEventId, onSubmit, onClose }: Props) {
+export function TransactionForm({ accounts, categories, transactions, events, initialTransaction, initialAccountId, initialType: requestedType, initialEventId, onSubmit, onSaveDraft, onClose }: Props) {
   const submittingRef=useRef(false);
   const [isSubmitting,setIsSubmitting]=useState(false);
   const preferredAccount = accounts.find(account => account.id === initialAccountId) ?? accounts[0];
@@ -89,11 +91,14 @@ export function TransactionForm({ accounts, categories, transactions, events, in
   const [linkedExpenseId,setLinkedExpenseId]=useState(initialTransaction?.linkedExpenseId??reimbursableExpenses[0]?.id??"");
   const [eventId,setEventId]=useState(initialTransaction?.eventId??initialEventId??"");
   const [showAdvanced,setShowAdvanced]=useState(Boolean(initialEventId||initialTransaction?.comment||initialTransaction?.title||initialTransaction?.eventId||initialTransaction?.linkedExpenseId));
+  const [showDraftPrompt,setShowDraftPrompt]=useState(false);
   const linkedExpense=transactions.find(tx=>tx.id===linkedExpenseId);
   const reimbursementLimit=linkedExpense?remainingExpenseAmount(linkedExpense,transactions.filter(tx=>tx.id!==initialTransaction?.id)):0;
   const formStateSignature=JSON.stringify({type,parts,destinationPart,transferRate,categoryId,title,date,comment,linkedExpenseId,eventId});
   const initialFormStateSignature=useRef(formStateSignature);
-  const requestClose=useUnsavedForm(formStateSignature!==initialFormStateSignature.current,onClose);
+  const dirty=formStateSignature!==initialFormStateSignature.current;
+  const legacyRequestClose=useUnsavedForm(Boolean(initialTransaction)&&dirty,onClose);
+  const requestClose=()=>{if(initialTransaction)return legacyRequestClose();if(dirty&&onSaveDraft){setShowDraftPrompt(true);return false}onClose();return true};
 
   const filteredCategories = useMemo(
     () => categories.filter(c => c.type === (type === "reimbursement" ? "expense" : type) && !c.archived),
@@ -166,11 +171,16 @@ export function TransactionForm({ accounts, categories, transactions, events, in
     setDestinationPart(item => ({ ...item, direction: "in" }));
   }
 
+  function saveAsDraft(){
+    const first=parts[0],sourceAccount=accounts.find(item=>item.id===first?.accountId),destinationAccount=accounts.find(item=>item.id===destinationPart.accountId);const income=type==="income"||type==="reimbursement";
+    onSaveDraft?.({source:"manual",operationType:type==="reimbursement"?"reimbursement":type,amount:parsePositiveNumber(first?.amount??""),currency:first?.currency||sourceAccount?.currency,date,sourceAccountId:income?undefined:first?.accountId,destinationAccountId:income?first?.accountId:type==="transfer"?destinationPart.accountId:undefined,destinationAmount:type==="transfer"?parsePositiveNumber(destinationPart.amount):undefined,destinationCurrency:type==="transfer"?destinationAccount?.currency:undefined,baseExchangeRate:first?.currency==="RUB"?1:parsePositiveNumber(first?.sourceRate??""),destinationBaseExchangeRate:destinationAccount?.currency==="RUB"?1:parsePositiveNumber(destinationPart.sourceRate),categoryId:categoryId||undefined,merchant:title.trim()||undefined,description:comment.trim()||undefined,rawPayload:{eventId:eventId||undefined,linkedExpenseId:type==="reimbursement"?linkedExpenseId||undefined:undefined}});setShowDraftPrompt(false);onClose();
+  }
+
   const visibleParts = type === "transfer" ? parts.slice(0, 1) : parts;
   const formId="transaction-form";
   const submitButton=<button className="primary stable-submit" type="submit" form={formId} aria-busy={isSubmitting} disabled={isSubmitting||!normalizedParts.length||baseAmount<=0||(type!=="transfer"&&type!=="reimbursement"&&!categoryId)||(type==="transfer"&&normalizedParts[0]?.accountId===normalizedParts[1]?.accountId)||(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit))}><span>{isSubmitting?"Сохраняем…":"Сохранить операцию"}</span></button>;
 
-  return (
+  return (<>
     <MobileSheet open title={initialTransaction ? "Редактировать операцию" : "Новая операция"} onClose={requestClose} formId={formId} onSubmit={submit} className="wide-form-sheet" footer={submitButton}>
 
         <MobileFormSection className="transaction-primary-section">
@@ -247,7 +257,8 @@ export function TransactionForm({ accounts, categories, transactions, events, in
         {normalizedParts.length>0&&baseAmount>0&&<div className="operation-preview"><b>Перед сохранением</b>{type==="transfer"?<><span>Со счёта «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» будет списано {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span><span>На счёт «{accounts.find(account=>account.id===normalizedParts[1]?.accountId)?.name}» поступит {formatMoney(normalizedParts[1]?.amount??0,normalizedParts[1]?.currency)}.</span></>:<span>{type==="income"||type==="reimbursement"?"На счёт":"Со счёта"} «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» {type==="income"||type==="reimbursement"?"поступит":"будет списано"} {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span>}</div>}
 
     </MobileSheet>
-  );
+    {showDraftPrompt&&<MobileSheet open title="Сохранить как черновик?" description="Незавершённые данные не попадут в баланс" onClose={()=>setShowDraftPrompt(false)} className="draft-close-sheet" footer={<div className="draft-close-actions"><button type="button" className="delete" onClick={()=>{setShowDraftPrompt(false);onClose()}}>Удалить</button><button type="button" className="primary" onClick={saveAsDraft}>Сохранить</button></div>}><p>Можно сохранить введённые данные и уточнить обязательные поля позже в разделе «Операции».</p><button type="button" className="small-button" onClick={()=>setShowDraftPrompt(false)}>Продолжить редактирование</button></MobileSheet>}
+  </>);
 }
 
 function PartFields({

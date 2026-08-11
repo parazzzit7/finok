@@ -15,7 +15,7 @@ export const defaultCategories: FinanceState["categories"] = [
 ];
 
 export const emptyState: FinanceState = {
-  stateSchemaVersion: 7,
+  stateSchemaVersion: 8,
   dataMode: "uninitialized",
   onboardingCompleted: false,
   accounts: [],
@@ -50,11 +50,13 @@ export const emptyState: FinanceState = {
   ,reviewItems: []
   ,notificationPreferences: {enabled:true,daysBefore:[1,3],onDueDate:true,onOverdue:true,onRateChange:true,onGraceEnd:true,onLimitThreshold:true,onInsufficientFunds:true}
   ,productNotificationPreferences: {}
+  ,operationDrafts: []
+  ,draftReminderDays: 1
 };
 
 /** Isolated sample workspace. It is never merged into user data. */
 export const seedState: FinanceState = {
-  stateSchemaVersion: 7,
+  stateSchemaVersion: 8,
   dataMode: "demo",
   onboardingCompleted: true,
   accounts: [
@@ -129,4 +131,6 @@ export const seedState: FinanceState = {
   ,importBatches:[]
   ,localPatterns:[]
   ,aiSettings:{plan:"free",localPatternLearning:true,cloudProcessingConsent:false}
+  ,operationDrafts: []
+  ,draftReminderDays: 1
 };

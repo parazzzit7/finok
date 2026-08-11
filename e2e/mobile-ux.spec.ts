@@ -146,9 +146,12 @@ test.describe("daily mobile flows",()=>{
 
   test("защищает несохранённую форму",async({page})=>{
     await quickOperation(page,"Добавить расход");await page.locator(".amount-first input").fill("123");
-    page.once("dialog",dialog=>dialog.dismiss());await page.getByRole("button",{name:"Закрыть форму"}).click();
+    await page.getByRole("button",{name:"Закрыть форму"}).click();
+    await expect(page.getByRole("heading",{name:"Сохранить как черновик?"})).toBeVisible();
+    await page.getByRole("button",{name:"Продолжить редактирование"}).click();
     await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
-    page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Закрыть форму"}).click();
+    await page.getByRole("button",{name:"Закрыть форму"}).click();
+    await page.getByRole("button",{name:"Удалить",exact:true}).click();
     await expect(page.getByRole("heading",{name:"Новая операция"})).toBeHidden();
   });
 

@@ -142,7 +142,9 @@ test("форма операции сохраняет ширину, scroll и д�
   await expectFieldVisible(comment,body);await expectSheetLayout(page,sheet);await expectClickable(save,page);
   if(["iphone-390","iphone-393","iphone-landscape"].includes(testInfo.project.name))await page.screenshot({path:`artifacts/mobile-regression-2026-08-10/transaction-${testInfo.project.name}-keyboard-accordion.png`,fullPage:false});
   await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:window.innerHeight});viewport.dispatchEvent(new Event("resize"))});
-  page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Закрыть форму"}).click();
+  await page.getByRole("button",{name:"Закрыть форму"}).click();
+  await expect(page.getByRole("heading",{name:"Сохранить как черновик?"})).toBeVisible();
+  await page.getByRole("button",{name:"Удалить",exact:true}).click();
   await expectOverlayReleased(page,initialScrollY);
 });
 
