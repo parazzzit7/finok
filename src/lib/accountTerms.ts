@@ -4,15 +4,15 @@ const TERM_KEYS: Array<keyof AccountTerms> = [
   "annualRate", "interestFrequency", "capitalization", "creditLimit", "paymentAccountId",
   "paymentDate", "nextPaymentDate", "minimumPayment", "minimumBalance",
   "interestPayoutAccountId", "startDate", "endDate", "note", "creditCard",
-  "gracePeriodRules", "withdrawalLimitRules", "loan", "installment", "creditStatus", "closedAt"
+  "gracePeriodRules", "withdrawalLimitRules", "loan", "installment", "creditStatus", "closedAt", "deposit", "savings"
 ];
 
 const KIND_FIELDS: Record<AccountBaseKind, Array<keyof AccountTerms>> = {
   asset: [], credit_card: ["annualRate","creditLimit","paymentAccountId","paymentDate","minimumPayment","note","creditCard","gracePeriodRules","withdrawalLimitRules","creditStatus","closedAt"],
   loan: ["annualRate","paymentAccountId","nextPaymentDate","minimumPayment","startDate","endDate","note","loan","creditStatus","closedAt"],
   installment: ["annualRate","paymentAccountId","nextPaymentDate","minimumPayment","startDate","endDate","note","installment","creditStatus","closedAt"],
-  savings: ["annualRate","interestFrequency","capitalization","minimumBalance","interestPayoutAccountId","startDate","note"],
-  deposit: ["annualRate","interestFrequency","capitalization","interestPayoutAccountId","startDate","endDate","note"],
+  savings: ["annualRate","interestFrequency","capitalization","minimumBalance","interestPayoutAccountId","startDate","note","savings"],
+  deposit: ["annualRate","interestFrequency","capitalization","interestPayoutAccountId","startDate","endDate","note","deposit"],
   investment: [], wallet: [], other: []
 };
 
@@ -55,6 +55,7 @@ export function validateAccountTermsPatch(kind: AccountBaseKind, baseTerms: Acco
   if(patch.creditCard){const terms=patch.creditCard;if([terms.creditLimit,terms.annualRate,terms.minimumPaymentAmount,terms.minimumPaymentPercent].some(value=>value!==undefined&&(!Number.isFinite(value)||value<0)))return "Условия кредитной карты не могут быть отрицательными";if([terms.statementDay,terms.paymentDueDay].some(value=>value!==undefined&&(!Number.isInteger(value)||value<1||value>31)))return "День расчётного периода и платежа — от 1 до 31";}
   if(patch.loan){const terms=patch.loan;if([terms.principal,terms.annualRate,terms.plannedPaymentAmount].some(value=>value!==undefined&&(!Number.isFinite(value)||value<0)))return "Условия кредита не могут быть отрицательными";if(terms.termMonths!==undefined&&(!Number.isInteger(terms.termMonths)||terms.termMonths<1))return "Срок кредита укажите целым числом месяцев";}
   if(patch.installment){const terms=patch.installment;if([terms.originalAmount,terms.plannedPaymentAmount,terms.commissionFixed,terms.commissionPercent,terms.annualRate].some(value=>value!==undefined&&(!Number.isFinite(value)||value<0)))return "Условия рассрочки не могут быть отрицательными";if(terms.termCount!==undefined&&(!Number.isInteger(terms.termCount)||terms.termCount<1))return "Срок рассрочки укажите целым числом";}
+  for(const terms of [patch.deposit,patch.savings])if(terms&&([terms.annualRate,terms.minimumBalance].some(value=>value!==undefined&&(!Number.isFinite(value)||value<0))||terms.tiers?.some(tier=>tier.fromAmount<0||(tier.toAmount!==undefined&&tier.toAmount<tier.fromAmount)||tier.annualRate<0)))return "Проверьте ставку, минимальный остаток и ступени";
   if(patch.gracePeriodRules?.some(rule=>!rule.id||!isCalendarDate(rule.effectiveFrom)||(rule.effectiveTo!==undefined&&!isCalendarDate(rule.effectiveTo))||(rule.durationDays!==undefined&&rule.durationDays<0)))return "Проверьте правила льготного периода";
   if(patch.withdrawalLimitRules?.some(rule=>!isCalendarDate(rule.effectiveFrom)||(rule.effectiveTo!==undefined&&!isCalendarDate(rule.effectiveTo))||rule.limitAmount<0||(rule.excessAnnualRate??0)<0||(rule.excessFeeFixed??0)<0||(rule.excessFeePercent??0)<0))return "Проверьте лимит снятия наличных";
   const start=clear.includes("startDate")?undefined:patch.startDate??baseTerms.startDate;
@@ -65,7 +66,7 @@ export function validateAccountTermsPatch(kind: AccountBaseKind, baseTerms: Acco
 }
 
 export function accountTermsChangeSummary(before: AccountTerms, after: AccountTerms) {
-  const labels: Record<keyof AccountTerms,string>={annualRate:"ставка",interestFrequency:"начисление",capitalization:"капитализация",creditLimit:"кредитный лимит",paymentAccountId:"счёт оплаты",paymentDate:"дата платежа",nextPaymentDate:"следующий платёж",minimumPayment:"минимальный платёж",minimumBalance:"минимальный остаток",interestPayoutAccountId:"счёт выплаты процентов",startDate:"дата начала",endDate:"дата окончания",note:"примечание",creditCard:"условия карты",gracePeriodRules:"льготный период",withdrawalLimitRules:"лимит снятия",loan:"условия кредита",installment:"условия рассрочки",creditStatus:"статус",closedAt:"дата закрытия"};
+  const labels: Record<keyof AccountTerms,string>={annualRate:"ставка",interestFrequency:"начисление",capitalization:"капитализация",creditLimit:"кредитный лимит",paymentAccountId:"счёт оплаты",paymentDate:"дата платежа",nextPaymentDate:"следующий платёж",minimumPayment:"минимальный платёж",minimumBalance:"минимальный остаток",interestPayoutAccountId:"счёт выплаты процентов",startDate:"дата начала",endDate:"дата окончания",note:"примечание",creditCard:"условия карты",gracePeriodRules:"льготный период",withdrawalLimitRules:"лимит снятия",loan:"условия кредита",installment:"условия рассрочки",creditStatus:"статус",closedAt:"дата закрытия",deposit:"условия вклада",savings:"условия накопительного счёта"};
   return TERM_KEYS.filter(key=>before[key]!==after[key]).map(key=>({key,label:labels[key],before:formatTerm(key,before[key]),after:formatTerm(key,after[key])}));
 }
 

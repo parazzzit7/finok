@@ -104,6 +104,14 @@ export type InstallmentTerms = {
   paymentAccountId?: string;
 };
 export type CreditProductStatus = "active" | "frozen" | "closed" | "archived";
+export type InterestAccrualMethod = "daily_balance" | "minimum_monthly_balance" | "fixed_reference_date" | "reference_date_balance";
+export type InterestTier = { fromAmount: Money; toAmount?: Money; annualRate: number };
+export type InterestTierCalculationMode = "whole_balance" | "progressive";
+export type PromotionCondition = { minimumTopUp?: Money; minimumBalance?: Money; noWithdrawals?: boolean; requiredTurnover?: Money; manuallyConfirmed?: boolean };
+export type PromotionalRateRule = { id:string; effectiveFrom:string; effectiveTo?:string; tiers?:InterestTier[]; annualRate?:number; condition?:PromotionCondition };
+export type DepositTerms = { principal?:Money; annualRate?:number; startDate?:string; endDate?:string; interestAccrualMethod?:"daily_balance"|"minimum_monthly_balance"|"fixed_reference_date"; interestAccrualFrequency?:"daily"|"monthly"|"at_maturity"; payoutFrequency?:"monthly"|"quarterly"|"at_maturity"; capitalization?:boolean; topUpAllowed?:boolean; withdrawalAllowed?:boolean; sourceAccountId?:string; interestPayoutAccountId?:string; minimumBalance?:Money; tiers?:InterestTier[]; tierCalculationMode?:InterestTierCalculationMode; promotions?:PromotionalRateRule[] };
+export type SavingsTerms = { annualRate?:Money; rateEffectiveFrom?:string; accrualMethod?:"daily_balance"|"minimum_monthly_balance"|"reference_date_balance"; accrualFrequency?:"daily"|"monthly"; payoutFrequency?:"monthly"|"quarterly"; capitalization?:boolean; minimumBalance?:Money; interestPayoutAccountId?:string; nextAccrualDate?:string; tiers?:InterestTier[]; tierCalculationMode?:InterestTierCalculationMode; promotions?:PromotionalRateRule[] };
+export type InterestAccrual = { id:string; accountId:string; periodStart:string; periodEnd:string; rate:number; baseAmount:Money; calculatedAmount:Money; status:"planned"|"confirmed"|"paid"|"adjusted"; linkedTransactionId?:string; termsVersionId?:string };
 export type PlannedPayment = {
   id: string;
   accountId: string;
@@ -136,6 +144,8 @@ export type AccountTerms = {
   installment?: InstallmentTerms;
   creditStatus?: CreditProductStatus;
   closedAt?: string;
+  deposit?: DepositTerms;
+  savings?: SavingsTerms;
 };
 export type AccountTermsPatch = Partial<AccountTerms>;
 export type AccountTermsChangeStatus = "active" | "scheduled" | "cancelled";
@@ -293,6 +303,7 @@ export type Transaction = {
   /** Set explicitly by the user/importer; never inferred from arbitrary expenses. */
   cashWithdrawal?: boolean;
   plannedPaymentId?: string;
+  interestAccrualId?: string;
 };
 
 export type TransactionRevision = {
