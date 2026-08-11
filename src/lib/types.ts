@@ -43,6 +43,77 @@ export type AccountTypeDefinition = {
   createdAt: string;
   updatedAt: string;
 };
+/** Monetary values are expressed in the owning account's currency. */
+export type Money = number;
+export type CreditCardTerms = {
+  creditLimit?: Money;
+  annualRate?: number;
+  minimumPaymentAmount?: Money;
+  minimumPaymentPercent?: number;
+  statementDay?: number;
+  paymentDueDay?: number;
+  paymentAccountId?: string;
+};
+export type GracePeriodRule = {
+  id: string;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  durationDays?: number;
+  startDate?: string;
+  endDate?: string;
+  appliesToPurchases: boolean;
+  appliesToTransfers: boolean;
+  appliesToCashWithdrawals: boolean;
+  reminderDaysBefore?: number[];
+};
+export type WithdrawalLimitRule = {
+  limitAmount: Money;
+  period: "day" | "month" | "statement_period";
+  effectiveFrom: string;
+  effectiveTo?: string;
+  excessAnnualRate?: number;
+  excessFeeFixed?: Money;
+  excessFeePercent?: number;
+  warningThresholdPercent?: number;
+};
+export type LoanTerms = {
+  principal?: Money;
+  annualRate?: number;
+  startDate?: string;
+  endDate?: string;
+  termMonths?: number;
+  paymentType?: "annuity" | "differentiated" | "manual";
+  paymentFrequency?: "monthly" | "weekly" | "custom";
+  plannedPaymentAmount?: Money;
+  firstPaymentDate?: string;
+  paymentAccountId?: string;
+};
+export type InstallmentTerms = {
+  originalAmount?: Money;
+  startDate?: string;
+  endDate?: string;
+  termCount?: number;
+  termUnit?: "month" | "week";
+  plannedPaymentAmount?: Money;
+  paymentFrequency?: "monthly" | "weekly";
+  commissionFixed?: Money;
+  commissionPercent?: number;
+  annualRate?: number;
+  interestAccrualPeriod?: "daily" | "monthly";
+  nextPaymentDate?: string;
+  paymentAccountId?: string;
+};
+export type CreditProductStatus = "active" | "frozen" | "closed" | "archived";
+export type PlannedPayment = {
+  id: string;
+  accountId: string;
+  dueDate: string;
+  plannedAmount: Money;
+  paidAmount: Money;
+  linkedTransactionIds: string[];
+  status: "planned" | "partial" | "paid" | "overdue" | "cancelled";
+  generatedFromTermsVersion?: string;
+};
 /** Contractual account settings only. Identity, balance and type remain outside temporal patches. */
 export type AccountTerms = {
   annualRate?: number;
@@ -58,6 +129,13 @@ export type AccountTerms = {
   startDate?: string;
   endDate?: string;
   note?: string;
+  creditCard?: CreditCardTerms;
+  gracePeriodRules?: GracePeriodRule[];
+  withdrawalLimitRules?: WithdrawalLimitRule[];
+  loan?: LoanTerms;
+  installment?: InstallmentTerms;
+  creditStatus?: CreditProductStatus;
+  closedAt?: string;
 };
 export type AccountTermsPatch = Partial<AccountTerms>;
 export type AccountTermsChangeStatus = "active" | "scheduled" | "cancelled";
@@ -212,6 +290,9 @@ export type Transaction = {
   sourceRecordIndex?: number;
   legacyCounterparty?: string;
   importBatchId?: string;
+  /** Set explicitly by the user/importer; never inferred from arbitrary expenses. */
+  cashWithdrawal?: boolean;
+  plannedPaymentId?: string;
 };
 
 export type TransactionRevision = {
@@ -397,7 +478,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7;
+  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   dataMode?: "uninitialized" | "user" | "demo";
   onboardingCompleted?: boolean;
   accounts: Account[];

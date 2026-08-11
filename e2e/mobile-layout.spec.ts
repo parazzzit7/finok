@@ -156,7 +156,7 @@ test("новый счёт использует один scroll-body и сохр�
   await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
   await expect(name).toHaveAttribute("type","text");await expect(name).toHaveAttribute("inputmode","text");
   for(const type of ["Дебетовый счёт","Накопительный счёт","Кредитная карта","Кредит","Рассрочка","Вклад","Инвестиционный счёт","Электронный кошелёк","Другой тип"]){const option=sheet.getByRole("radio",{name:type,exact:true});await option.click();await expect(option).toHaveAttribute("aria-checked","true")}
-  await expect(page.getByTestId("custom-type-picker")).toBeVisible();await page.getByRole("radio",{name:"Кредитная карта",exact:true}).click();await expect(page.getByLabel("Кредитный лимит")).toHaveCount(0);await page.getByRole("radio",{name:"Дебетовый счёт",exact:true}).click();
+  await expect(page.getByTestId("custom-type-picker")).toBeVisible();await page.getByRole("radio",{name:"Кредитная карта",exact:true}).click();await expect(page.getByLabel("Кредитный лимит")).toHaveAttribute("inputmode","decimal");await page.getByRole("radio",{name:"Дебетовый счёт",exact:true}).click();
   await name.focus();await expect(name).toBeFocused();await name.fill("Мобильный счёт");
   await expect(balance).toHaveAttribute("inputmode","decimal");
   const keyboardHeight=await page.evaluate(()=>{const viewport=window.visualViewport!;const height=Math.max(220,window.innerHeight-220);Object.defineProperty(viewport,"height",{configurable:true,value:height});viewport.dispatchEvent(new Event("resize"));return height});
@@ -276,4 +276,11 @@ test("desktop 1280 и 1440 сохраняют layout без переполнен
   await opener.click();
   await expect(page.locator(".product-sheet")).toBeVisible();expect((await page.locator(".product-sheet").boundingBox())?.width).toBeLessThanOrEqual(620);expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);
   await page.keyboard.press("Escape");await expect(page.locator(".product-sheet")).toBeHidden();await expect(opener).toBeFocused();
+});
+
+test("кредитная карта получает versioned условия без mobile overflow",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Кредитные условия на целевых размерах");
+  if(testInfo.project.name==="desktop-1440")await page.getByRole("navigation",{name:"Основная навигация"}).getByRole("button",{name:"Деньги",exact:true}).click();else await go(page,"Деньги");
+  await page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/}).click();let sheet=page.locator(".account-form-sheet");await sheet.getByRole("radio",{name:"Кредитная карта",exact:true}).click();await sheet.getByLabel(/Название/).fill("E2E кредитная карта");await sheet.getByLabel("Начальный баланс").fill("-1000");await sheet.getByLabel("Кредитный лимит").fill("50000");await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);await sheet.locator(".sheet-footer").getByRole("button",{name:"Создать счёт"}).click();
+  await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();await page.getByText("E2E кредитная карта",{exact:true}).click();await page.locator(".account-management > summary").click();await page.getByRole("button",{name:/Редактировать условия/}).click();sheet=page.locator(".account-terms-sheet");await sheet.getByText("Условия кредитной карты",{exact:false}).first().click();await sheet.getByLabel("Кредитный лимит").last().fill("60000");await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await expect(page.getByText("Доступный лимит",{exact:true})).toBeVisible();await expectNoPageOverflow(page);if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/credit-products-stage3-2026-08-11/iphone-393-credit-card.png",fullPage:false});
 });
