@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createBackup, mergeBackup, validateBackup } from "../src/lib/backup";
+import { backupToState, createBackup, mergeBackup, validateBackup } from "../src/lib/backup";
 import { seedState } from "../src/lib/seed";
 
 test("creates and validates a complete versioned backup", () => {
@@ -36,4 +36,5 @@ test("import rejects an unknown chat processing mode",()=>{const backup=JSON.par
 test("import rejects reimbursement without a linked expense",()=>{const backup=JSON.parse(JSON.stringify(createBackup(seedState)));backup.operations.push({id:"r",type:"reimbursement",amount:10,accountId:"cash",date:"2026-01-01",linkedExpenseId:"missing"});const result=validateBackup(backup);assert.equal(result.ok,false)});
 test("import rejects reimbursements above the original expense",()=>{const backup=JSON.parse(JSON.stringify(createBackup(seedState)));backup.operations.push({id:"r",type:"reimbursement",amount:999999,accountId:"cash",date:"2026-01-01",linkedExpenseId:"seed-2"});const result=validateBackup(backup);assert.equal(result.ok,false)});
 test("backup preserves events and their accounting mode",()=>{const state={...seedState,events:[{id:"event",name:"Отпуск",date:"2026-07-01",status:"archived" as const,createdAt:"2026-06-01T00:00:00Z"}],eventAccountingMode:"as_event" as const};const backup=createBackup(state);assert.equal(backup.events?.[0].name,"Отпуск");assert.equal(backup.settings.eventAccountingMode,"as_event")});
+test("backup preserves digest read markers and significance settings",()=>{const state={...seedState,lastDigestViewedAt:"2026-08-12T08:00:00.000Z",lastActiveAt:"2026-08-12T07:00:00.000Z",seenDigestItemIds:["digest:one"],changeDigestPreferences:{minimumAmount:9000,showRegularOperations:false,importantOnly:true,hiddenAccountIds:["cash"]}};const restored=backupToState(createBackup(state));assert.equal(restored.lastDigestViewedAt,state.lastDigestViewedAt);assert.deepEqual(restored.seenDigestItemIds,["digest:one"]);assert.deepEqual(restored.changeDigestPreferences,state.changeDigestPreferences)});
 test("import rejects operation linked to a missing event",()=>{const backup=JSON.parse(JSON.stringify(createBackup(seedState)));backup.operations[0].eventId="missing";const result=validateBackup(backup);assert.equal(result.ok,false)});

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyState, seedState } from "@/lib/seed";
-import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, NotificationPreferences, OperationDraft, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChangeDigestPreferences, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, NotificationPreferences, OperationDraft, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
@@ -24,6 +24,7 @@ import { hasAccountTermsPatch, nonEmptyAccountTermsPatch, normalizeAccountTermsC
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/financialNotifications";
 import { resolveReviewItems } from "@/lib/reviewQueue";
 import { convertDraftInState, createOperationDraft, normalizeOperationDraft, patchOperationDraft, type OperationDraftInput } from "@/lib/operationDrafts";
+import { DEFAULT_CHANGE_DIGEST_PREFERENCES } from "@/lib/changeDigest";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -31,6 +32,8 @@ const SYNC_KEY_STORAGE = "finok-sync-key-v1";
 const LOCAL_BACKUPS_KEY = "finok-safety-backups-v1";
 const ACCOUNT_TERMS_V7_BACKUP_KEY = "finok-account-terms-v7-safety-backup";
 const DRAFTS_V8_BACKUP_KEY = "finok-operation-drafts-v8-safety-backup";
+const DIGEST_V9_BACKUP_KEY = "finok-change-digest-v9-safety-backup";
+const LAST_ACTIVE_KEY = "finok-last-active-at-v1";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
 type SyncDocument = { state: FinanceState; updatedAt: number };
@@ -42,6 +45,7 @@ export function useFinance() {
   const [ready, setReady] = useState(false);
   const [syncKey, setSyncKey] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
+  const [digestSinceAt,setDigestSinceAt]=useState<string>();
   const updatedAt = useRef(0);
   const skipNextUpload = useRef(false);
   const pendingUpload = useRef(false);
@@ -51,6 +55,9 @@ export function useFinance() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      const sessionStartedAt=new Date().toISOString();
+      const previousActivity=localStorage.getItem(LAST_ACTIVE_KEY)??undefined;
+      const adoptState=(input:FinanceState)=>{const normalized=normalizePersistedStateWithSafety(input);setDigestSinceAt(normalized.lastDigestViewedAt??previousActivity??normalized.lastActiveAt??sessionStartedAt);setState({...normalized,lastActiveAt:sessionStartedAt});localStorage.setItem(LAST_ACTIVE_KEY,sessionStartedAt)};
       const legacyState = localStorage.getItem(STORAGE_KEY);
       const deviceState = await loadDeviceState();
       let localState = deviceState;
@@ -66,7 +73,7 @@ export function useFinance() {
       setSyncKey(configuredSyncKey);
       if (cancelled) return;
       if (!configuredSyncKey) {
-        if (localState) setState(normalizePersistedStateWithSafety(localState));
+        if (localState) adoptState(localState);else{setDigestSinceAt(sessionStartedAt);setState(current=>({...current,lastActiveAt:sessionStartedAt}));localStorage.setItem(LAST_ACTIVE_KEY,sessionStartedAt)}
         updatedAt.current = localUpdatedAt;
         setReady(true);
         return;
@@ -78,10 +85,12 @@ export function useFinance() {
         if (cancelled) return;
         if (remote && remote.updatedAt >= localUpdatedAt) {
           updatedAt.current = remote.updatedAt;
-          setState(normalizePersistedStateWithSafety(remote.state));
+          adoptState(remote.state);
         } else if (localState) {
           updatedAt.current = localUpdatedAt;
-          setState(normalizePersistedStateWithSafety(localState));
+          adoptState(localState);
+        } else {
+          setDigestSinceAt(sessionStartedAt);setState(current=>({...current,lastActiveAt:sessionStartedAt}));localStorage.setItem(LAST_ACTIVE_KEY,sessionStartedAt);
         }
         setSyncStatus("synced");
       } catch {
@@ -235,6 +244,9 @@ export function useFinance() {
     markPwaValueAchieved();return stableId;
   };
   const setDraftReminderDays=(value:1|3|null)=>setState(s=>({...s,draftReminderDays:value}));
+  const markChangeDigestItemsSeen=(ids:string[])=>setState(s=>({...s,seenDigestItemIds:[...new Set([...(s.seenDigestItemIds??[]),...ids])].slice(-2000)}));
+  const markChangeDigestViewed=(ids:string[])=>{const viewedAt=new Date().toISOString();setState(s=>({...s,lastDigestViewedAt:viewedAt,seenDigestItemIds:[...new Set([...(s.seenDigestItemIds??[]),...ids])].slice(-2000)}));setDigestSinceAt(viewedAt)};
+  const updateChangeDigestPreferences=(patch:Partial<ChangeDigestPreferences>)=>setState(s=>({...s,changeDigestPreferences:{...DEFAULT_CHANGE_DIGEST_PREFERENCES,...s.changeDigestPreferences,...patch,hiddenAccountIds:patch.hiddenAccountIds??s.changeDigestPreferences?.hiddenAccountIds??[]}}));
 
   const deleteTransaction = (id: string, reason = "Отмена пользователем") =>
     setState(s => {const previous=s.transactions.find(t=>t.id===id);if(previous?.type==="expense"&&reimbursedExpenseAmount(id,s.transactions)>0)return s;const next=previous?{...previous,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,transactions:s.transactions.map(t=>t.id===id?next:t)},"transaction",id,"cancel",previous,next,reason):s});
@@ -605,6 +617,8 @@ export function useFinance() {
       ,localPatterns: []
       ,categoryLearning: []
       ,operationDrafts: []
+      ,seenDigestItemIds: []
+      ,lastDigestViewedAt: undefined
     }));
   };
   const clearSelectedUserData=(kinds:UserDataKind[])=>setState(current=>clearUserData(current,kinds));
@@ -613,7 +627,7 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
-  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:7,dataMode:"user",onboardingCompleted:true}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:9,dataMode:"user",onboardingCompleted:true}));
   const startDemoMode = () => setState(normalizeState(seedState));
   const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
@@ -634,6 +648,10 @@ export function useFinance() {
     mergeOperationDrafts,
     convertOperationDraft,
     setDraftReminderDays,
+    markChangeDigestItemsSeen,
+    markChangeDigestViewed,
+    updateChangeDigestPreferences,
+    digestSinceAt,
     deleteTransaction,
     refundTransaction,
     updateTransaction,
@@ -731,6 +749,9 @@ function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
   if((state.stateSchemaVersion??0)<8&&typeof window!=="undefined"&&!localStorage.getItem(DRAFTS_V8_BACKUP_KEY)){
     try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(DRAFTS_V8_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией черновиков",error)}
   }
+  if((state.stateSchemaVersion??0)<9&&typeof window!=="undefined"&&!localStorage.getItem(DIGEST_V9_BACKUP_KEY)){
+    try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(DIGEST_V9_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией отчёта изменений",error)}
+  }
   return normalizeState(state);
 }
 
@@ -743,7 +764,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 8,
+    stateSchemaVersion: 9,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
@@ -785,8 +806,14 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     ,productNotificationPreferences:state.productNotificationPreferences??{}
     ,operationDrafts:(state.operationDrafts??[]).map(draft=>normalizeOperationDraft(draft,accounts,state.baseCurrency??"RUB"))
     ,draftReminderDays:state.draftReminderDays===3?3:state.draftReminderDays===null?null:1
+    ,lastDigestViewedAt:validIso(state.lastDigestViewedAt)?state.lastDigestViewedAt:undefined
+    ,lastActiveAt:validIso(state.lastActiveAt)?state.lastActiveAt:undefined
+    ,seenDigestItemIds:Array.isArray(state.seenDigestItemIds)?state.seenDigestItemIds.filter((value):value is string=>typeof value==="string").slice(-2000):[]
+    ,changeDigestPreferences:{...DEFAULT_CHANGE_DIGEST_PREFERENCES,...state.changeDigestPreferences,minimumAmount:Number.isFinite(state.changeDigestPreferences?.minimumAmount)?Math.max(0,state.changeDigestPreferences!.minimumAmount):DEFAULT_CHANGE_DIGEST_PREFERENCES.minimumAmount,hiddenAccountIds:(state.changeDigestPreferences?.hiddenAccountIds??[]).filter(id=>accounts.some(account=>account.id===id))}
   };
 }
+
+function validIso(value:unknown):value is string{return typeof value==="string"&&!Number.isNaN(Date.parse(value))}
 
 function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction {
   if (tx.parts?.length) {

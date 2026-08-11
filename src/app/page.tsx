@@ -60,6 +60,7 @@ import {MobileSheet} from "@/components/MobileSheet";
 import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
 import { CashCatIcon } from "@/components/CashCatIcon";
 import { OperationDrafts } from "@/components/OperationDrafts";
+import {ChangeDigest} from "@/components/ChangeDigest";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 type PrimaryTab="today"|"operations"|"plan"|"money"|"more";
@@ -200,6 +201,7 @@ export default function Home() {
   const title = tab === "today" ? "Сегодня" : tab === "operations" ? "Операции" : tab === "plan" ? "План" : tab === "money" ? "Деньги" : "Ещё";
   const draftAttentionCount=(finance.state.operationDrafts??[]).filter(item=>item.status!=="converted"&&item.status!=="discarded").length;
   const canQuickAddOperation=tab==="today"||tab==="operations";
+  const openDigestTarget=(url:string)=>{if(url.startsWith("#operations"))setTab("operations");else if(url.startsWith("#plan"))setTab("plan");else if(url.startsWith("#money"))setTab("money")};
 
   if (!finance.ready) return <main className="loading">Загрузка…</main>;
   if(finance.state.dataMode==="uninitialized"||!finance.state.onboardingCompleted)return <Onboarding finance={finance} onManual={()=>{finance.startUserMode();setShowAccountForm(true)}}/>;
@@ -239,6 +241,7 @@ export default function Home() {
 
         {tab === "today" && (
           <>
+            <ChangeDigest state={finance.state} balances={finance.balances} sinceAt={finance.digestSinceAt} onMarkSeen={finance.markChangeDigestItemsSeen} onMarkViewed={finance.markChangeDigestViewed} onPreferences={finance.updateChangeDigestPreferences} onNavigate={openDigestTarget}/>
             <TodayDashboard
               finance={finance}
               onOpenTransaction={(id)=>setSelectedTransactionId(id)}

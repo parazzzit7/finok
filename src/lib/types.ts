@@ -257,6 +257,10 @@ export type NotificationPreferences = { enabled:boolean; daysBefore:number[]; on
 export type InAppNotification = { id:string; eventId:string; date:string; title:string; description?:string; severity:"info"|"warning"|"critical"; deduplicationKey:string; read:boolean };
 export type EventAccountingMode = "as_event"|"by_operations";
 
+export type ChangeDigestType = "new_operations"|"balance_change"|"account_change"|"rate_change"|"payment_due"|"payment_overdue"|"grace_period"|"import_completed"|"drafts_pending"|"review_required"|"budget_deviation"|"subscription_detected"|"forecast_risk";
+export type ChangeDigestItem = { id:string; type:ChangeDigestType; entityId?:string; title:string; description:string; occurredAt:string; severity:"info"|"warning"|"critical"; amount?:number; currency?:string; actionUrl?:string; deduplicationKey:string };
+export type ChangeDigestPreferences = { minimumAmount:number; showRegularOperations:boolean; importantOnly:boolean; hiddenAccountIds:string[] };
+
 export type OperationDraftSource = "manual"|"cash_chat"|"receipt"|"screenshot"|"import"|"system";
 export type OperationDraftType = "expense"|"income"|"transfer"|"reimbursement"|"investment"|"debt_payment";
 export type OperationDraftStatus = "incomplete"|"needs_review"|"ready"|"converted"|"discarded";
@@ -532,7 +536,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   dataMode?: "uninitialized" | "user" | "demo";
   onboardingCompleted?: boolean;
   accounts: Account[];
@@ -570,6 +574,10 @@ export type FinanceState = {
   productNotificationPreferences?: Record<string,Partial<NotificationPreferences>>;
   operationDrafts?: OperationDraft[];
   draftReminderDays?: 1 | 3 | null;
+  lastDigestViewedAt?: string;
+  lastActiveAt?: string;
+  seenDigestItemIds?: string[];
+  changeDigestPreferences?: ChangeDigestPreferences;
 };
 
 export type ChatDefaults = {
