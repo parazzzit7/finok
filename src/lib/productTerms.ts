@@ -19,7 +19,7 @@ export function resolveProductTermsAtDate(
   date: string
 ): FinancialProduct {
   const applicable = changes
-    .filter(change => !change.cancelledAt && change.productId === product.id && change.effectiveFrom <= date)
+    .filter(change => change.status !== "cancelled" && !change.cancelledAt && change.productId === product.id && change.effectiveFrom <= date)
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   return applicable.reduce<FinancialProduct>((resolved, change) => ({ ...resolved, ...change.patch }), { ...product });
 }
@@ -59,3 +59,5 @@ export function productTermsChangeSummary(before: FinancialProduct, after: Finan
   ];
   return fields.filter(([key]) => before[key] !== after[key]).map(([key, label, format]) => ({ label, before: format(before[key]), after: format(after[key]) }));
 }
+
+export function productTermsDisplayStatus(change:ProductTermsChange,date:string){return change.status==="cancelled"||change.cancelledAt?"cancelled" as const:change.effectiveFrom>date?"scheduled" as const:"active" as const}

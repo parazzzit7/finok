@@ -1,4 +1,4 @@
-import type { Account, AccountBaseKind, AccountPurpose, AccountSubtype, AccountType, AccountTypeDefinition } from "./types";
+import type { Account, AccountBaseKind, AccountPurpose, AccountSubtype, AccountTerms, AccountTermsChange, AccountType, AccountTypeDefinition } from "./types";
 
 export type CanonicalAccountType = Exclude<AccountType,"debit"|"credit"|"savings"|"investment">;
 
@@ -106,7 +106,10 @@ export function migrateAccount(account:Account):Account {
   const purpose = account.purpose ?? (legacy==="savings"?"savings":legacy==="investment"?"investment":undefined);
   const baseKind = normalizeBaseKind(account.baseKind) ?? accountBaseKindFromLegacy(type,account.subtype);
   const accountTypeDefinitionId = OLD_DEFINITION_IDS[account.accountTypeDefinitionId ?? ""] ?? account.accountTypeDefinitionId ?? defaultDefinitionId(type,account.subtype);
-  return {...account,type,purpose,baseKind,accountTypeDefinitionId};
+  const rawAccount=account as Account & {annualInterestRate?:number;creditLimit?:number;paymentDate?:string;baseTerms?:AccountTerms;termsChanges?:AccountTermsChange[]};
+  const baseTerms=rawAccount.baseTerms??legacyAccountTerms(rawAccount);
+  const termsChanges=(rawAccount.termsChanges??[]).map(change=>({...change,status:change.status??((change as AccountTermsChange & {cancelledAt?:string}).cancelledAt?"cancelled":change.effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active")}));
+  return{...account,type,purpose,baseKind,accountTypeDefinitionId,baseTerms,termsChanges};
 }
 
 export function changeAccountType(account:Account,definition:AccountTypeDefinition):Account {
@@ -134,3 +137,4 @@ export function creditAccountBalancePresentation(balance:number){if(balance<0)re
 
 function system(id:string,name:string,icon:string,baseKind:AccountBaseKind,sortOrder:number,description?:string):AccountTypeDefinition{return{id,name,icon,baseKind,description,isSystem:true,isEnabled:true,sortOrder,createdAt:SYSTEM_CREATED_AT,updatedAt:SYSTEM_CREATED_AT}}
 function normalizeBaseKind(value:Account["baseKind"]|"credit"|undefined):AccountBaseKind|undefined{return value==="credit"?"credit_card":value}
+function legacyAccountTerms(account:{annualInterestRate?:number;creditLimit?:number;paymentDate?:string}):AccountTerms{return{...(account.annualInterestRate!==undefined?{annualRate:account.annualInterestRate}:{}),...(account.creditLimit!==undefined?{creditLimit:account.creditLimit}:{}),...(account.paymentDate?{paymentDate:account.paymentDate}:{})}}

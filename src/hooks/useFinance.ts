@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyState, seedState } from "@/lib/seed";
-import { Account, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
@@ -20,12 +20,13 @@ import { markPwaValueAchieved } from "@/lib/pwaInstall";
 import { canDeleteAccountTypeDefinition, changeAccountType, migrateAccount, normalizeAccountTypeDefinitions } from "@/lib/accountTypes";
 import { learnCategoryDecision, removeStaleCategoryLearning, updateLearnedCategoryIcon } from "@/services/categoryLearningService";
 import { hasProductTermsPatch, nonEmptyProductTermsPatch, validateProductTermsPatch } from "@/lib/productTerms";
+import { hasAccountTermsPatch, nonEmptyAccountTermsPatch, normalizeAccountTermsClear, validateAccountTermsPatch } from "@/lib/accountTerms";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
 const SYNC_KEY_STORAGE = "finok-sync-key-v1";
 const LOCAL_BACKUPS_KEY = "finok-safety-backups-v1";
-const ACCOUNT_TYPES_V6_BACKUP_KEY = "finok-account-types-v6-safety-backup";
+const ACCOUNT_TERMS_V7_BACKUP_KEY = "finok-account-terms-v7-safety-backup";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
 type SyncDocument = { state: FinanceState; updatedAt: number };
@@ -242,16 +243,20 @@ export function useFinance() {
 
   /** Keeps the account id and all ledger links. Currency changes are refused while any history is attached. */
   const updateAccount = (id: string, patch: Partial<Omit<Account, "id">>) => {
+    // Conditions are append-only temporal data. They are changed only through
+    // addAccountTermsChange/cancelFutureAccountTermsChange, never by the
+    // ordinary account form.
+    const { baseTerms: _baseTerms, termsChanges: _termsChanges, ...accountPatch } = patch;
     const previous = currentState.current.accounts.find(account => account.id === id);
     if (!previous) return { ok: false as const, error: "Счёт не найден" };
-    if (patch.currency && patch.currency !== previous.currency) {
+    if (accountPatch.currency && accountPatch.currency !== previous.currency) {
       const linked = currentState.current.transactions.some(tx => tx.accountId === id || tx.destinationAccountId === id || tx.parts?.some(part => part.accountId === id))
         || (currentState.current.adjustments ?? []).some(item => item.accountId === id)
         || (currentState.current.reconciliations ?? []).some(item => item.accountId === id)
         || currentState.current.products.some(product => product.accountId === id || product.termsChanges?.some(change => change.patch.accountId === id));
       if (linked) return { ok: false as const, error: "Валюта не изменена: у счёта есть операции или связанные финансовые продукты. Конвертация не выполняется автоматически." };
     }
-    setState(s => { const before=s.accounts.find(account=>account.id===id); const next=before?migrateAccount({...before,...patch,id}):undefined; return next?addAudit({...s,accounts:s.accounts.map(account=>account.id===id?next:account)},"account",id,"update",before,next,"Редактирование данных счёта"):s; });
+    setState(s => { const before=s.accounts.find(account=>account.id===id); const next=before?migrateAccount({...before,...accountPatch,id}):undefined; return next?addAudit({...s,accounts:s.accounts.map(account=>account.id===id?next:account)},"account",id,"update",before,next,"Редактирование данных счёта"):s; });
     return { ok: true as const };
   };
 
@@ -295,6 +300,32 @@ export function useFinance() {
     if(!target)return{ok:false as const,previewCount:count,error:"Тип назначения не найден"};
     setState(s=>{const accounts=s.accounts.map(account=>account.accountTypeDefinitionId===fromId?changeAccountType(account,target):account);return addAudit({...s,accounts},"accountTypeDefinition",fromId,"update",{fromId,count},{toId,count},"Массовое переназначение типов после preview и подтверждения")});
     return{ok:true as const,previewCount:count};
+  };
+  const addAccountTermsChange = (accountId:string,patch:AccountTermsPatch,effectiveFrom:string,clear:Array<keyof AccountTerms>=[],note?:string) => {
+    const account=currentState.current.accounts.find(item=>item.id===accountId);
+    if(!account||!isCalendarDate(effectiveFrom))return{ok:false as const,error:"Укажите корректную дату применения"};
+    const kind=account.baseKind??"other",clean=nonEmptyAccountTermsPatch(patch,kind),cleanClear=normalizeAccountTermsClear(clear,kind);
+    const error=validateAccountTermsPatch(kind,account.baseTerms??{},clean,cleanClear);if(error)return{ok:false as const,error};
+    for(const linkedId of [clean.paymentAccountId,clean.interestPayoutAccountId])if(linkedId&&!currentState.current.accounts.some(item=>item.id===linkedId))return{ok:false as const,error:"Выберите существующий связанный счёт"};
+    const today=new Date().toISOString().slice(0,10),created:AccountTermsChange={id:crypto.randomUUID(),accountId,effectiveFrom,createdAt:new Date().toISOString(),patch:clean,...(cleanClear.length?{clear:cleanClear}:{}),source:"user",status:effectiveFrom>today?"scheduled":"active",...(note?.trim()?{note:note.trim()}: {})};
+    setState(s=>{const before=s.accounts.find(item=>item.id===accountId),next=before?{...before,termsChanges:[...(before.termsChanges??[]),created]}:undefined;return next?addAudit({...s,accounts:s.accounts.map(item=>item.id===accountId?next:item)},"accountTermsChange",created.id,"create",undefined,created,"Изменение условий счёта"):s});
+    return{ok:true as const,change:created};
+  };
+  const cancelFutureAccountTermsChange=(accountId:string,changeId:string,today=new Date().toISOString().slice(0,10))=>{
+    const change=currentState.current.accounts.find(item=>item.id===accountId)?.termsChanges?.find(item=>item.id===changeId);
+    if(!change||change.status==="cancelled"||change.effectiveFrom<=today)return{ok:false as const,error:"Отменить можно только будущее изменение"};
+    setState(s=>{const before=s.accounts.find(item=>item.id===accountId),next=before?{...before,termsChanges:(before.termsChanges??[]).map(item=>item.id===changeId?{...item,status:"cancelled" as const,updatedAt:new Date().toISOString()}:item)}:undefined;return next?addAudit({...s,accounts:s.accounts.map(item=>item.id===accountId?next:item)},"accountTermsChange",changeId,"cancel",before,next,"Отмена будущего изменения условий"):s});
+    return{ok:true as const};
+  };
+  const updateFutureAccountTermsChange=(accountId:string,changeId:string,patch:AccountTermsPatch,effectiveFrom:string,clear:Array<keyof AccountTerms>=[],note?:string)=>{
+    const account=currentState.current.accounts.find(item=>item.id===accountId);const existing=account?.termsChanges?.find(item=>item.id===changeId),today=new Date().toISOString().slice(0,10);
+    if(!account||!existing||existing.status==="cancelled"||existing.effectiveFrom<=today)return{ok:false as const,error:"Изменить можно только будущее изменение"};
+    if(!isCalendarDate(effectiveFrom)||effectiveFrom<=today)return{ok:false as const,error:"Для запланированного изменения укажите будущую дату"};
+    const kind=account.baseKind??"other",clean=nonEmptyAccountTermsPatch(patch,kind),cleanClear=normalizeAccountTermsClear(clear,kind);
+    const error=validateAccountTermsPatch(kind,account.baseTerms??{},clean,cleanClear);if(error)return{ok:false as const,error};
+    for(const accountIdValue of [clean.paymentAccountId,clean.interestPayoutAccountId])if(accountIdValue&&!currentState.current.accounts.some(item=>item.id===accountIdValue))return{ok:false as const,error:"Выберите существующий связанный счёт"};
+    setState(s=>{const before=s.accounts.find(item=>item.id===accountId),next=before?{...before,termsChanges:(before.termsChanges??[]).map(item=>item.id===changeId?{...item,effectiveFrom,patch:clean,clear:cleanClear,status:"scheduled" as const,note,updatedAt:new Date().toISOString()}:item)}:undefined;return next?addAudit({...s,accounts:s.accounts.map(item=>item.id===accountId?next:item)},"accountTermsChange",changeId,"update",before,next,"Изменение запланированных условий счёта"):s});
+    return{ok:true as const};
   };
 
   const addCategory = (category: Omit<Category, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...category,id,order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});return id};
@@ -401,7 +432,7 @@ export function useFinance() {
     const error = validateProductTermsPatch(product, clean);
     if (error) return { ok: false as const, error };
     if (clean.accountId && !currentState.current.accounts.some(account => account.id === clean.accountId && account.currency === (clean.currency ?? product.currency))) return { ok: false as const, error: "Выберите существующий счёт в валюте продукта" };
-    const created: ProductTermsChange = { id: crypto.randomUUID(), productId, effectiveFrom, createdAt: new Date().toISOString(), patch: clean, source: "user" };
+    const created: ProductTermsChange = { id: crypto.randomUUID(), productId, effectiveFrom, createdAt: new Date().toISOString(), patch: clean, source: "user",status:effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active" };
     setState(s => { const before=s.products.find(item=>item.id===productId); const next=before?{...before,termsChanges:[...(before.termsChanges??[]),created]}:undefined; return next?addAudit({...s,products:s.products.map(item=>item.id===productId?next:item)},"product",productId,"update",before,next,"Изменение условий продукта"):s; });
     return { ok: true as const, change: created };
   };
@@ -409,7 +440,7 @@ export function useFinance() {
   const cancelFutureProductTermsChange = (productId: string, changeId: string, today = new Date().toISOString().slice(0, 10)) => {
     const product = currentState.current.products.find(item=>item.id===productId); const change=product?.termsChanges?.find(item=>item.id===changeId);
     if (!product || !change || change.effectiveFrom <= today || change.cancelledAt) return { ok: false as const, error: "Можно отменить только будущее изменение" };
-    setState(s=>{const before=s.products.find(item=>item.id===productId);const next=before?{...before,termsChanges:(before.termsChanges??[]).map(item=>item.id===changeId?{...item,cancelledAt:new Date().toISOString()}:item)}:undefined;return next?addAudit({...s,products:s.products.map(item=>item.id===productId?next:item)},"product",productId,"update",before,next,"Отмена будущего изменения условий"):s});
+    setState(s=>{const before=s.products.find(item=>item.id===productId);const next=before?{...before,termsChanges:(before.termsChanges??[]).map(item=>item.id===changeId?{...item,status:"cancelled" as const,cancelledAt:new Date().toISOString(),updatedAt:new Date().toISOString()}:item)}:undefined;return next?addAudit({...s,products:s.products.map(item=>item.id===productId?next:item)},"product",productId,"update",before,next,"Отмена будущего изменения условий"):s});
     return { ok: true as const };
   };
 
@@ -557,7 +588,7 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
-  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:6,dataMode:"user",onboardingCompleted:true}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:7,dataMode:"user",onboardingCompleted:true}));
   const startDemoMode = () => setState(normalizeState(seedState));
   const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
@@ -587,6 +618,9 @@ export function useFinance() {
     moveAccountTypeDefinition,
     deleteAccountTypeDefinition,
     reassignAccountTypeDefinition,
+    addAccountTermsChange,
+    cancelFutureAccountTermsChange,
+    updateFutureAccountTermsChange,
     addCategory,
     updateCategory,
     archiveCategory,
@@ -652,13 +686,13 @@ function isCalendarDate(value: string) {
 }
 
 function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
-  if((state.stateSchemaVersion??0)<6&&typeof window!=="undefined"&&!localStorage.getItem(ACCOUNT_TYPES_V6_BACKUP_KEY)){
+  if((state.stateSchemaVersion??0)<7&&typeof window!=="undefined"&&!localStorage.getItem(ACCOUNT_TERMS_V7_BACKUP_KEY)){
     try{
       const safety=createBackup(state);let previous:FinanceBackup[]=[];
       const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;
       localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));
-      localStorage.setItem(ACCOUNT_TYPES_V6_BACKUP_KEY,safety.exportedAt);
-    }catch(error){console.error("Не удалось создать safety backup перед миграцией типов счетов",error)}
+      localStorage.setItem(ACCOUNT_TERMS_V7_BACKUP_KEY,safety.exportedAt);
+    }catch(error){console.error("Не удалось создать safety backup перед миграцией условий счетов",error)}
   }
   return normalizeState(state);
 }
@@ -672,7 +706,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 6,
+    stateSchemaVersion: 7,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
@@ -682,7 +716,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     transactions: (state.transactions ?? []).map(tx => {const normalized=normalizeTransaction(tx,accounts);return normalized.eventId&&(!eventIds.has(normalized.eventId)||(normalized.type!=="income"&&normalized.type!=="expense"))?{...normalized,eventId:undefined}:normalized}),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
-    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [], recordStatus: product.recordStatus ?? (product.archived ? "archived" : "active") })),
+    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [], termsChanges:(product.termsChanges??[]).map(change=>({...change,status:change.status??(change.cancelledAt?"cancelled":change.effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active")})), recordStatus: product.recordStatus ?? (product.archived ? "archived" : "active") })),
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
     goals: state.goals ?? [],
     hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? [],

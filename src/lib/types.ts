@@ -43,6 +43,37 @@ export type AccountTypeDefinition = {
   createdAt: string;
   updatedAt: string;
 };
+/** Contractual account settings only. Identity, balance and type remain outside temporal patches. */
+export type AccountTerms = {
+  annualRate?: number;
+  interestFrequency?: InterestFrequency;
+  capitalization?: InterestCapitalization;
+  creditLimit?: number;
+  paymentAccountId?: string;
+  paymentDate?: string;
+  nextPaymentDate?: string;
+  minimumPayment?: number;
+  minimumBalance?: number;
+  interestPayoutAccountId?: string;
+  startDate?: string;
+  endDate?: string;
+  note?: string;
+};
+export type AccountTermsPatch = Partial<AccountTerms>;
+export type AccountTermsChangeStatus = "active" | "scheduled" | "cancelled";
+export type AccountTermsChange = {
+  id: string;
+  accountId: string;
+  effectiveFrom: string;
+  createdAt: string;
+  updatedAt?: string;
+  patch: AccountTermsPatch;
+  /** Explicit clear keeps an empty UI input unambiguously meaning "do not change". */
+  clear?: Array<keyof AccountTerms>;
+  source: "user" | "import" | "system";
+  status: AccountTermsChangeStatus;
+  note?: string;
+};
 export type ForecastRepeat = "once" | "weekly" | "monthly" | "yearly";
 export type FinancialProductType = "loan" | "deposit";
 export type InterestFrequency = "daily" | "monthly" | "yearly";
@@ -103,6 +134,9 @@ export type Account = {
   initialBalance: number;
   icon: string;
   comment?: string;
+  /** Existing account fields are the base contractual terms; later versions are stored separately. */
+  baseTerms?: AccountTerms;
+  termsChanges?: AccountTermsChange[];
   customFieldValues?: Record<string, unknown>;
   archived?: boolean;
   archivedAt?: string;
@@ -272,8 +306,10 @@ export type ProductTermsChange = {
   productId: string;
   effectiveFrom: string;
   createdAt: string;
+  updatedAt?: string;
   patch: ProductTermsPatch;
   source: "user" | "import" | "system";
+  status?: "active" | "scheduled" | "cancelled";
   cancelledAt?: string;
 };
 
@@ -361,7 +397,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6;
+  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7;
   dataMode?: "uninitialized" | "user" | "demo";
   onboardingCompleted?: boolean;
   accounts: Account[];
