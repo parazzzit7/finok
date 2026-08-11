@@ -2,7 +2,7 @@
 
 import { FormEvent, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Account, Category, FinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
+import { Account, Category, UserFinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
 import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
@@ -22,7 +22,7 @@ type Props = {
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
-  events: FinancialEvent[];
+  events: UserFinancialEvent[];
   initialTransaction?: Transaction;
   initialAccountId?: string;
   initialType?: Exclude<TransactionType, "investment">;

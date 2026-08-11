@@ -249,9 +249,12 @@ export type Category = {
 };
 
 export type CategorizationRule = { id:string; name:string; priority:number; enabled:boolean; categoryId:string; text?:string; recipient?:string; minAmount?:number; maxAmount?:number; accountId?:string; currency?:string; transactionType?:"income"|"expense"|"transfer" };
-export type FinancialEvent = { id:string; name:string; date:string; description?:string; categoryId?:string; status:"active"|"archived"; createdAt:string };
-export type GeneratedFinancialEvent = { id:string; sourceType:"credit_payment"|"installment_payment"|"grace_period_end"|"deposit_maturity"|"interest_payout"|"rate_change"|"withdrawal_limit_reset"|"account_condition"|"manual"; sourceId:string; date:string; amount?:Money; title:string; description?:string; status:"upcoming"|"due"|"completed"|"overdue"|"cancelled"; deduplicationKey:string; generated:boolean };
-export type ReviewItem = { id:string; type:"account_type"|"archive_status"|"category_icon"|"currency_rate"|"deleted_reference"|"duplicate_source_rows"|"terms_conflict"|"calculation_mismatch"; entityId?:string; severity:"info"|"warning"|"critical"; title:string; description:string; options?:Array<{id:string;label:string}>; status:"pending"|"resolved"|"ignored"; createdAt:string };
+export type UserFinancialEvent = { id:string; name:string; date:string; description?:string; categoryId?:string; status:"active"|"archived"; createdAt:string };
+export type FinancialEvent = { id:string; sourceType:"credit_payment"|"installment_payment"|"grace_period_end"|"deposit_maturity"|"interest_payout"|"rate_change"|"withdrawal_limit_reset"|"account_condition"|"manual"; sourceId:string; date:string; amount?:Money; title:string; description?:string; status:"upcoming"|"due"|"completed"|"overdue"|"cancelled"; deduplicationKey:string; generated:boolean };
+export type ReviewOption = { id:string; label:string };
+export type ReviewItem = { id:string; type:"account_type"|"archive_status"|"category_icon"|"currency_rate"|"deleted_reference"|"duplicate_source_rows"|"terms_conflict"|"calculation_mismatch"; entityId?:string; importBatchId?:string; severity:"info"|"warning"|"critical"; title:string; description:string; options?:ReviewOption[]; status:"pending"|"resolved"|"ignored"; createdAt:string; resolvedAt?:string; resolution?:string };
+export type NotificationPreferences = { enabled:boolean; daysBefore:number[]; onDueDate:boolean; onOverdue:boolean; onRateChange:boolean; onGraceEnd:boolean; onLimitThreshold:boolean; onInsufficientFunds:boolean };
+export type InAppNotification = { id:string; eventId:string; date:string; title:string; description?:string; severity:"info"|"warning"|"critical"; deduplicationKey:string; read:boolean };
 export type EventAccountingMode = "as_event"|"by_operations";
 
 export type FinancialGoal = {
@@ -516,7 +519,7 @@ export type FinanceState = {
   scenarios?: Scenario[];
   chatMessages?: ChatMessage[];
   chatDefaults?: ChatDefaults;
-  events?: FinancialEvent[];
+  events?: UserFinancialEvent[];
   eventAccountingMode?: EventAccountingMode;
   dashboardSections?:DashboardSection[];
   calendarSettings?:CalendarSettings;
@@ -525,6 +528,8 @@ export type FinanceState = {
   categoryLearning?: CategoryLearningRule[];
   aiSettings?: AiSettings;
   reviewItems?: ReviewItem[];
+  notificationPreferences?: NotificationPreferences;
+  productNotificationPreferences?: Record<string,Partial<NotificationPreferences>>;
 };
 
 export type ChatDefaults = {
@@ -570,6 +575,10 @@ export type ImportBatchRecord = {
   reconciliation?: ImportReconciliationReport;
   rolledBackAt?: string;
   rolledBackWithBatchIds?: string[];
+  warnings?: string[];
+  affectedEntityIds?: string[];
+  reviewItemIds?: string[];
+  diff?: { newOperations:number; duplicates:number; changedSnapshots:number; newAccounts:number; missingReferences:number; adjustments:number; newCategories:number };
 };
 
 export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "refund" | "import";

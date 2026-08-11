@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyState, seedState } from "@/lib/seed";
-import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, FinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, NotificationPreferences, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
@@ -21,6 +21,8 @@ import { canDeleteAccountTypeDefinition, changeAccountType, migrateAccount, norm
 import { learnCategoryDecision, removeStaleCategoryLearning, updateLearnedCategoryIcon } from "@/services/categoryLearningService";
 import { hasProductTermsPatch, nonEmptyProductTermsPatch, validateProductTermsPatch } from "@/lib/productTerms";
 import { hasAccountTermsPatch, nonEmptyAccountTermsPatch, normalizeAccountTermsClear, validateAccountTermsPatch } from "@/lib/accountTerms";
+import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/financialNotifications";
+import { resolveReviewItems } from "@/lib/reviewQueue";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -342,11 +344,14 @@ export function useFinance() {
   const setCategoryExpenseKind = (id: string, expenseKind: "fixed" | "variable") =>
     setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
 
-  const addEvent=(event:Omit<FinancialEvent,"id"|"createdAt"|"status">)=>{const id=crypto.randomUUID();setState(s=>{let categories=s.categories;let categoryId=event.categoryId;const existing=categories.find(item=>item.name.toLocaleLowerCase("ru-RU")==="события");if(!categoryId){if(existing)categoryId=existing.id;else{categoryId=crypto.randomUUID();categories=[...categories,{id:categoryId,name:"События",type:"expense" as const,icon:"🗓️",color:"#6D5DFC",order:categories.length}]}}const created={...event,categoryId,id,status:"active" as const,createdAt:new Date().toISOString()};return addAudit({...s,categories,events:[...(s.events??[]),created]},"event",created.id,"create",undefined,created)});return id};
-  const updateEvent=(id:string,patch:Partial<Pick<FinancialEvent,"name"|"date"|"description"|"categoryId">>)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,"update",previous,next):s});
+  const addEvent=(event:Omit<UserFinancialEvent,"id"|"createdAt"|"status">)=>{const id=crypto.randomUUID();setState(s=>{let categories=s.categories;let categoryId=event.categoryId;const existing=categories.find(item=>item.name.toLocaleLowerCase("ru-RU")==="события");if(!categoryId){if(existing)categoryId=existing.id;else{categoryId=crypto.randomUUID();categories=[...categories,{id:categoryId,name:"События",type:"expense" as const,icon:"🗓️",color:"#6D5DFC",order:categories.length}]}}const created={...event,categoryId,id,status:"active" as const,createdAt:new Date().toISOString()};return addAudit({...s,categories,events:[...(s.events??[]),created]},"event",created.id,"create",undefined,created)});return id};
+  const updateEvent=(id:string,patch:Partial<Pick<UserFinancialEvent,"name"|"date"|"description"|"categoryId">>)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,"update",previous,next):s});
   const archiveEvent=(id:string,archived:boolean)=>setState(s=>{const previous=(s.events??[]).find(item=>item.id===id);const next=previous?{...previous,status:archived?"archived" as const:"active" as const}:undefined;return next?addAudit({...s,events:(s.events??[]).map(item=>item.id===id?next:item)},"event",id,archived?"archive":"restore",previous,next):s});
   const deleteEvent=(id:string)=>setState(s=>({...s,events:(s.events??[]).filter(item=>item.id!==id),transactions:s.transactions.map(item=>item.eventId===id?{...item,eventId:undefined}:item)}));
   const setEventAccountingMode=(eventAccountingMode:EventAccountingMode)=>setState(s=>({...s,eventAccountingMode}));
+  const resolveReviewQueue=(ids:string[],resolution:string,status:"resolved"|"ignored"="resolved")=>setState(s=>({...s,reviewItems:resolveReviewItems(s.reviewItems??[],ids,resolution,status)}));
+  const setNotificationPreferences=(notificationPreferences:NotificationPreferences)=>setState(s=>({...s,notificationPreferences}));
+  const setProductNotificationPreferences=(sourceId:string,patch:Partial<NotificationPreferences>)=>setState(s=>({...s,productNotificationPreferences:{...(s.productNotificationPreferences??{}),[sourceId]:{...(s.productNotificationPreferences?.[sourceId]??{}),...patch}}}));
   const addDashboardSection=(name:string,template:string)=>setState(s=>({...s,dashboardSections:createDashboardSection(s.dashboardSections??[],name,template,crypto.randomUUID())}));
   const renameDashboardSection=(id:string,name:string)=>setState(s=>({...s,dashboardSections:normalizeDashboardSections(s.dashboardSections).map(item=>item.id===id&&!item.system?{...item,name:name.trim()||item.name}:item)}));
   const moveDashboardSectionBy=(id:string,direction:-1|1)=>setState(s=>({...s,dashboardSections:moveDashboardSection(s.dashboardSections??[],id,direction)}));
@@ -634,6 +639,9 @@ export function useFinance() {
     archiveEvent,
     deleteEvent,
     setEventAccountingMode,
+    resolveReviewQueue,
+    setNotificationPreferences,
+    setProductNotificationPreferences,
     setTransactionEvent,
     addGoal,
     deleteGoal,
@@ -743,6 +751,9 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     ,localPatterns:state.localPatterns??[]
     ,categoryLearning:state.categoryLearning??[]
     ,aiSettings:{plan:state.aiSettings?.plan??"free",localPatternLearning:state.aiSettings?.localPatternLearning??true,cloudProcessingConsent:state.aiSettings?.cloudProcessingConsent??false,monthlyReceiptLimit:state.aiSettings?.monthlyReceiptLimit}
+    ,reviewItems:state.reviewItems??[]
+    ,notificationPreferences:{...DEFAULT_NOTIFICATION_PREFERENCES,...state.notificationPreferences}
+    ,productNotificationPreferences:state.productNotificationPreferences??{}
   };
 }
 

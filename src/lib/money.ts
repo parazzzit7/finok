@@ -1,4 +1,4 @@
-import { Account, EventAccountingMode, FinancialEvent, InvestmentAsset, Transaction } from "./types";
+import { Account, EventAccountingMode, UserFinancialEvent, InvestmentAsset, Transaction } from "./types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "./ledger";
 
 export const normalizeMoneyZero = (value: number) => Math.abs(value) < 1e-9 ? 0 : value;
@@ -18,7 +18,7 @@ export function remainingExpenseAmount(expense:Transaction,transactions:Transact
 
 export function netExpenseTransactions(transactions:Transaction[]){return transactions.map(tx=>{if(tx.type!=="expense")return tx;const original=transactionBaseAmount(tx);const remaining=remainingExpenseAmount(tx,transactions);if(remaining===original)return tx;const ratio=original>0?remaining/original:0;return{...tx,amount:tx.amount*ratio,baseAmount:remaining,parts:tx.parts?.map(part=>({...part,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio}))}})}
 
-export function applyEventAccounting(transactions:Transaction[],events:FinancialEvent[],mode:EventAccountingMode){
+export function applyEventAccounting(transactions:Transaction[],events:UserFinancialEvent[],mode:EventAccountingMode){
   if(mode==="by_operations")return transactions;
   const eventMap=new Map(events.map(event=>[event.id,event]));
   const linked=transactions.filter(tx=>tx.eventId&&eventMap.has(tx.eventId)&&(tx.type==="income"||tx.type==="expense"));

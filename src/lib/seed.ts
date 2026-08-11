@@ -47,6 +47,9 @@ export const emptyState: FinanceState = {
   importBatches: [],
   localPatterns: [],
   aiSettings: { plan: "free", localPatternLearning: true, cloudProcessingConsent: false }
+  ,reviewItems: []
+  ,notificationPreferences: {enabled:true,daysBefore:[1,3],onDueDate:true,onOverdue:true,onRateChange:true,onGraceEnd:true,onLimitThreshold:true,onInsufficientFunds:true}
+  ,productNotificationPreferences: {}
 };
 
 /** Isolated sample workspace. It is never merged into user data. */
