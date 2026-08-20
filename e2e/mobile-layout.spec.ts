@@ -251,15 +251,14 @@ test("история условий счёта применяет прошлую
   await expect(page.locator(".account-current-terms")).toContainText("14%");await page.getByText(/История условий/).click();await expect(page.getByText("Действует",{exact:true})).toBeVisible();await page.getByRole("button",{name:/Редактировать условия/}).click();sheet=page.locator(".account-terms-sheet");await sheet.getByRole("textbox",{name:"Ставка, %"}).fill("16");const future=await page.evaluate(()=>{const d=new Date();d.setDate(d.getDate()+30);return d.toISOString().slice(0,10)});await sheet.getByLabel("Дата применения").fill(future);await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await expect(page.locator(".account-current-terms")).toContainText("14%");const history=page.locator(".reconciliation-history").filter({hasText:"История условий"});await expect(history.getByText("Запланировано",{exact:true})).toBeVisible();await history.getByRole("button",{name:"Изменить"}).click();sheet=page.locator(".account-terms-sheet");await expect(sheet.getByRole("heading",{name:"Изменить запланированные условия"})).toBeVisible();await expect(sheet.getByRole("textbox",{name:"Ставка, %"})).toHaveValue("16");await sheet.getByRole("textbox",{name:"Ставка, %"}).fill("17");await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменение"}).click();await expect(history).toContainText("14% → 17%");if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/account-terms-stage2-2026-08-11/iphone-393-history.png",fullPage:false});await history.getByRole("button",{name:"Отменить"}).click();await expect(history.getByText("Отменено",{exact:true})).toBeVisible();await expectNoPageOverflow(page);
 });
 
-test("детали и редактирование операции используют один sheet без двойного scroll",async({page},testInfo)=>{
-  test.skip(testInfo.project.name!=="iphone-393","Каноническая проверка деталей и редактирования");
+test("тап по операции сразу открывает editor без двойного scroll",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-393","Каноническая проверка редактора операции");
   const initialScrollY=await page.evaluate(()=>window.scrollY);
   await go(page,"Операции");await page.locator(".transaction").first().click();
-  let sheet=page.locator(".mobile-sheet").filter({has:page.getByRole("heading",{name:"Детали операции"})});await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
-  await sheet.getByRole("button",{name:"Редактировать"}).click();
-  sheet=page.locator(".mobile-sheet").filter({has:page.getByRole("heading",{name:"Редактировать операцию"})});await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);
+  const sheet=page.locator(".transaction-editor-sheet");await expect(sheet).toBeVisible();await expect(sheet.getByRole("heading",{name:"Редактирование операции"})).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
+  await sheet.getByRole("button",{name:/Сумма/}).click();await expect(sheet.getByLabel("Новая сумма")).toBeVisible();await sheet.getByRole("button",{name:"Готово",exact:true}).click();
   await page.screenshot({path:"artifacts/mobile-regression-2026-08-10/transaction-edit-iphone-393.png",fullPage:false});
-  await sheet.getByRole("button",{name:"Закрыть форму"}).click();await expect(page.getByRole("heading",{name:"Редактировать операцию"})).toBeHidden();await expectOverlayReleased(page,initialScrollY);
+  await sheet.getByRole("button",{name:"Закрыть форму"}).click();await expect(page.getByRole("heading",{name:"Редактирование операции"})).toBeHidden();await expectOverlayReleased(page,initialScrollY);
 });
 
 test("вклад получает версию условий без переполнения на iPhone",async({page},testInfo)=>{
@@ -281,39 +280,35 @@ test("вклад получает версию условий без переп�
   expect(widths.document[0]).toBeLessThanOrEqual(widths.document[1]); expect(widths.sheet[0]).toBeLessThanOrEqual(widths.sheet[1]);
 });
 
-test("компактные детали дохода, расхода и переводов не переполняют iPhone",async({page},testInfo)=>{
-  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые размеры деталей операции");
+test("компактный editor и Подробнее не переполняют iPhone",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые размеры editor операции");
   await installTransactionDetailsFixture(page);await go(page,"Операции");
   for(const title of ["Зарплата","Большая семейная покупка","Перевод на наличные","Покупка евро"]){
     await page.locator(".transaction").filter({has:page.getByText(title,{exact:true})}).click();
-    const sheet=page.locator(".detail-modal");await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
+    const sheet=page.locator(".transaction-editor-sheet");await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
     const widths=await sheet.evaluate(node=>({scroll:node.scrollWidth,client:node.clientWidth}));expect(widths.scroll).toBe(widths.client);
-    await expect(sheet.locator(".detail-more")).not.toHaveAttribute("open","");
-    await expectClickable(sheet.getByRole("button",{name:"Редактировать"}),page);
-    await sheet.getByLabel("Дополнительные действия").click();await expect(sheet.getByRole("button",{name:"Удалить"})).toBeVisible();await expectSheetLayout(page,sheet);await sheet.getByLabel("Дополнительные действия").click();
+    await sheet.getByLabel("Подробнее").click();await sheet.getByRole("button",{name:"Подробнее",exact:true}).click();await expect(sheet.getByRole("heading",{name:"Детали операции"})).toBeVisible();await expect(sheet.getByText("История изменений",{exact:true})).toBeVisible();await sheet.getByRole("button",{name:/К редактированию/}).click();
     if(title==="Зарплата"){
-      await expect(sheet.getByText("Категория",{exact:true})).toHaveCount(0);
-      await expect(sheet.getByText(/авг.*2026/)).toHaveCount(1);
+      await expect(sheet.getByRole("button",{name:/Категория/})).toHaveCount(1);
       if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/transaction-details-2026-08-10/income-iphone-393.png",fullPage:false});
     }
-    if(title==="Большая семейная покупка")await expect(sheet.getByText(/Очень длинный комментарий/)).toBeVisible();
-    if(title==="Покупка евро")await expect(sheet.getByText("Курс перевода",{exact:true})).toBeVisible();
     await sheet.getByRole("button",{name:"Закрыть форму"}).click();await expect(sheet).toBeHidden();
   }
 });
 
-test("accordion изолирует импортные и технические поля, а основные состояния остаются компактными",async({page},testInfo)=>{
-  test.skip(testInfo.project.name!=="iphone-393","Расширенная проверка состояний деталей");
+test("технические поля изолированы в Подробнее, editor остаётся компактным",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-393","Расширенная проверка состояний editor");
   await installTransactionDetailsFixture(page);await go(page,"Операции");
   for(const title of ["Составная покупка","Комиссия банка","Импорт без категории","Возмещение"]){
-    await page.locator(".transaction").filter({has:page.getByText(title,{exact:true})}).click();const sheet=page.locator(".detail-modal");await expectSheetLayout(page,sheet);
-    if(title==="Составная покупка")await expect(sheet.getByRole("heading",{name:"Состав операции"})).toBeVisible();
-    if(title==="Комиссия банка")await expect(sheet.getByText("Комиссия за перевод",{exact:true})).toBeVisible();
+    await page.locator(".transaction").filter({has:page.getByText(title,{exact:true})}).click();const sheet=page.locator(".transaction-editor-sheet");await expectSheetLayout(page,sheet);
+    await expect(sheet.getByText("ID операции",{exact:true})).toHaveCount(0);
+    await sheet.getByLabel("Подробнее").click();await sheet.getByRole("button",{name:"Подробнее",exact:true}).click();
+    if(title==="Составная покупка")await expect(sheet.getByText("ID группы",{exact:true})).toBeVisible();
+    if(title==="Комиссия банка")await expect(sheet.getByText("История изменений",{exact:true})).toBeVisible();
     if(title==="Импорт без категории"){
-      await expect(sheet.getByText("Без категории",{exact:true})).toBeVisible();
-      await sheet.locator(".detail-more > summary").click();await expect(sheet.getByText("money-ok-export.csv",{exact:true})).toBeVisible();await expect(sheet.getByText("moneyok:record:42",{exact:true})).toBeVisible();await expectSheetLayout(page,sheet);
+      await expect(sheet.getByText("moneyok",{exact:false})).toBeVisible();await expectSheetLayout(page,sheet);
     }
-    if(title==="Возмещение")await expect(sheet.getByText("Связанный расход",{exact:true})).toBeVisible();
+    await sheet.getByRole("button",{name:/К редактированию/}).click();
     await sheet.getByRole("button",{name:"Закрыть форму"}).click();
   }
 });
