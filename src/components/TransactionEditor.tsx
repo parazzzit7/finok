@@ -5,15 +5,18 @@ import { Archive, ChevronRight, Info, RotateCcw, Trash2 } from "lucide-react";
 import { Account, AuditEvent, Category, Transaction } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { MobileSheet } from "@/components/MobileSheet";
+import {ExpenseCompensationForm} from "@/components/ExpenseCompensationForm";
+import {remainingExpenseAmount,reimbursedExpenseAmount} from "@/lib/money";
 
 type EditorView="main"|"account"|"destination"|"category"|"amount"|"date"|"comment"|"details"|"scope";
 type RecurringEditor={onSave:(next:Omit<Transaction,"id"|"revisions">,scope:"one"|"following")=>void;confirmedFollowingCount?:number};
-type Props={transaction:Transaction;accounts:Account[];categories:Category[];auditEvents:AuditEvent[];onSave:(next:Omit<Transaction,"id"|"revisions">)=>void;onArchive:()=>void;onRestore?:()=>void;onDelete:()=>void;onClose:()=>void;recurring?:RecurringEditor};
+type Props={transaction:Transaction;accounts:Account[];categories:Category[];auditEvents:AuditEvent[];onSave:(next:Omit<Transaction,"id"|"revisions">)=>void;onArchive:()=>void;onRestore?:()=>void;onDelete:()=>void;onClose:()=>void;recurring?:RecurringEditor;transactions?:Transaction[];onCreateCompensation?:(next:Omit<Transaction,"id">)=>void};
 
-export function TransactionEditor({transaction,accounts,categories,auditEvents,onSave,onArchive,onRestore,onDelete,onClose,recurring}:Props){
+export function TransactionEditor({transaction,accounts,categories,auditEvents,onSave,onArchive,onRestore,onDelete,onClose,recurring,transactions=[],onCreateCompensation}:Props){
   const [draft,setDraft]=useState<Transaction>(()=>structuredClone(transaction));
   const [view,setView]=useState<EditorView>("main");
   const [amountInput,setAmountInput]=useState("");
+  const [compensating,setCompensating]=useState(false);
   useEffect(()=>{setDraft(structuredClone(transaction));setView("main")},[transaction]);
   const primaryPart=draft.parts?.find(part=>draft.type==="transfer"?part.direction==="out":true)??draft.parts?.[0];
   const destinationPart=draft.parts?.find(part=>part.direction==="in");
@@ -32,8 +35,9 @@ export function TransactionEditor({transaction,accounts,categories,auditEvents,o
   const commitRecurring=(scope:"one"|"following")=>{const confirmed=recurring?.confirmedFollowingCount??0;if(scope==="following"&&confirmed>0&&!confirm(`Будут изменены ${confirmed} уже подтверждённые ${confirmed===1?"операция":"операции"} серии. Продолжить?`))return;recurring?.onSave(nextDraft(),scope);onClose()};
   const title=draft.type==="income"?"Доход":draft.type==="expense"?"Расход":draft.type==="transfer"?"Перевод":"Операция";
   const headerAction=<button type="button" className="sheet-icon-action" aria-label="Подробнее" onClick={()=>setView("details")}><Info size={20}/></button>;
-  const footer=view==="main"?(archived?<div className="transaction-editor-actions"><button type="button" className="small-button" onClick={onRestore}><RotateCcw size={16}/> Восстановить</button><button type="button" className="danger" onClick={onDelete}><Trash2 size={16}/> Удалить</button></div>:recurring?<button type="button" className="primary-button" disabled={!dirty} onClick={commit}>Сохранить изменения</button>:<div className="transaction-editor-actions"><button type="button" className="small-button" onClick={onArchive}><Archive size={16}/> Архивировать</button><button type="button" className="primary-button" disabled={!dirty||!editable} onClick={commit}>Сохранить изменения</button></div>):undefined;
-  return <MobileSheet open draggable={false} title={view==="details"?"Подробнее":"Редактирование операции"} headerAction={headerAction} onClose={onClose} className="transaction-editor-sheet" footer={footer}>
+  const remaining=transaction.type==="expense"?remainingExpenseAmount(transaction,transactions):0,compensated=transaction.type==="expense"?reimbursedExpenseAmount(transaction.id,transactions):0;
+  const footer=view==="main"?(archived?<div className="transaction-editor-actions"><button type="button" className="small-button" onClick={onRestore}><RotateCcw size={16}/> Восстановить</button><button type="button" className="danger" onClick={onDelete}><Trash2 size={16}/> Удалить</button></div>:recurring?<button type="button" className="primary-button" disabled={!dirty} onClick={commit}>Сохранить изменения</button>:<div className="transaction-editor-actions">{transaction.type==="expense"&&onCreateCompensation&&(remaining>0?<button type="button" className="small-button" onClick={()=>setCompensating(true)}>Компенсировать</button>:<span className="compensation-complete">Компенсировано полностью</span>)}<button type="button" className="small-button" onClick={onArchive}><Archive size={16}/> Архивировать</button><button type="button" className="primary-button" disabled={!dirty||!editable} onClick={commit}>Сохранить изменения</button></div>):undefined;
+  return <><MobileSheet open draggable={false} title={view==="details"?"Подробнее":"Редактирование операции"} headerAction={headerAction} onClose={onClose} className="transaction-editor-sheet" footer={footer}>
     {view==="main"&&<div className="transaction-editor">
       <div className="transaction-editor-summary"><span>{title}</span><strong>{formatMoney(primaryPart?.amount??draft.amount,primaryAccount?.currency)}</strong></div>
       <PropertyRow label={draft.type==="transfer"?"Счёт списания":"Счёт"} value={primaryAccount?`${primaryAccount.icon} ${primaryAccount.name}`:"Не выбран"} onClick={editable?()=>setView("account"):undefined}/>
@@ -44,6 +48,7 @@ export function TransactionEditor({transaction,accounts,categories,auditEvents,o
       <PropertyRow label="Комментарий" value={draft.comment||"Добавить"} muted={!draft.comment} onClick={editable?()=>setView("comment"):undefined}/>
       {draft.type==="transfer"&&<PropertyRow label="Валюта" value={primaryPart?.currency??primaryAccount?.currency??"RUB"}/>}
       {archived&&<p className="transaction-editor-notice">В архиве: операция сохранена в ленте, но исключена из аналитики.</p>}
+      {transaction.type==="expense"&&compensated>0&&<p className="transaction-editor-notice">Компенсировано: {formatMoney(compensated,primaryAccount?.currency)} из {formatMoney(transaction.amount,primaryAccount?.currency)} · Чистый расход: {formatMoney(remaining,primaryAccount?.currency)}</p>}
       {!editable&&!archived&&<p className="transaction-editor-notice">Эта операция уже закрыта и доступна только для просмотра.</p>}
     </div>}
     {view==="account"&&<AccountSelector title={draft.type==="transfer"?"Счёт списания":"Счёт"} accounts={compatibleAccounts(primaryPart)} onPick={id=>{updateAccount(id);setView("main")}} onBack={()=>setView("main")}/>}
@@ -54,7 +59,7 @@ export function TransactionEditor({transaction,accounts,categories,auditEvents,o
     {view==="comment"&&<FocusedField title="Комментарий" onBack={()=>setView("main")}><label>Комментарий<textarea autoFocus rows={5} value={draft.comment??""} onChange={event=>setDraft(current=>({...current,comment:event.target.value||undefined}))} placeholder="Добавьте комментарий"/></label><button type="button" className="primary-button" onClick={()=>setView("main")}>Готово</button></FocusedField>}
     {view==="details"&&<OperationDetails transaction={draft} auditEvents={auditEvents} onBack={()=>setView("main")}/>}
     {view==="scope"&&<section className="transaction-focused-field transaction-recurring-scope"><button type="button" className="back-inline" onClick={()=>setView("main")}>← К редактированию</button><h3>Применить изменения к следующим операциям?</h3><p>Граница серии — дата выбранной операции. Более ранние occurrences останутся прежними.</p>{(recurring?.confirmedFollowingCount??0)>0&&<p className="transaction-editor-notice">Будут обновлены и {(recurring?.confirmedFollowingCount??0)} уже подтверждённые операции.</p>}<button type="button" className="small-button" onClick={()=>commitRecurring("one")}>Нет, только эту</button><button type="button" className="primary-button" onClick={()=>commitRecurring("following")}>Да, все следующие</button></section>}
-  </MobileSheet>;
+  </MobileSheet>{compensating&&onCreateCompensation&&<ExpenseCompensationForm expense={transaction} transactions={transactions} accounts={accounts} categories={categories} onSubmit={onCreateCompensation} onClose={()=>setCompensating(false)}/>}</>;
 }
 
 function PropertyRow({label,value,onClick,muted=false}:{label:string;value:string;onClick?:()=>void;muted?:boolean}){const content=<><span>{label}</span><b className={muted?"muted":""}>{value}</b>{onClick&&<ChevronRight size={18}/>}</>;return onClick?<button type="button" className="transaction-property-row" onClick={onClick}>{content}</button>:<div className="transaction-property-row">{content}</div>}

@@ -62,7 +62,7 @@ import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
 import { CashCatIcon } from "@/components/CashCatIcon";
 import { OperationDrafts } from "@/components/OperationDrafts";
 import {ChangeDigest} from "@/components/ChangeDigest";
-import {generateChangeDigest,unreadChangeDigest} from "@/lib/changeDigest";
+import {generateChangeDigest,unreadActiveChangeDigest} from "@/lib/changeDigest";
 import {forecastMonthlyAmount,forecastOccurrences} from "@/lib/forecastOccurrences";
 import {buildScenarioBaseline,createFinancialScenario,parseFinancialScenarioMessage,recalculateFinancialScenario} from "@/lib/financialScenarios";
 import {FinancialScenarioCard} from "@/components/FinancialScenarioCard";
@@ -74,7 +74,7 @@ type PrimaryTab="today"|"operations"|"plan"|"money"|"more";
 
 function TodayNotificationButton({state,balances,sinceAt,onClick}:{state:ReturnType<typeof useFinance>["state"];balances:Record<string,number>;sinceAt?:string;onClick:()=>void}){
   const today=new Date().toISOString().slice(0,10);
-  const count=unreadChangeDigest(generateChangeDigest(state,{since:sinceAt,today,balances,preferences:state.changeDigestPreferences}),state.seenDigestItemIds).length;
+  const sevenDaysAgo=new Date(Date.now()-7*24*60*60*1000).toISOString();const count=unreadActiveChangeDigest(generateChangeDigest(state,{since:sevenDaysAgo,today,balances,preferences:state.changeDigestPreferences}),state.digestReadAt,new Date().toISOString()).length;
   return <button type="button" className="today-notification-button" aria-label={count?`Уведомления: ${count}`:"Уведомления"} onClick={onClick}><Bell size={19}/>{count>0&&<b>{count>99?"99+":count}</b>}</button>
 }
 
@@ -493,6 +493,8 @@ export default function Home() {
           categories={finance.state.categories}
           auditEvents={(finance.state.auditEvents??[]).filter(event=>event.entityType==="transaction"&&event.entityId===editingTransaction.id)}
           onSave={tx => finance.updateTransaction(editingTransaction.id, tx)}
+          transactions={finance.state.transactions}
+          onCreateCompensation={finance.addTransaction}
           onArchive={() => {finance.archiveTransaction(editingTransaction.id);setEditingTransactionId(null)}}
           onRestore={() => finance.archiveTransaction(editingTransaction.id,false)}
           onDelete={() => {if(!confirm(`Удалить операцию «${editingTransaction.title??editingTransaction.comment??"без названия"}» навсегда?`))return;const result=finance.permanentlyDeleteTransaction(editingTransaction.id);if(!result.ok){alert(result.error);return}setEditingTransactionId(null)}}

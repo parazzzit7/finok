@@ -5,7 +5,7 @@ import {buildLedgerEntries} from "./ledger";
 import {transactionBaseAmount} from "./money";
 import type {ChangeDigestItem,ChangeDigestPreferences,FinanceState,Transaction} from "./types";
 
-export const DEFAULT_CHANGE_DIGEST_PREFERENCES:ChangeDigestPreferences={minimumAmount:5000,showRegularOperations:true,importantOnly:false,hiddenAccountIds:[]};
+export const DEFAULT_CHANGE_DIGEST_PREFERENCES:ChangeDigestPreferences={minimumAmount:0,showRegularOperations:true,importantOnly:false,hiddenAccountIds:[]};
 
 export function generateChangeDigest(state:FinanceState,options:{since?:string;today:string;balances?:Record<string,number>;preferences?:Partial<ChangeDigestPreferences>}):ChangeDigestItem[]{
   const since=validDate(options.since)?options.since!:new Date(0).toISOString();
@@ -54,6 +54,8 @@ export function generateChangeDigest(state:FinanceState,options:{since?:string;t
 }
 
 export function unreadChangeDigest(items:ChangeDigestItem[],seenIds:string[]=[]){const seen=new Set(seenIds);return items.filter(item=>!seen.has(item.id))}
+export function activeChangeDigest(items:ChangeDigestItem[],readAt:Record<string,string>|undefined,now:string){const reads=readAt??{};const limit=Date.parse(now)-7*24*60*60*1000;return items.filter(item=>{const read=reads[item.id];return !read||Date.parse(read)>=limit})}
+export function unreadActiveChangeDigest(items:ChangeDigestItem[],readAt:Record<string,string>|undefined,now:string){const reads=readAt??{};return activeChangeDigest(items,reads,now).filter(item=>!reads[item.id])}
 export function dedupeChangeDigest(items:ChangeDigestItem[]){const rank={info:0,warning:1,critical:2};const map=new Map<string,ChangeDigestItem>();for(const value of items){const previous=map.get(value.deduplicationKey);if(!previous||rank[value.severity]>=rank[previous.severity])map.set(value.deduplicationKey,value)}return [...map.values()].sort((a,b)=>rank[b.severity]-rank[a.severity]||b.occurredAt.localeCompare(a.occurredAt)||a.deduplicationKey.localeCompare(b.deduplicationKey))}
 
 function item(type:ChangeDigestItem["type"],deduplicationKey:string,title:string,description:string,occurredAt:string,severity:ChangeDigestItem["severity"],entityId?:string,amount?:number,currency?:string,actionUrl?:string):ChangeDigestItem{return{id:`digest:${type}:${deduplicationKey}`,type,entityId,title,description,occurredAt,severity,amount,currency,actionUrl,deduplicationKey}}

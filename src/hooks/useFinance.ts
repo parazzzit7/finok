@@ -248,8 +248,8 @@ export function useFinance() {
     markPwaValueAchieved();return stableId;
   };
   const setDraftReminderDays=(value:1|3|null)=>setState(s=>({...s,draftReminderDays:value}));
-  const markChangeDigestItemsSeen=(ids:string[])=>setState(s=>({...s,seenDigestItemIds:[...new Set([...(s.seenDigestItemIds??[]),...ids])].slice(-2000)}));
-  const markChangeDigestViewed=(ids:string[])=>{const viewedAt=new Date().toISOString();setState(s=>({...s,lastDigestViewedAt:viewedAt,seenDigestItemIds:[...new Set([...(s.seenDigestItemIds??[]),...ids])].slice(-2000)}));setDigestSinceAt(viewedAt)};
+  const markChangeDigestItemsSeen=(ids:string[])=>setState(s=>{const now=new Date().toISOString(),readAt=Object.fromEntries(Object.entries(s.digestReadAt??{}).filter(([,value])=>Date.parse(value)>=Date.now()-7*24*60*60*1000));ids.forEach(id=>readAt[id]??=now);return {...s,digestReadAt:readAt,seenDigestItemIds:[...new Set([...(s.seenDigestItemIds??[]),...ids])].slice(-2000)}});
+  const markChangeDigestViewed=(ids:string[])=>{const viewedAt=new Date().toISOString();setState(s=>{const readAt=Object.fromEntries(Object.entries(s.digestReadAt??{}).filter(([,value])=>Date.parse(value)>=Date.now()-7*24*60*60*1000));ids.forEach(id=>readAt[id]??=viewedAt);return {...s,lastDigestViewedAt:viewedAt,digestReadAt:readAt,seenDigestItemIds:[...new Set([...(s.seenDigestItemIds??[]),...ids])].slice(-2000)}});setDigestSinceAt(viewedAt)};
   const updateChangeDigestPreferences=(patch:Partial<ChangeDigestPreferences>)=>setState(s=>({...s,changeDigestPreferences:{...DEFAULT_CHANGE_DIGEST_PREFERENCES,...s.changeDigestPreferences,...patch,hiddenAccountIds:patch.hiddenAccountIds??s.changeDigestPreferences?.hiddenAccountIds??[]}}));
 
   const deleteTransaction = (id: string, reason = "Отмена пользователем") =>
@@ -902,6 +902,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     ,lastDigestViewedAt:validIso(state.lastDigestViewedAt)?state.lastDigestViewedAt:undefined
     ,lastActiveAt:validIso(state.lastActiveAt)?state.lastActiveAt:undefined
     ,seenDigestItemIds:Array.isArray(state.seenDigestItemIds)?state.seenDigestItemIds.filter((value):value is string=>typeof value==="string").slice(-2000):[]
+    ,digestReadAt:Object.fromEntries(Object.entries(state.digestReadAt??{}).filter(([id,value])=>typeof id==="string"&&typeof value==="string"&&Date.parse(value)>=Date.now()-7*24*60*60*1000))
     ,changeDigestPreferences:{...DEFAULT_CHANGE_DIGEST_PREFERENCES,...state.changeDigestPreferences,minimumAmount:Number.isFinite(state.changeDigestPreferences?.minimumAmount)?Math.max(0,state.changeDigestPreferences!.minimumAmount):DEFAULT_CHANGE_DIGEST_PREFERENCES.minimumAmount,hiddenAccountIds:(state.changeDigestPreferences?.hiddenAccountIds??[]).filter(id=>accounts.some(account=>account.id===id))}
   };
 }

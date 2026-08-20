@@ -676,6 +676,8 @@ export type FinanceState = {
   lastDigestViewedAt?: string;
   lastActiveAt?: string;
   seenDigestItemIds?: string[];
+  /** Read digest entries remain visible for seven days; unread entries never expire by age. */
+  digestReadAt?: Record<string,string>;
   changeDigestPreferences?: ChangeDigestPreferences;
   /** Number of recent operations shown in an account card. */
   accountRecentOperationsLimit?: number;
