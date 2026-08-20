@@ -617,7 +617,7 @@ function MoneyWorkspace({finance,view,onView,...actions}:{finance:ReturnType<typ
 function PlanWorkspace({finance,view,onView,onAddForecast,onNewOperation}:{finance:ReturnType<typeof useFinance>;view:"subscriptions"|"goals"|"forecast";onView:(value:"subscriptions"|"goals"|"forecast")=>void;onAddForecast:()=>void;onNewOperation:(eventId:string,type:"income"|"expense")=>void}){
   const tabs=[['forecast','Прогноз'],['subscriptions','Подписки'],['goals','Цели']] as const;const active=finance.state.accounts.filter(item=>!item.archived);
   return <><div className="subtabs plan-tabs" aria-label="Разделы плана">{tabs.map(([id,label])=><button className={view===id?"active":""} onClick={()=>onView(id)} key={id}>{label}</button>)}</div>
-    {view==="subscriptions"&&<Forecasts finance={finance} onAdd={onAddForecast} fixedTab="subscriptions"/>} {view==="goals"&&<OverviewInsights accounts={active} balances={finance.balances} categories={finance.state.categories} goals={finance.state.goals} portfolio={finance.state.portfolio} transactions={finance.state.transactions} periodTransactions={finance.state.transactions} onAddGoal={finance.addGoal} onDeleteGoal={finance.deleteGoal} onSetExpenseKind={finance.setCategoryExpenseKind} visibleWidgets={["goals"]}/>} {view==="forecast"&&<><Forecasts finance={finance} onAdd={onAddForecast} fixedTab="events"/><UpcomingEvents finance={finance} onAdd={onAddForecast}/><details className="panel plan-related-events"><summary>Связанные финансовые события</summary><EventManager events={finance.state.events??[]} transactions={finance.state.transactions} categories={finance.state.categories} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={onNewOperation}/></details></>}
+    {view==="subscriptions"&&<Forecasts finance={finance} onAdd={onAddForecast} fixedTab="subscriptions"/>} {view==="goals"&&<OverviewInsights accounts={active} balances={finance.balances} categories={finance.state.categories} goals={finance.state.goals} portfolio={finance.state.portfolio} transactions={finance.state.transactions} periodTransactions={finance.state.transactions} onAddGoal={finance.addGoal} onDeleteGoal={finance.deleteGoal} onSetExpenseKind={finance.setCategoryExpenseKind} visibleWidgets={["goals"]}/>} {view==="forecast"&&<><Forecasts finance={finance} onAdd={onAddForecast} fixedTab="events"/><details className="panel plan-related-events"><summary>Связанные финансовые события</summary><EventManager events={finance.state.events??[]} transactions={finance.state.transactions} categories={finance.state.categories} onAdd={finance.addEvent} onUpdate={finance.updateEvent} onArchive={finance.archiveEvent} onDelete={finance.deleteEvent} onLink={finance.setTransactionEvent} onNewOperation={onNewOperation}/></details></>}
   </>;
 }
 
@@ -833,7 +833,7 @@ function Forecasts({ finance, onAdd, fixedTab }: { finance: ReturnType<typeof us
   useEffect(()=>{if(fixedTab)setForecastTab(fixedTab)},[fixedTab]);
   const [selectedSubscriptionId,setSelectedSubscriptionId]=useState<string|null>(null);
   const [daysInput, setDaysInput] = useState("90");
-  const [showForecastFilters, setShowForecastFilters] = useState(false);
+  const [showForecastRules,setShowForecastRules]=useState(false),[showAllEvents,setShowAllEvents]=useState(false);
   const forecastDays = clampForecastDays(daysInput);
   const today = new Date().toISOString().slice(0, 10);
   const horizon = addDays(today, forecastDays);
@@ -856,8 +856,10 @@ function Forecasts({ finance, onAdd, fixedTab }: { finance: ReturnType<typeof us
   const selectedSubscription=selectedSubscriptionId?subscriptions.find(item=>item.id===selectedSubscriptionId):undefined;
 
   if(selectedSubscription)return <SubscriptionDetail forecast={selectedSubscription} accounts={finance.state.accounts.filter(account=>!account.archived)} categories={finance.state.categories.filter(category=>!category.archived)} baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} onBack={()=>setSelectedSubscriptionId(null)} onSave={patch=>finance.updateForecast(selectedSubscription.id,patch)}/>;
+  if(showForecastRules)return <ForecastRulesView finance={finance} onBack={()=>setShowForecastRules(false)} onAdd={onAdd}/>;
+  if(showAllEvents)return <ForecastEventsView finance={finance} occurrences={occurrences} horizonDays={forecastDays} onBack={()=>setShowAllEvents(false)}/>;
   if(fixedTab==="subscriptions"&&!subscriptions.length)return <><section className="operation-view-intro"><div><h2>Подписки</h2><small>Регулярные расходы и ближайшие списания</small></div></section><section className="purpose-empty"><span>🔁</span><h2>Подписок пока нет</h2><p>Добавьте регулярный расход — здесь появятся стоимость в месяц и ближайшая дата.</p><button className="primary" onClick={onAdd}><Plus size={18}/> Добавить подписку</button></section></>;
-  if(fixedTab==="events"&&!finance.state.forecasts.length)return <><section className="operation-view-intro"><div><h2>Прогноз баланса</h2><small>Будущий баланс и правила ожидаемых платежей</small></div></section><section className="purpose-empty"><span>📈</span><h2>Прогноз появится после первого события</h2><p>Создайте ожидаемый доход или расход, чтобы увидеть будущий баланс.</p><button className="primary" onClick={onAdd}><Plus size={18}/> Создать событие</button></section></>;
+  if(fixedTab==="events"&&!finance.state.forecasts.length)return <><section className="operation-view-intro"><div><h2>Прогноз баланса</h2><small>Будущий баланс и правила ожидаемых платежей</small></div></section><div className="forecast-actions" aria-label="Действия прогноза"><button className="small-button" onClick={()=>setShowForecastRules(true)}><SlidersHorizontal size={16}/> Правила прогноза</button><button className="small-button" onClick={onAdd}><Plus size={16}/> Создать</button></div><section className="purpose-empty"><span>📈</span><h2>Прогноз появится после первого события</h2><p>Создайте ожидаемый доход или расход, чтобы увидеть будущий баланс.</p><button className="primary" onClick={onAdd}><Plus size={18}/> Создать событие</button></section><NotificationSettings finance={finance}/></>;
 
   return (
     <>
@@ -866,16 +868,7 @@ function Forecasts({ finance, onAdd, fixedTab }: { finance: ReturnType<typeof us
       {forecastTab==="subscriptions"&&<><div className="summary-grid"><article className="summary primary-card"><span>Подписки в месяц</span><strong>{formatMoney(subscriptionMonthlyBase)}</strong></article><article className="summary"><span>Стоимость в год</span><strong>{formatMoney(subscriptionMonthlyBase*12)}</strong></article><article className="summary"><span>Доля от дохода</span><strong>{monthlyIncome>0?`${(subscriptionMonthlyBase/monthlyIncome*100).toFixed(1)}%`:"—"}</strong></article></div><section className="panel"><div className="panel-title"><div><h2>Подписки и регулярные платежи</h2><small>Нажмите на карточку, чтобы посмотреть или изменить</small></div><button className="small-button" onClick={onAdd}><Plus size={16}/>Добавить</button></div><div className="subscription-list">{subscriptions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);const currency=forecastCurrency(item,account,finance.state.baseCurrency);const next=forecastOccurrences([item],today,addMonths(today,24))[0]?.date;const monthly=forecastMonthlyAmount(item);const growth=item.previousAmount&&item.previousAmount>0?(item.amount/item.previousAmount-1)*100:undefined;return <button className="subscription-card" key={item.id} onClick={()=>setSelectedSubscriptionId(item.id)}><div><strong>{item.comment||"Регулярный платёж"}</strong><small>{repeatLabel(item.repeat)} · следующее списание {next?formatDate(next):"не запланировано"}</small><small>{account?.name??"Счёт не найден"}</small></div><div><b>{formatMoney(monthly,currency)} / мес.</b><small>{formatMoney(monthly*12,currency)} / год{growth!==undefined?` · рост ${growth>=0?"+":""}${growth.toFixed(1)}%`:" · рост не задан"}</small><span className={`subscription-status ${item.subscriptionStatus??"active"}`}>{item.subscriptionStatus==="paused"?"Приостановлена":item.subscriptionStatus==="cancelled"?"Отменена":"Активна"}</span></div><ChevronRight size={19}/></button>})}{!subscriptions.length&&<div className="empty">Подписок пока нет. Отметьте регулярный расход при создании прогноза.</div>}</div></section>{suggestions.length>0&&<section className="panel"><div className="panel-title"><div><h2>Возможные подписки</h2><small>Похожие расходы повторялись минимум в трёх месяцах</small></div></div><div className="subscription-list">{suggestions.map(item=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);return <div className="subscription-card" key={item.key}><div><strong>{item.title}</strong><small>{item.months} мес. · средняя сумма {formatMoney(item.amount,account?.currency)}</small></div><button className="small-button" onClick={()=>finance.addForecast({type:"expense",repeat:"monthly",amount:item.amount,accountId:item.accountId,categoryId:item.categoryId,startDate:addMonths(item.lastDate,1),comment:item.title,isSubscription:true,subscriptionStatus:"active"})}>Добавить как подписку</button></div>})}</div></section>}</>}
 
       {forecastTab==="events"&&<>
-      <div className="filter-toggle-row">
-        <button
-          className={showForecastFilters ? "small-button active" : "small-button"}
-          onClick={() => setShowForecastFilters(value => !value)}
-        >
-          <SlidersHorizontal size={16} /> Фильтр
-        </button>
-      </div>
-
-      <BottomSheet open={showForecastFilters} onClose={()=>setShowForecastFilters(false)} title="Горизонт прогноза" description="Насколько далеко заглянуть вперёд" className="forecast-filter-sheet"><div className="forecast-horizon-options">{([[30,"30 дней"],[90,"3 месяца"],[180,"6 месяцев"],[365,"1 год"]] as const).map(([days,label])=><button className={forecastDays===days?"active":""} key={days} onClick={()=>setDaysInput(String(days))}>{label}</button>)}</div><label>Другой период, дней<input type="number" min="1" max="366" inputMode="numeric" value={daysInput} onChange={e=>setDaysInput(e.target.value)} onBlur={()=>setDaysInput(String(forecastDays))}/><small>От 1 до 366 дней</small></label><div className="overview-sheet-actions"><button onClick={()=>setDaysInput("90")}>Сбросить</button><button className="primary" onClick={()=>setShowForecastFilters(false)}>Применить</button></div></BottomSheet>
+      <div className="forecast-actions" aria-label="Действия прогноза"><button className="small-button" onClick={()=>setShowForecastRules(true)}><SlidersHorizontal size={16}/> Правила прогноза</button><button className="small-button" onClick={onAdd}><Plus size={16}/> Создать</button></div>
 
       <div className="summary-grid">
         <article className="summary primary-card">
@@ -894,38 +887,8 @@ function Forecasts({ finance, onAdd, fixedTab }: { finance: ReturnType<typeof us
 
       <ForecastBalanceChart accounts={finance.state.accounts.filter(account => !account.archived)} balances={finance.balances} forecasts={occurrences} days={forecastDays} rates={finance.state.exchangeRates} baseCurrency={finance.state.baseCurrency} />
 
-      <div className="section-grid forecasts-grid">
-        <section className="panel">
-          <div className="panel-title">
-            <h2>Правила прогноза</h2>
-            <button className="small-button" onClick={onAdd}><Plus size={16} /> Создать</button>
-          </div>
-          <div className="forecast-rules">
-            {finance.state.forecasts.map(forecast => {
-              const account = finance.state.accounts.find(item => item.id === forecast.accountId);
-              const category = finance.state.categories.find(item => item.id === forecast.categoryId);
-
-              return (
-                <div className="forecast-rule" key={forecast.id}>
-                  <span className="transaction-icon">{category?.icon ?? (forecast.type === "income" ? "💰" : "🧾")}</span>
-                  <div>
-                    <strong>{forecast.comment || category?.name || "Без категории"}</strong>
-                    <small>{repeatLabel(forecast.repeat)} · с {formatDate(forecast.startDate)}{forecast.endDate ? ` до ${formatDate(forecast.endDate)}` : ""}</small>
-                    <small>{account?.name ?? "Счёт не найден"}</small>
-                  </div>
-                  <b className={forecast.type}>{forecast.type === "income" ? "+" : "−"} {formatMoney(forecast.amount, account?.currency)}</b>
-                  <button className="delete" onClick={() => finance.deleteForecast(forecast.id)} aria-label="Удалить">
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              );
-            })}
-            {!finance.state.forecasts.length && <div className="empty">Прогнозов пока нет.</div>}
-          </div>
-        </section>
-
-        <section className="panel">
-          <div className="panel-title"><h2>Плановые события</h2><span>{forecastDays} дн.</span></div>
+      <section className="panel forecast-events-panel">
+          <div className="panel-title"><div><h2>Плановые события</h2><small>{forecastDays} дн.</small></div><button className="small-button" onClick={()=>setShowAllEvents(true)}>Показать все</button></div>
           <div className="forecast-events">
             {occurrences.slice(0, 12).map(item => {
               const account = finance.state.accounts.find(accountItem => accountItem.id === item.forecast.accountId);
@@ -944,12 +907,16 @@ function Forecasts({ finance, onAdd, fixedTab }: { finance: ReturnType<typeof us
             })}
             {!occurrences.length && <div className="empty">В выбранном периоде событий нет.</div>}
           </div>
-        </section>
-      </div>
+      </section>
+      <NotificationSettings finance={finance}/>
       </>}
     </>
   );
 }
+
+function ForecastRulesView({finance,onBack,onAdd}:{finance:ReturnType<typeof useFinance>;onBack:()=>void;onAdd:()=>void}){return <section className="forecast-subpage"><header className="subpage-head"><button type="button" onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>Правила прогноза</h2><small>Повторяющиеся доходы, расходы и подписки</small></div><button type="button" className="small-button" onClick={onAdd}><Plus size={16}/>Создать</button></header><div className="forecast-rules">{finance.state.forecasts.map(forecast=>{const account=finance.state.accounts.find(item=>item.id===forecast.accountId),category=finance.state.categories.find(item=>item.id===forecast.categoryId);return <div className="forecast-rule" key={forecast.id}><span className="transaction-icon">{category?.icon??(forecast.type==="income"?"💰":"🧾")}</span><div><strong>{forecast.comment||category?.name||"Без категории"}</strong><small>{repeatLabel(forecast.repeat)} · с {formatDate(forecast.startDate)}{forecast.endDate?` до ${formatDate(forecast.endDate)}`:""}</small><small>{account?.name??"Счёт не найден"}</small></div><b className={forecast.type}>{forecast.type==="income"?"+":"−"} {formatMoney(forecast.amount,account?.currency)}</b><button className="delete" onClick={()=>finance.deleteForecast(forecast.id)} aria-label={`Удалить правило ${forecast.comment||category?.name||"прогноза"}`}><Trash2 size={16}/></button></div>})}{!finance.state.forecasts.length&&<div className="empty">Правил прогноза пока нет.</div>}</div></section>}
+
+function ForecastEventsView({finance,occurrences,horizonDays,onBack}:{finance:ReturnType<typeof useFinance>;occurrences:ReturnType<typeof forecastOccurrences>;horizonDays:number;onBack:()=>void}){return <section className="forecast-subpage"><header className="subpage-head"><button type="button" onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>Плановые события</h2><small>Все события на {horizonDays} дн.</small></div></header><div className="forecast-events">{occurrences.map(item=>{const account=finance.state.accounts.find(accountItem=>accountItem.id===item.forecast.accountId),category=finance.state.categories.find(categoryItem=>categoryItem.id===item.forecast.categoryId),decision=item.forecast.occurrenceActions?.find(action=>action.occurrenceDate===item.date),plannedDate=decision?.actualDate??item.date;return <div className="forecast-event" key={`${item.forecast.id}-${item.date}`}><div><strong>{formatDate(item.date)}</strong><small>{category?.icon} {item.forecast.comment||category?.name||"Без категории"} · {account?.name}</small></div><b className={item.forecast.type}>{item.forecast.type==="income"?"+":"−"} {formatMoney(item.forecast.amount,account?.currency)}</b>{decision?.action==="completed"||decision?.action==="skipped"?<small className={`occurrence-status ${decision.action}`}>{decision.action==="completed"?"Операция создана":"Пропущено"}</small>:<><small className={`occurrence-status ${decision?.action??"pending"}`}>{decision?`Перенесено на ${formatDate(plannedDate)}`:"Ожидает подтверждения"}</small><div className="occurrence-actions"><button className="primary-button" onClick={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,plannedDate)}>✓ Подтвердить</button><OccurrenceMenu onConfirm={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"completed",item.forecast.amount,plannedDate)} onPostpone={()=>{const date=prompt("Перенести на дату",addDays(plannedDate,1));if(date)finance.resolveForecastOccurrence(item.forecast.id,item.date,"postponed",undefined,date)}} onSkip={()=>finance.resolveForecastOccurrence(item.forecast.id,item.date,"skipped")}/></div></>}</div>})}{!occurrences.length&&<div className="empty">В выбранном периоде событий нет.</div>}</div></section>}
 
 function SubscriptionDetail({forecast,accounts,categories,baseCurrency,rates,onBack,onSave}:{forecast:Forecast;accounts:Account[];categories:Category[];baseCurrency:string;rates:ReturnType<typeof useFinance>["state"]["exchangeRates"];onBack:()=>void;onSave:(patch:Partial<Omit<Forecast,"id">>)=>void}){
   const [name,setName]=useState(forecast.comment??"");
