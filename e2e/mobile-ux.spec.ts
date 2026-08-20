@@ -82,7 +82,8 @@ test.describe("daily mobile flows",()=>{
   test("в Плане нет подвкладки Бюджет",async({page})=>{
     await section(page,"План");
     await expect(page.locator(".plan-tabs").getByRole("button",{name:"Бюджет",exact:true})).toHaveCount(0);
-    await expect(page.locator(".plan-tabs").getByRole("button",{name:"Ближайшее",exact:true})).toBeVisible();
+    await expect(page.locator(".plan-tabs").getByRole("button",{name:"Прогноз",exact:true})).toBeVisible();
+    await expect(page.locator(".plan-tabs").getByRole("button",{name:"Ближайшее",exact:true})).toHaveCount(0);
     await expect(page.locator(".plan-tabs").getByRole("button",{name:"Подписки",exact:true})).toBeVisible();
     await expect(page.locator(".plan-tabs").getByRole("button",{name:"Цели",exact:true})).toBeVisible();
   });

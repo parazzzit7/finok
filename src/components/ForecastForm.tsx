@@ -54,7 +54,7 @@ export function ForecastForm({ accounts, categories, onSubmit, baseCurrency, rat
   const requestClose=useUnsavedForm(Boolean(amount||categoryId||comment||previousAmount||repeat!=="once"||type!=="expense"||hasEndDate||currency!==(accounts[0]?.currency??baseCurrency)),onClose);
 
   const filteredCategories = useMemo(
-    () => categories.filter(category => category.type === type && !category.archived),
+    () => categories.filter(category => category.type === type && !category.archived).sort((a,b)=>(a.order??0)-(b.order??0)||a.name.localeCompare(b.name,"ru")),
     [categories, type]
   );
 
