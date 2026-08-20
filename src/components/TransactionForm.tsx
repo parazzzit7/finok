@@ -1,478 +1,122 @@
 "use client";
 
 import { FormEvent, useMemo, useRef, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import { Account, Category, UserFinancialEvent, OperationPart, Transaction, TransactionType } from "@/lib/types";
+import { ArrowRight, CalendarDays, Camera, Check, ChevronRight, MessageCircle, Plus, Search, Sparkles } from "lucide-react";
+import { Account, Category, OperationPart, Transaction, TransactionType, UserFinancialEvent } from "@/lib/types";
 import type { OperationDraftInput } from "@/lib/operationDrafts";
 import { formatMoney, remainingExpenseAmount } from "@/lib/money";
-import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
-import {MobileFormSection,MobileSheet,ScrollableChipRow} from "@/components/MobileSheet";
+import { MobileSheet, ScrollableChipRow } from "@/components/MobileSheet";
+import { parseChatOperationMessage } from "@/services/chatOperationParser";
+import { parseReceipt } from "@/services/receiptService";
 
-type DraftPart = {
-  id: string;
-  accountId: string;
-  amount: string;
-  currency: string;
-  sourceRate: string;
-  accountRate: string;
-  direction: "in" | "out";
-};
+type OperationKind = "expense" | "income" | "transfer" | "reimbursement";
+type DraftPart = { id: string; accountId: string; amount: string; currency: string; sourceRate: string; accountRate: string; direction: "in" | "out" };
+type AccountTarget = "primary" | "destination" | `part:${string}`;
+type Props = { accounts: Account[]; categories: Category[]; transactions: Transaction[]; events: UserFinancialEvent[]; initialTransaction?: Transaction; initialAccountId?: string; initialType?: Exclude<TransactionType, "investment">; initialEventId?: string; onSubmit: (data: { type: TransactionType; amount: number; baseAmount: number; accountId: string; destinationAccountId?: string; categoryId?: string; title?: string; date: string; comment?: string; transferExchangeRate?: number; parts: OperationPart[]; linkedExpenseId?: string; eventId?: string }) => void; onSaveDraft?: (draft: OperationDraftInput) => string; onClose: () => void };
+const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
-type Props = {
-  accounts: Account[];
-  categories: Category[];
-  transactions: Transaction[];
-  events: UserFinancialEvent[];
-  initialTransaction?: Transaction;
-  initialAccountId?: string;
-  initialType?: Exclude<TransactionType, "investment">;
-  initialEventId?: string;
-  onSubmit: (data: {
-    type: TransactionType;
-    amount: number;
-    baseAmount: number;
-    accountId: string;
-    destinationAccountId?: string;
-    categoryId?: string;
-    title?: string;
-    date: string;
-    comment?: string;
-    transferExchangeRate?: number;
-    parts: OperationPart[];
-    linkedExpenseId?: string;
-    eventId?: string;
-  }) => void;
-  onSaveDraft?: (draft:OperationDraftInput)=>string;
-  onClose: () => void;
-};
-
-export function TransactionForm({ accounts, categories, transactions, events, initialTransaction, initialAccountId, initialType: requestedType, initialEventId, onSubmit, onSaveDraft, onClose }: Props) {
-  const submittingRef=useRef(false);
-  const [isSubmitting,setIsSubmitting]=useState(false);
-  const preferredAccount = accounts.find(account => account.id === initialAccountId) ?? accounts[0];
-  const firstAccount = preferredAccount?.id ?? "";
-  const secondAccount = accounts[1]?.id ?? firstAccount;
-  const initialType = initialTransaction?.type === "investment" ? "expense" : initialTransaction?.type ?? requestedType ?? "expense";
-  const initialParts = initialTransaction?.parts?.map(part => ({
-    id: part.id,
-    accountId: part.accountId,
-    amount: String(part.inputAmount ?? part.amount),
-    currency: part.inputCurrency ?? part.currency,
-    sourceRate: String(part.inputCurrency === "RUB" ? 1 : part.baseAmount / (part.inputAmount ?? part.amount)),
-    accountRate: String(part.exchangeRate),
-    direction: part.direction
-  }));
-  const [type, setType] = useState<Exclude<TransactionType, "investment">>(initialType);
-  const [parts, setParts] = useState<DraftPart[]>(
-    initialParts?.filter(part => part.direction !== "in" || initialType !== "transfer") ?? [
-      { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: preferredAccount?.currency ?? "RUB", sourceRate: preferredAccount?.currency === "RUB" ? "1" : "", accountRate: preferredAccount?.currency === "RUB" ? "1" : "", direction: initialType === "income" || initialType === "reimbursement" ? "in" : "out" }
-    ]
-  );
-  const [destinationPart, setDestinationPart] = useState<DraftPart>(
-    initialParts?.find(part => part.direction === "in") ?? {
-      id: crypto.randomUUID(),
-      accountId: secondAccount,
-      amount: "",
-      currency: accounts[1]?.currency ?? "RUB",
-      sourceRate: accounts[1]?.currency === "RUB" ? "1" : "",
-      accountRate: accounts[1]?.currency === "RUB" ? "1" : "",
-      direction: "in"
-    }
-  );
+export function TransactionForm({ accounts, categories, transactions, events, initialTransaction, initialAccountId, initialEventId, onSubmit, onSaveDraft, onClose }: Props) {
+  const submittingRef = useRef(false);
+  const preferred = accounts.find(account => account.id === initialAccountId) ?? accounts[0];
+  const firstAccountId = preferred?.id ?? "";
+  const initialKind: OperationKind = initialTransaction?.type === "investment" ? "expense" : initialTransaction?.type === "reimbursement" ? "reimbursement" : initialTransaction?.type ?? "expense";
+  const initialParts = initialTransaction?.parts?.map(part => ({ id: part.id, accountId: part.accountId, amount: String(part.inputAmount ?? part.amount), currency: part.inputCurrency ?? part.currency, sourceRate: String(part.inputCurrency === "RUB" ? 1 : part.baseAmount / (part.inputAmount ?? part.amount)), accountRate: String(part.exchangeRate), direction: part.direction }));
+  const source = initialParts?.find(part => part.direction === "out") ?? initialParts?.[0] ?? makePart(preferred, initialKind === "income" ? "in" : "out");
+  const destination = initialParts?.find(part => part.direction === "in") ?? makePart(accounts.find(account => account.id !== source.accountId) ?? preferred, "in");
+  const [type, setType] = useState<OperationKind>(initialKind);
+  const [parts, setParts] = useState<DraftPart[]>(initialParts?.filter(part => initialKind !== "transfer" || part.direction === "out") ?? [source]);
+  const [destinationPart, setDestinationPart] = useState<DraftPart>(destination);
   const [transferRate, setTransferRate] = useState(initialTransaction?.transferExchangeRate ? String(initialTransaction.transferExchangeRate) : "");
   const [lastTransferInput, setLastTransferInput] = useState<"from" | "to" | "rate">("from");
-  const [categoryId, setCategoryId] = useState(initialTransaction?.categoryId ?? "");
+  const [categoriesByType, setCategoriesByType] = useState({ expense: initialKind === "expense" || initialKind === "reimbursement" ? initialTransaction?.categoryId ?? "" : "", income: initialKind === "income" ? initialTransaction?.categoryId ?? "" : "" });
   const [title, setTitle] = useState(initialTransaction?.title ?? "");
-  const titleSuggestions=nameSuggestions(transactions.filter(item=>item.type===type).map(item=>item.title||item.comment||""),title);
   const [date, setDate] = useState(initialTransaction?.date ?? new Date().toISOString().slice(0, 10));
   const [comment, setComment] = useState(initialTransaction?.comment ?? "");
-  const reimbursableExpenses=useMemo(()=>transactions.filter(tx=>tx.type==="expense"&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded"&&remainingExpenseAmount(tx,transactions)>0),[transactions]);
-  const [linkedExpenseId,setLinkedExpenseId]=useState(initialTransaction?.linkedExpenseId??reimbursableExpenses[0]?.id??"");
-  const [eventId,setEventId]=useState(initialTransaction?.eventId??initialEventId??"");
-  const [showAdvanced,setShowAdvanced]=useState(Boolean(initialEventId||initialTransaction?.comment||initialTransaction?.title||initialTransaction?.eventId||initialTransaction?.linkedExpenseId));
-  const [showDraftPrompt,setShowDraftPrompt]=useState(false);
-  const linkedExpense=transactions.find(tx=>tx.id===linkedExpenseId);
-  const reimbursementLimit=linkedExpense?remainingExpenseAmount(linkedExpense,transactions.filter(tx=>tx.id!==initialTransaction?.id)):0;
-  const formStateSignature=JSON.stringify({type,parts,destinationPart,transferRate,categoryId,title,date,comment,linkedExpenseId,eventId});
-  const initialFormStateSignature=useRef(formStateSignature);
-  const dirty=formStateSignature!==initialFormStateSignature.current;
-  const legacyRequestClose=useUnsavedForm(Boolean(initialTransaction)&&dirty,onClose);
-  const requestClose=()=>{if(initialTransaction)return legacyRequestClose();if(dirty&&onSaveDraft){setShowDraftPrompt(true);return false}onClose();return true};
-
-  const filteredCategories = useMemo(
-    () => categories.filter(c => c.type === (type === "reimbursement" ? "expense" : type) && !c.archived),
-    [categories, type]
-  );
-  const recentCategoryIds=useMemo(()=>Array.from(new Set(transactions.filter(tx=>tx.type===type&&tx.categoryId).map(tx=>tx.categoryId!))).filter(id=>filteredCategories.some(category=>category.id===id)).slice(0,3),[transactions,type,filteredCategories]);
-  const recentAccountIds=useMemo(()=>Array.from(new Set(transactions.flatMap(tx=>tx.parts?.map(part=>part.accountId)??[tx.accountId]))).filter(id=>accounts.some(account=>account.id===id)).slice(0,3),[transactions,accounts]);
-
+  const [eventId, setEventId] = useState(initialTransaction?.eventId ?? initialEventId ?? "");
+  const [linkedExpenseId, setLinkedExpenseId] = useState(initialTransaction?.linkedExpenseId ?? "");
+  const [showComment, setShowComment] = useState(Boolean(initialTransaction?.comment));
+  const [showAccounts, setShowAccounts] = useState<AccountTarget | null>(null);
+  const [showCategories, setShowCategories] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showDate, setShowDate] = useState(false);
+  const [showDescribe, setShowDescribe] = useState(false);
+  const [showDraftPrompt, setShowDraftPrompt] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [smartError, setSmartError] = useState("");
+  const receiptInput = useRef<HTMLInputElement>(null);
+  // Capture rankings when the draft opens: typing does not reshuffle controls.
+  const [quickAccountIds] = useState(() => rankedAccountIds(accounts, transactions, firstAccountId));
+  const [quickExpenseIds] = useState(() => rankedCategoryIds(categories, transactions, "expense"));
+  const [quickIncomeIds] = useState(() => rankedCategoryIds(categories, transactions, "income"));
+  const categoryId = type === "income" ? categoriesByType.income : categoriesByType.expense;
+  const activeCategories = useMemo(() => categories.filter(category => !category.archived && category.type === (type === "income" ? "income" : "expense")), [categories, type]);
+  const quickCategories = (type === "income" ? quickIncomeIds : quickExpenseIds).map(id => categories.find(category => category.id === id)).filter((category): category is Category => Boolean(category));
+  const reimbursableExpenses = useMemo(() => transactions.filter(transaction => transaction.type === "expense" && transaction.recordStatus !== "cancelled" && transaction.recordStatus !== "refunded" && remainingExpenseAmount(transaction, transactions) > 0), [transactions]);
+  const linkedExpense = transactions.find(transaction => transaction.id === linkedExpenseId);
+  const reimbursementLimit = linkedExpense ? remainingExpenseAmount(linkedExpense, transactions.filter(transaction => transaction.id !== initialTransaction?.id)) : 0;
   const normalizedParts = useMemo(() => {
-    const activeParts = type === "transfer" ? calculatedTransferParts(parts[0], destinationPart, transferRate, accounts, lastTransferInput) : parts;
-    const normalized = activeParts
-      .map(part => toOperationPart(part, accounts))
-      .filter((part): part is OperationPart => Boolean(part));
+    const active = type === "transfer" ? calculatedTransferParts(parts[0] ?? source, destinationPart, transferRate, accounts, lastTransferInput) : parts;
+    const normalized = active.map(part => toOperationPart(part, accounts)).filter((part): part is OperationPart => Boolean(part));
     if (type !== "transfer") return normalized;
-    const rubPart = normalized.find(part => part.currency === "RUB");
-    const transferBase = rubPart?.amount ?? normalized.find(part => part.direction === "out")?.baseAmount;
-    return transferBase
-      ? normalized.map(part => ({ ...part, baseAmount: transferBase, exchangeRate: transferBase / part.amount }))
-      : normalized;
-  }, [accounts, destinationPart, lastTransferInput, parts, transferRate, type]);
-
-  const baseAmount = normalizedParts
-    .filter(part => type !== "transfer" || part.direction === "out")
-    .reduce((sum, part) => sum + Math.abs(part.baseAmount), 0);
-
-  function updatePart(id: string, patch: Partial<DraftPart>) {
-    setParts(items => items.map(item => item.id === id ? { ...item, ...patch } : item));
-  }
-
-  function addPart() {
-    const account = accounts.find(item => item.id === firstAccount);
-    setParts(items => [...items, { id: crypto.randomUUID(), accountId: firstAccount, amount: "", currency: account?.currency ?? "RUB", sourceRate: account?.currency === "RUB" ? "1" : "", accountRate: account?.currency === "RUB" ? "1" : "", direction: type === "income" || type === "reimbursement" ? "in" : "out" }]);
-  }
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if(submittingRef.current)return;
-    if (!normalizedParts.length || !baseAmount || baseAmount <= 0) return;
-    if(type!=="transfer"&&type!=="reimbursement"&&!categoryId)return;
-    if(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit+0.000001))return;
-    if (type === "transfer" && normalizedParts[0]?.accountId === normalizedParts[1]?.accountId) return;
-
-    const savedTransferRate = type === "transfer"
-      ? parsePositiveNumber(calculateTransferDraft(parts[0], destinationPart, transferRate, accounts, lastTransferInput).rate)
-      : undefined;
-
-    submittingRef.current=true;
-    setIsSubmitting(true);
-    onSubmit({
-      type,
-      amount: baseAmount,
-      baseAmount,
-      accountId: normalizedParts[0].accountId,
-      destinationAccountId: type === "transfer" ? normalizedParts[1]?.accountId : undefined,
-      categoryId: type === "reimbursement" ? linkedExpense?.categoryId : type !== "transfer" ? categoryId : undefined,
-      title: title.trim() || undefined,
-      date,
-      comment: comment.trim() || undefined,
-      transferExchangeRate: savedTransferRate,
-      parts: normalizedParts
-      ,linkedExpenseId:type==="reimbursement"?linkedExpenseId:undefined
-      ,eventId:(type==="income"||type==="expense")&&eventId?eventId:undefined
-    });
-    onClose();
-  }
-
-  function setOperationType(value: Exclude<TransactionType, "investment">) {
-    setType(value);
-    setParts(items => items.map(item => ({ ...item, direction: value === "income"||value==="reimbursement" ? "in" : "out" })));
-    setDestinationPart(item => ({ ...item, direction: "in" }));
-  }
-
-  function saveAsDraft(){
-    const first=parts[0],sourceAccount=accounts.find(item=>item.id===first?.accountId),destinationAccount=accounts.find(item=>item.id===destinationPart.accountId);const income=type==="income"||type==="reimbursement";
-    onSaveDraft?.({source:"manual",operationType:type==="reimbursement"?"reimbursement":type,amount:parsePositiveNumber(first?.amount??""),currency:first?.currency||sourceAccount?.currency,date,sourceAccountId:income?undefined:first?.accountId,destinationAccountId:income?first?.accountId:type==="transfer"?destinationPart.accountId:undefined,destinationAmount:type==="transfer"?parsePositiveNumber(destinationPart.amount):undefined,destinationCurrency:type==="transfer"?destinationAccount?.currency:undefined,baseExchangeRate:first?.currency==="RUB"?1:parsePositiveNumber(first?.sourceRate??""),destinationBaseExchangeRate:destinationAccount?.currency==="RUB"?1:parsePositiveNumber(destinationPart.sourceRate),categoryId:categoryId||undefined,merchant:title.trim()||undefined,description:comment.trim()||undefined,rawPayload:{eventId:eventId||undefined,linkedExpenseId:type==="reimbursement"?linkedExpenseId||undefined:undefined}});setShowDraftPrompt(false);onClose();
-  }
-
-  const visibleParts = type === "transfer" ? parts.slice(0, 1) : parts;
-  const formId="transaction-form";
-  const submitButton=<button className="primary stable-submit" type="submit" form={formId} aria-busy={isSubmitting} disabled={isSubmitting||!normalizedParts.length||baseAmount<=0||(type!=="transfer"&&type!=="reimbursement"&&!categoryId)||(type==="transfer"&&normalizedParts[0]?.accountId===normalizedParts[1]?.accountId)||(type==="reimbursement"&&(!linkedExpense||baseAmount>reimbursementLimit))}><span>{isSubmitting?"Сохраняем…":"Сохранить операцию"}</span></button>;
-
-  return (<>
-    <MobileSheet open title={initialTransaction ? "Редактировать операцию" : "Новая операция"} onClose={requestClose} formId={formId} onSubmit={submit} className="wide-form-sheet" footer={submitButton}>
-
-        <MobileFormSection className="transaction-primary-section">
-          <label className="amount-first">Сумма <span className="required-mark">Обязательно</span>
-            <span><input autoFocus inputMode="decimal" value={parts[0]?.amount??""} onChange={event=>parts[0]&&updatePart(parts[0].id,{amount:event.target.value})} placeholder="0,00"/><b>{accounts.find(account=>account.id===parts[0]?.accountId)?.currency??"RUB"}</b></span>
-          </label>
-          <div className="segmented operation-intents">
-            {(["expense", "income", "transfer"] as const).map(value => <button type="button" className={type === value ? "active" : ""} onClick={() => setOperationType(value)} key={value}>{value === "expense" ? "Потратил" : value === "income" ? "Получил" : "Перевёл"}</button>)}
-          </div>
-          {type==="reimbursement"&&<div className="special-operation-label"><span>↩️ Возврат расхода</span><button type="button" onClick={()=>setOperationType("expense")}>Обычный расход</button></div>}
-        </MobileFormSection>
-
-        {type === "transfer" ? (
-          <TransferFields
-            accounts={accounts}
-            fromPart={parts[0]}
-            toPart={destinationPart}
-            rate={transferRate}
-            lastInput={lastTransferInput}
-            onFromChange={patch => {
-              setLastTransferInput(patch.amount !== undefined ? "from" : lastTransferInput);
-              updatePart(parts[0].id, patch);
-            }}
-            onRateChange={value => {
-              setLastTransferInput("rate");
-              setTransferRate(value);
-            }}
-            onToChange={patch => {
-              setLastTransferInput(patch.amount !== undefined ? "to" : lastTransferInput);
-              setDestinationPart(item => ({ ...item, ...patch }));
-            }}
-            hideFromAmount
-          />
-        ) : (
-          <>
-            {type==="reimbursement"&&<label>Исходный расход
-              <select value={linkedExpenseId} onChange={event=>{const id=event.target.value;setLinkedExpenseId(id);const expense=transactions.find(tx=>tx.id===id);if(expense){setCategoryId(expense.categoryId??"");setTitle(`Возмещение: ${expense.title||categories.find(category=>category.id===expense.categoryId)?.name||"расход"}`)}}} required>
-                <option value="">Выберите расход</option>{reimbursableExpenses.map(expense=><option value={expense.id} key={expense.id}>{expense.date} · {expense.title||categories.find(category=>category.id===expense.categoryId)?.name||"Расход"} · осталось {formatMoney(remainingExpenseAmount(expense,transactions))}</option>)}
-              </select>
-              {linkedExpense&&<small>Можно возместить не более {formatMoney(reimbursementLimit)}</small>}
-            </label>}
-            {type!=="reimbursement"&&<MobileFormSection title="Категория"><label>Текущая категория <span className="required-mark">Обязательно</span><select value={categoryId} onChange={e => setCategoryId(e.target.value)}><option value="">Выберите категорию</option>{filteredCategories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select></label>{recentCategoryIds.length>0&&<div className="recent-choices"><small>Недавние категории</small><ScrollableChipRow aria-label="Недавние категории">{recentCategoryIds.map(id=>{const category=categories.find(item=>item.id===id)!;return <button aria-pressed={categoryId===id} className={categoryId===id?"active":""} type="button" key={id} onClick={()=>setCategoryId(id)}>{category.icon} {category.name}</button>})}</ScrollableChipRow></div>}</MobileFormSection>}
-
-          <MobileFormSection title={parts.length>1?"Составная операция":"Счёт"} description={parts.length>1?"Суммы будут записаны одной операцией":"Счёт списания или зачисления"} action={<button type="button" className="small-button" onClick={addPart}><Plus size={16} /> Разбить</button>}>
-            <div className="operation-parts">{visibleParts.map((part, index) => <PartFields accounts={accounts} canDelete={parts.length > 1} key={part.id} part={part} title={parts.length===1?"Счёт":`Часть ${index + 1}`} hideAmount={index===0} onChange={patch => updatePart(part.id, patch)} onDelete={() => setParts(items => items.filter(item => item.id !== part.id))}/>)}</div>
-            {recentAccountIds.length>0&&<div className="recent-choices"><small>Недавние счета</small><ScrollableChipRow aria-label="Недавние счета">{recentAccountIds.map(id=>{const account=accounts.find(item=>item.id===id)!;return <button aria-pressed={parts[0]?.accountId===id} className={parts[0]?.accountId===id?"active":""} type="button" key={id} onClick={()=>parts[0]&&updatePart(parts[0].id,{accountId:id,currency:account.currency,sourceRate:account.currency==="RUB"?"1":"",accountRate:account.currency==="RUB"?"1":""})}>{account.icon} {account.name}</button>})}</ScrollableChipRow></div>}
-          </MobileFormSection>
-          </>
-        )}
-
-        <details className="transaction-advanced" open={showAdvanced} onToggle={event=>setShowAdvanced(event.currentTarget.open)}>
-          <summary>Дополнительные параметры <span>Название, дата, возврат и комментарий</span></summary>
-          <div className="transaction-advanced-fields">{type!=="reimbursement"&&<button className="secondary-action" type="button" onClick={()=>setOperationType("reimbursement")}>Оформить возврат</button>}<label>Название
-            <input list="transaction-title-suggestions" value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, продукты" /><datalist id="transaction-title-suggestions">{titleSuggestions.map(value=><option key={value} value={value}/>)}</datalist>
-          </label>
-          {(type==="income"||type==="expense")&&<label>Событие
-            <select value={eventId} onChange={event=>setEventId(event.target.value)}><option value="">Без события</option>{events.filter(item=>item.status==="active").map(item=><option value={item.id} key={item.id}>{item.name} · {item.date}</option>)}</select>
-          </label>}
-          <div className="form-grid"><label>Дата
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} />
-            </label><label>Комментарий
-              <textarea rows={2} value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
-            </label></div></div>
-        </details>
-
-        {type !== "transfer" && (
-          <div className="base-total">
-            <span>Сумма для аналитики</span>
-            <strong>{formatMoney(baseAmount)}</strong>
-            {type==="reimbursement"&&baseAmount>reimbursementLimit&&<small className="form-error">Сумма превышает остаток расхода на {formatMoney(baseAmount-reimbursementLimit)}</small>}
-          </div>
-        )}
-
-        {normalizedParts.length>0&&baseAmount>0&&<div className="operation-preview"><b>Перед сохранением</b>{type==="transfer"?<><span>Со счёта «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» будет списано {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span><span>На счёт «{accounts.find(account=>account.id===normalizedParts[1]?.accountId)?.name}» поступит {formatMoney(normalizedParts[1]?.amount??0,normalizedParts[1]?.currency)}.</span></>:<span>{type==="income"||type==="reimbursement"?"На счёт":"Со счёта"} «{accounts.find(account=>account.id===normalizedParts[0]?.accountId)?.name}» {type==="income"||type==="reimbursement"?"поступит":"будет списано"} {formatMoney(normalizedParts[0]?.amount??0,normalizedParts[0]?.currency)}.</span>}</div>}
-
+    const baseAmount = normalized.find(part => part.currency === "RUB")?.amount ?? normalized.find(part => part.direction === "out")?.baseAmount;
+    return baseAmount ? normalized.map(part => ({ ...part, baseAmount, exchangeRate: baseAmount / part.amount })) : normalized;
+  }, [accounts, destinationPart, lastTransferInput, parts, source, transferRate, type]);
+  const baseAmount = normalizedParts.filter(part => type !== "transfer" || part.direction === "out").reduce((sum, part) => sum + Math.abs(part.baseAmount), 0);
+  const currentAccount = accounts.find(account => account.id === parts[0]?.accountId);
+  const draftSignature = JSON.stringify({ type, parts, destinationPart, transferRate, categoriesByType, title, date, comment, eventId, linkedExpenseId });
+  const initialSignature = useRef(draftSignature);
+  const dirty = draftSignature !== initialSignature.current;
+  const legacyRequestClose = useUnsavedForm(Boolean(initialTransaction) && dirty, onClose);
+  const requestClose = () => { if (initialTransaction) return legacyRequestClose(); if (dirty && onSaveDraft) { setShowDraftPrompt(true); return false; } onClose(); return true; };
+  const updateSource = (patch: Partial<DraftPart>) => setParts(items => items.map((part, index) => index === 0 ? { ...part, ...patch } : part));
+  const selectAccount = (id: string, target: AccountTarget) => { const account = accounts.find(item => item.id === id); if (!account) return; const patch = accountPatch(account); if (target === "primary") updateSource(patch); else if (target === "destination") setDestinationPart(part => ({ ...part, ...patch })); else setParts(items => items.map(part => part.id === target.slice(5) ? { ...part, ...patch } : part)); setShowAccounts(null); };
+  const setCategory = (id: string) => { setCategoriesByType(current => type === "income" ? { ...current, income: id } : { ...current, expense: id }); setShowCategories(false); };
+  const setOperationType = (next: Exclude<OperationKind, "reimbursement">) => { setType(next); setParts(items => items.map(part => ({ ...part, direction: next === "income" ? "in" : "out" }))); };
+  const saveAsDraft = () => { const first = parts[0], income = type === "income" || type === "reimbursement", account = accounts.find(item => item.id === first?.accountId), target = accounts.find(item => item.id === destinationPart.accountId); onSaveDraft?.({ source: "manual", operationType: type, amount: parsePositiveNumber(first?.amount ?? ""), currency: first?.currency || account?.currency, date, sourceAccountId: income ? undefined : first?.accountId, destinationAccountId: income ? first?.accountId : type === "transfer" ? destinationPart.accountId : undefined, destinationAmount: type === "transfer" ? parsePositiveNumber(destinationPart.amount) : undefined, destinationCurrency: type === "transfer" ? target?.currency : undefined, baseExchangeRate: first?.currency === "RUB" ? 1 : parsePositiveNumber(first?.sourceRate ?? ""), destinationBaseExchangeRate: target?.currency === "RUB" ? 1 : parsePositiveNumber(destinationPart.sourceRate), categoryId: categoryId || undefined, merchant: title.trim() || undefined, description: comment.trim() || undefined, rawPayload: { eventId: eventId || undefined, linkedExpenseId: type === "reimbursement" ? linkedExpenseId || undefined : undefined } }); setShowDraftPrompt(false); onClose(); };
+  const canSubmit = normalizedParts.length > 0 && baseAmount > 0 && (type === "transfer" ? normalizedParts[0]?.accountId !== normalizedParts[1]?.accountId : type === "reimbursement" ? Boolean(linkedExpense) && baseAmount <= reimbursementLimit : Boolean(categoryId));
+  const submit = (event: FormEvent) => { event.preventDefault(); if (!canSubmit || submittingRef.current) return; submittingRef.current = true; setIsSubmitting(true); const savedRate = type === "transfer" ? parsePositiveNumber(calculateTransferDraft(parts[0], destinationPart, transferRate, accounts, lastTransferInput).rate) : undefined; onSubmit({ type, amount: baseAmount, baseAmount, accountId: normalizedParts[0].accountId, destinationAccountId: type === "transfer" ? normalizedParts[1]?.accountId : undefined, categoryId: type === "transfer" ? undefined : type === "reimbursement" ? linkedExpense?.categoryId : categoryId, title: title.trim() || undefined, date, comment: comment.trim() || undefined, transferExchangeRate: savedRate, parts: normalizedParts, linkedExpenseId: type === "reimbursement" ? linkedExpenseId : undefined, eventId: (type === "income" || type === "expense") && eventId ? eventId : undefined }); onClose(); };
+  const applySmartResult = (result: { intent?: string; extractedFields: Record<string, unknown>; correctedFields?: Record<string, unknown> }) => { const fields = { ...result.extractedFields, ...result.correctedFields } as { amount?: number; accountId?: string; destinationAccountId?: string; categoryId?: string; comment?: string; operationDate?: string; currency?: string }; if (result.intent === "income") setOperationType("income"); if (result.intent === "transfer") setOperationType("transfer"); if (typeof fields.amount === "number") updateSource({ amount: formatAmountInput(String(fields.amount)) }); if (typeof fields.accountId === "string") selectAccount(fields.accountId, "primary"); if (typeof fields.destinationAccountId === "string") selectAccount(fields.destinationAccountId, "destination"); if (typeof fields.categoryId === "string") setCategory(fields.categoryId); if (typeof fields.comment === "string") { setComment(fields.comment); setShowComment(true); } if (typeof fields.operationDate === "string") setDate(fields.operationDate); if (typeof fields.currency === "string" && CURRENCIES.includes(fields.currency)) updateSource({ currency: fields.currency, sourceRate: fields.currency === "RUB" ? "1" : "" }); };
+  const context = () => ({ accounts, categories, knownAssets: [], currentDate: new Date(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, defaultAccountId: parts[0]?.accountId, defaultCurrency: currentAccount?.currency ?? "RUB" });
+  const describe = (text: string) => { applySmartResult(parseChatOperationMessage(text, null, context())); setShowDescribe(false); };
+  const readReceipt = async (file?: File) => { if (!file) return; setSmartError(""); try { const result = await parseReceipt(file, context(), "economy"); applySmartResult(result.operation); } catch (error) { setSmartError(error instanceof Error ? error.message : "Не удалось распознать чек"); } finally { if (receiptInput.current) receiptInput.current.value = ""; } };
+  const saveLabel = initialTransaction ? "Сохранить изменения" : `Сохранить ${type === "income" ? "доход" : type === "transfer" ? "перевод" : "расход"}`;
+  return <>
+    <MobileSheet open title={initialTransaction ? "Редактирование" : "Новая операция"} onClose={requestClose} formId="operation-sheet-form" onSubmit={submit} className="operation-sheet" initialFocus="sheet" footer={<button className="primary operation-save" type="submit" form="operation-sheet-form" disabled={!canSubmit || isSubmitting} aria-busy={isSubmitting}><span>{isSubmitting ? "Сохраняем…" : saveLabel}</span></button>}>
+      <div className="operation-sheet-content">
+        <div className="operation-type-segment" role="group" aria-label="Тип операции">{(["expense", "income", "transfer"] as const).map(kind => <button type="button" key={kind} className={type === kind || (type === "reimbursement" && kind === "expense") ? "active" : ""} onClick={() => setOperationType(kind)}>{kind === "expense" ? "Расход" : kind === "income" ? "Доход" : "Перевод"}</button>)}</div>
+        <AmountInput value={parts[0]?.amount ?? ""} currency={type === "transfer" ? currentAccount?.currency ?? "RUB" : currentAccount?.currency ?? "RUB"} onChange={value => updateSource({ amount: value })} />
+        {type === "transfer" ? <TransferControls accounts={accounts} quickAccountIds={quickAccountIds} from={parts[0]} to={destinationPart} rate={transferRate} lastInput={lastTransferInput} onSelectFrom={id => selectAccount(id, "primary")} onSelectTo={id => selectAccount(id, "destination")} onAllFrom={() => setShowAccounts("primary")} onAllTo={() => setShowAccounts("destination")} onToAmount={value => { setLastTransferInput("to"); setDestinationPart(part => ({ ...part, amount: formatAmountInput(value) })); }} onRate={value => { setLastTransferInput("rate"); setTransferRate(value); }} /> : <><QuickAccounts title={type === "income" ? "Счёт зачисления" : "Счёт"} accounts={accounts} ids={quickAccountIds} selectedId={parts[0]?.accountId} onSelect={id => selectAccount(id, "primary")} onAll={() => setShowAccounts("primary")} />{type === "reimbursement" ? <ReimbursementSelector transactions={reimbursableExpenses} categories={categories} selectedId={linkedExpenseId} onSelect={setLinkedExpenseId} /> : <QuickCategories categories={quickCategories} selectedId={categoryId} onSelect={setCategory} onAll={() => setShowCategories(true)} />}</>}
+        <section className="operation-main-fields">{!showComment ? <button type="button" className="operation-comment-trigger" onClick={() => setShowComment(true)}><MessageCircle size={18}/><span>{comment || "Добавить комментарий"}</span></button> : <label className="operation-comment"><MessageCircle size={18}/><textarea autoFocus rows={1} value={comment} onChange={event => setComment(event.target.value)} placeholder="Введите комментарий…" /></label>}<button type="button" className="operation-date-trigger" onClick={() => setShowDate(true)}><CalendarDays size={18}/><span>{dateLabel(date)}</span><ChevronRight size={17}/></button></section>
+        <div className="operation-smart-actions"><input ref={receiptInput} className="sr-only" type="file" accept="image/*" capture="environment" onChange={event => void readReceipt(event.target.files?.[0])}/><button type="button" onClick={() => receiptInput.current?.click()}><Camera size={18}/>Чек</button><button type="button" onClick={() => setShowDescribe(true)}><Sparkles size={18}/>Описать</button></div>{smartError && <p className="operation-inline-error" role="alert">{smartError}</p>}<button type="button" className="operation-advanced-trigger" onClick={() => setShowAdvanced(true)}><span>Дополнительно</span><ChevronRight size={20}/></button>
+      </div>
     </MobileSheet>
-    {showDraftPrompt&&<MobileSheet open title="Сохранить как черновик?" description="Незавершённые данные не попадут в баланс" onClose={()=>setShowDraftPrompt(false)} className="draft-close-sheet" footer={<div className="draft-close-actions"><button type="button" className="delete" onClick={()=>{setShowDraftPrompt(false);onClose()}}>Удалить</button><button type="button" className="primary" onClick={saveAsDraft}>Сохранить</button></div>}><p>Можно сохранить введённые данные и уточнить обязательные поля позже в разделе «Операции».</p><button type="button" className="small-button" onClick={()=>setShowDraftPrompt(false)}>Продолжить редактирование</button></MobileSheet>}
-  </>);
+    <AccountPickerSheet open={showAccounts !== null} accounts={accounts} selectedId={showAccounts === "destination" ? destinationPart.accountId : showAccounts?.startsWith("part:") ? parts.find(part => part.id === showAccounts.slice(5))?.accountId : parts[0]?.accountId} onSelect={id => showAccounts && selectAccount(id, showAccounts)} onClose={() => setShowAccounts(null)} />
+    <CategoryPickerSheet open={showCategories} categories={activeCategories} selectedId={categoryId} onSelect={setCategory} onClose={() => setShowCategories(false)} />
+    <DateSheet open={showDate} value={date} onChange={setDate} onClose={() => setShowDate(false)} />
+    <DescribeSheet open={showDescribe} onSubmit={describe} onClose={() => setShowDescribe(false)} />
+    <AdvancedSheet open={showAdvanced} type={type} accounts={accounts} parts={parts} selectedAccountId={parts[0]?.accountId} currency={parts[0]?.currency ?? "RUB"} sourceRate={parts[0]?.sourceRate ?? ""} title={title} eventId={eventId} events={events} onClose={() => setShowAdvanced(false)} onAddPart={() => setParts(items => [...items, makePart(currentAccount, type === "income" ? "in" : "out")])} onUpdatePart={(id, patch) => setParts(items => items.map(part => part.id === id ? { ...part, ...patch } : part))} onPickPart={id => setShowAccounts(`part:${id}`)} onCurrency={currency => updateSource({ currency, sourceRate: currency === "RUB" ? "1" : "" })} onSourceRate={value => updateSource({ sourceRate: value })} onTitle={setTitle} onEvent={setEventId} onReimbursement={() => setType("reimbursement")} />
+    {showDraftPrompt && <MobileSheet open title="Сохранить как черновик?" description="Незавершённые данные не попадут в баланс" onClose={() => setShowDraftPrompt(false)} className="draft-close-sheet" footer={<div className="draft-close-actions"><button type="button" className="delete" onClick={() => { setShowDraftPrompt(false); onClose(); }}>Удалить</button><button type="button" className="primary" onClick={saveAsDraft}>Сохранить</button></div>}><p>Можно вернуться к незавершённой операции в разделе «Операции».</p><button type="button" className="small-button" onClick={() => setShowDraftPrompt(false)}>Продолжить редактирование</button></MobileSheet>}
+  </>;
 }
 
-function PartFields({
-  accounts,
-  canDelete,
-  part,
-  title,
-  hideAmount=false,
-  onChange,
-  onDelete
-}: {
-  accounts: Account[];
-  canDelete: boolean;
-  part: DraftPart;
-  title: string;
-  hideAmount?:boolean;
-  onChange: (patch: Partial<DraftPart>) => void;
-  onDelete?: () => void;
-}) {
-  const account = accounts.find(item => item.id === part.accountId);
-
-  return (
-    <div className="operation-part">
-      <label>{title}
-        <select value={part.accountId} onChange={e => onChange({ accountId: e.target.value })}>
-          {accounts.map(accountItem => <option key={accountItem.id} value={accountItem.id}>{accountItem.icon} {accountItem.name}</option>)}
-        </select>
-      </label>
-      {!hideAmount&&<label>Сумма операции
-        <input inputMode="decimal" value={part.amount} onChange={e => onChange({ amount: e.target.value })} placeholder="0,00" />
-      </label>}
-      <label>Валюта суммы
-        <select value={part.currency} onChange={e => onChange({ currency: e.target.value, sourceRate: e.target.value === "RUB" ? "1" : "" })}>
-          {["RUB", "USD", "EUR", "KZT", "CNY"].map(value => <option key={value}>{value}</option>)}
-        </select>
-      </label>
-      {part.currency !== "RUB" && <label>1 {part.currency} в RUB
-        <input inputMode="decimal" value={part.sourceRate} onChange={e => onChange({ sourceRate: e.target.value })} placeholder="Например, 90" />
-      </label>}
-      {account?.currency !== "RUB" && account?.currency !== part.currency && <label>1 {account?.currency} в RUB
-        <input inputMode="decimal" value={part.accountRate} onChange={e => onChange({ accountRate: e.target.value })} placeholder="Например, 90" />
-      </label>
-      }
-      {canDelete && (
-        <button type="button" className="delete part-delete" onClick={onDelete} aria-label="Удалить часть">
-          <Trash2 size={16} />
-        </button>
-      )}
-    </div>
-  );
-}
-
-function TransferFields({
-  accounts,
-  fromPart,
-  toPart,
-  rate,
-  lastInput,
-  onFromChange,
-  onRateChange,
-  onToChange,
-  hideFromAmount=false
-}: {
-  accounts: Account[];
-  fromPart: DraftPart;
-  toPart: DraftPart;
-  rate: string;
-  lastInput: "from" | "to" | "rate";
-  onFromChange: (patch: Partial<DraftPart>) => void;
-  onRateChange: (value: string) => void;
-  onToChange: (patch: Partial<DraftPart>) => void;
-  hideFromAmount?:boolean;
-}) {
-  const fromAccount = accounts.find(item => item.id === fromPart.accountId);
-  const toAccount = accounts.find(item => item.id === toPart.accountId);
-  const sameCurrency = Boolean(fromAccount && toAccount && fromAccount.currency === toAccount.currency);
-  const calculated = calculateTransferDraft(fromPart, toPart, rate, accounts, lastInput);
-
-  return (
-    <div className="transfer-box">
-      <div className="operation-part transfer-part">
-        <label>Списать со счёта
-          <select value={fromPart.accountId} onChange={e => onFromChange({ accountId: e.target.value })}>
-            {accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}
-          </select>
-        </label>
-        {!hideFromAmount&&<label>Сумма списания {fromAccount?.currency ? `(${fromAccount.currency})` : ""}
-          <input inputMode="decimal" value={calculated.fromAmount} onChange={e => onFromChange({ amount: e.target.value })} placeholder="0,00" />
-        </label>}
-      </div>
-
-      <div className="operation-part transfer-part">
-        <label>Зачислить на счёт
-          <select value={toPart.accountId} onChange={e => onToChange({ accountId: e.target.value })}>
-            {accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}
-          </select>
-        </label>
-        <label>Сумма получения {toAccount?.currency ? `(${toAccount.currency})` : ""}
-          <input inputMode="decimal" value={calculated.toAmount} onChange={e => onToChange({ amount: e.target.value })} placeholder="0,00" />
-        </label>
-      </div>
-
-      {!sameCurrency && (
-        <div className="transfer-rate">
-          <label>Курс
-            <input inputMode="decimal" value={calculated.rate} onChange={e => onRateChange(e.target.value)} placeholder="0,00" />
-          </label>
-          <span>1 {toAccount?.currency ?? "вал."} = {calculated.rate || "0"} {fromAccount?.currency ?? "вал."}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function toOperationPart(part: DraftPart, accounts: Account[]): OperationPart | undefined {
-  const account = accounts.find(item => item.id === part.accountId);
-  const amount = Number(part.amount.replace(",", "."));
-  const sourceRate = part.currency === "RUB" ? 1 : Number(part.sourceRate.replace(",", "."));
-  const accountRate = account?.currency === "RUB"
-    ? 1
-    : account?.currency === part.currency
-      ? sourceRate
-      : Number(part.accountRate.replace(",", "."));
-
-  if (!account || !amount || amount <= 0 || !sourceRate || sourceRate <= 0 || !accountRate || accountRate <= 0) return undefined;
-  const accountAmount = amount * sourceRate / accountRate;
-
-  return {
-    id: part.id,
-    accountId: account.id,
-    currency: account.currency,
-    amount: accountAmount,
-    inputAmount: amount,
-    inputCurrency: part.currency,
-    conversionRate: sourceRate / accountRate,
-    exchangeRate: accountRate,
-    baseAmount: amount * sourceRate,
-    direction: part.direction
-  };
-}
-
-function calculatedTransferParts(
-  fromPart: DraftPart,
-  toPart: DraftPart,
-  rate: string,
-  accounts: Account[],
-  lastInput: "from" | "to" | "rate"
-) {
-  const calculated = calculateTransferDraft(fromPart, toPart, rate, accounts, lastInput);
-  const fromAccount = accounts.find(item => item.id === fromPart.accountId);
-  const toAccount = accounts.find(item => item.id === toPart.accountId);
-  const fromAmount = calculated.fromAmount;
-  const toAmount = calculated.toAmount;
-  const transferRate = calculated.rate || "1";
-
-  return [
-    {
-      ...fromPart,
-      amount: fromAmount,
-      currency: fromAccount?.currency ?? "RUB",
-      sourceRate: fromAccount?.currency === "RUB" ? "1" : transferRate,
-      accountRate: fromAccount?.currency === "RUB" ? "1" : transferRate,
-      direction: "out" as const
-    },
-    {
-      ...toPart,
-      amount: toAmount,
-      currency: toAccount?.currency ?? "RUB",
-      sourceRate: toAccount?.currency === "RUB" ? "1" : transferRate,
-      accountRate: toAccount?.currency === "RUB" ? "1" : transferRate,
-      direction: "in" as const
-    }
-  ];
-}
-
-function calculateTransferDraft(
-  fromPart: DraftPart,
-  toPart: DraftPart,
-  rate: string,
-  accounts: Account[],
-  lastInput: "from" | "to" | "rate"
-) {
-  const fromAccount = accounts.find(item => item.id === fromPart.accountId);
-  const toAccount = accounts.find(item => item.id === toPart.accountId);
-  const sameCurrency = Boolean(fromAccount && toAccount && fromAccount.currency === toAccount.currency);
-  const fromAmount = parsePositiveNumber(fromPart.amount);
-  const toAmount = parsePositiveNumber(toPart.amount);
-  const exchangeRate = parsePositiveNumber(rate);
-
-  if (sameCurrency) {
-    const amount = lastInput === "to" ? toPart.amount : fromPart.amount || toPart.amount;
-    return { fromAmount: amount, toAmount: amount, rate: "1" };
-  }
-
-  if (fromAmount && exchangeRate && lastInput !== "to") {
-    return { fromAmount: fromPart.amount, toAmount: formatDraftNumber(fromAmount / exchangeRate), rate };
-  }
-
-  if (toAmount && exchangeRate && lastInput !== "from") {
-    return { fromAmount: formatDraftNumber(toAmount * exchangeRate), toAmount: toPart.amount, rate };
-  }
-
-  if (fromAmount && toAmount) {
-    return { fromAmount: fromPart.amount, toAmount: toPart.amount, rate: formatDraftNumber(fromAmount / toAmount) };
-  }
-
-  return { fromAmount: fromPart.amount, toAmount: toPart.amount, rate };
-}
-
-function parsePositiveNumber(value: string) {
-  const number = Number(value.replace(",", "."));
-  return Number.isFinite(number) && number > 0 ? number : undefined;
-}
-
-function formatDraftNumber(value: number) {
-  return Number.isFinite(value) ? String(Number(value.toFixed(8))) : "";
-}
+function AmountInput({ value, currency, onChange }: { value: string; currency: string; onChange: (value: string) => void }) { return <label className="operation-amount"><span className="sr-only">Сумма</span><input aria-label="Сумма" inputMode="decimal" value={value} onChange={event => onChange(formatAmountInput(event.target.value))} placeholder="0"/><b>{currency === "RUB" ? "₽" : currency}</b></label>; }
+function QuickAccounts({ title, accounts, ids, selectedId, onSelect, onAll }: { title: string; accounts: Account[]; ids: string[]; selectedId?: string; onSelect: (id: string) => void; onAll: () => void }) { return <section className="quick-selector"><h3>{title}</h3><ScrollableChipRow aria-label="Быстрый выбор счёта">{ids.map(id => { const account = accounts.find(item => item.id === id); return account ? <button className={selectedId === id ? "selected" : ""} aria-pressed={selectedId === id} type="button" key={id} onClick={() => onSelect(id)}>{selectedId === id && <Check size={14}/>}<span>{account.icon}</span>{account.name}</button> : null; })}<button type="button" className="all-chip" onClick={onAll}>Все <ArrowRight size={14}/></button></ScrollableChipRow></section>; }
+function QuickCategories({ categories, selectedId, onSelect, onAll }: { categories: Category[]; selectedId: string; onSelect: (id: string) => void; onAll: () => void }) { const cells = [...categories.slice(0, 7), null]; return <section className="quick-categories"><h3>Категория</h3><div>{cells.map((category, index) => category ? <button key={category.id} type="button" className={selectedId === category.id ? "selected" : ""} aria-pressed={selectedId === category.id} onClick={() => onSelect(category.id)}><span>{selectedId === category.id ? <Check size={19}/> : category.icon}</span><b>{category.name}</b></button> : <button type="button" className="all-categories" key={`all-${index}`} onClick={onAll}><span>•••</span><b>Все</b></button>)}</div></section>; }
+function TransferControls({ accounts, quickAccountIds, from, to, rate, lastInput, onSelectFrom, onSelectTo, onAllFrom, onAllTo, onToAmount, onRate }: { accounts: Account[]; quickAccountIds: string[]; from: DraftPart; to: DraftPart; rate: string; lastInput: "from" | "to" | "rate"; onSelectFrom: (id: string) => void; onSelectTo: (id: string) => void; onAllFrom: () => void; onAllTo: () => void; onToAmount: (value: string) => void; onRate: (value: string) => void }) { const fromAccount = accounts.find(account => account.id === from.accountId), toAccount = accounts.find(account => account.id === to.accountId), calculated = calculateTransferDraft(from, to, rate, accounts, lastInput); return <div className="transfer-controls"><QuickAccounts title="Со счёта" accounts={accounts} ids={quickAccountIds.filter(id => id !== to.accountId)} selectedId={from.accountId} onSelect={onSelectFrom} onAll={onAllFrom}/><QuickAccounts title="На счёт" accounts={accounts} ids={quickAccountIds.filter(id => id !== from.accountId)} selectedId={to.accountId} onSelect={onSelectTo} onAll={onAllTo}/>{fromAccount?.currency !== toAccount?.currency && <div className="transfer-extra"><label>Сумма получения<input inputMode="decimal" value={calculated.toAmount} onChange={event => onToAmount(event.target.value)} /></label><label>Курс<input inputMode="decimal" value={calculated.rate} onChange={event => onRate(event.target.value)} /></label></div>}</div>; }
+function ReimbursementSelector({ transactions, categories, selectedId, onSelect }: { transactions: Transaction[]; categories: Category[]; selectedId: string; onSelect: (id: string) => void }) { return <section className="quick-selector"><h3>Исходный расход</h3><ScrollableChipRow>{transactions.map(transaction => <button type="button" className={selectedId === transaction.id ? "selected" : ""} key={transaction.id} onClick={() => onSelect(transaction.id)}>{categories.find(category => category.id === transaction.categoryId)?.icon ?? "↩️"}{transaction.title || transaction.comment || "Расход"}</button>)}</ScrollableChipRow></section>; }
+function AccountPickerSheet({ open, accounts, selectedId, onSelect, onClose }: { open: boolean; accounts: Account[]; selectedId?: string; onSelect: (id: string) => void; onClose: () => void }) { const [search, setSearch] = useState(""); const visible = accounts.filter(account => account.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())); return <MobileSheet open={open} title="Выберите счёт" onClose={onClose} className="operation-picker-sheet" initialFocus="sheet"><label className="picker-search"><Search size={18}/><input autoFocus value={search} onChange={event => setSearch(event.target.value)} placeholder="Поиск" /></label><div className="picker-list">{visible.map(account => <button type="button" key={account.id} className={selectedId === account.id ? "selected" : ""} onClick={() => onSelect(account.id)}><span>{account.icon}</span><span><b>{account.name}</b><small>{account.currency}</small></span>{selectedId === account.id && <Check size={19}/>}</button>)}</div></MobileSheet>; }
+function CategoryPickerSheet({ open, categories, selectedId, onSelect, onClose }: { open: boolean; categories: Category[]; selectedId: string; onSelect: (id: string) => void; onClose: () => void }) { const [search, setSearch] = useState(""); const visible = categories.filter(category => category.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())); return <MobileSheet open={open} title="Категории" onClose={onClose} className="operation-picker-sheet" initialFocus="sheet"><label className="picker-search"><Search size={18}/><input autoFocus value={search} onChange={event => setSearch(event.target.value)} placeholder="Поиск категории" /></label><div className="picker-list">{visible.map(category => <button type="button" key={category.id} className={selectedId === category.id ? "selected" : ""} onClick={() => onSelect(category.id)}><span>{category.icon}</span><b>{category.name}</b>{selectedId === category.id && <Check size={19}/>}</button>)}</div></MobileSheet>; }
+function DateSheet({ open, value, onChange, onClose }: { open: boolean; value: string; onChange: (value: string) => void; onClose: () => void }) { return <MobileSheet open={open} title="Дата операции" onClose={onClose} className="operation-picker-sheet" footer={<button type="button" className="primary" onClick={onClose}>Готово</button>}><label className="date-picker-field">Дата<input type="date" value={value} onChange={event => onChange(event.target.value)} /></label></MobileSheet>; }
+function DescribeSheet({ open, onSubmit, onClose }: { open: boolean; onSubmit: (text: string) => void; onClose: () => void }) { const [text, setText] = useState(""); return <MobileSheet open={open} title="Опишите операцию" description="Заполним форму, но ничего не сохраним без вашего подтверждения" onClose={onClose} className="operation-picker-sheet" footer={<button type="button" className="primary" disabled={!text.trim()} onClick={() => onSubmit(text)}>Заполнить форму</button>}><label className="describe-field"><textarea autoFocus rows={4} value={text} onChange={event => setText(event.target.value)} placeholder="Например: кофе 350 рублей с карты" /></label></MobileSheet>; }
+function AdvancedSheet({ open, type, accounts, parts, selectedAccountId, currency, sourceRate, title, eventId, events, onClose, onAddPart, onUpdatePart, onPickPart, onCurrency, onSourceRate, onTitle, onEvent, onReimbursement }: { open: boolean; type: OperationKind; accounts: Account[]; parts: DraftPart[]; selectedAccountId?: string; currency: string; sourceRate: string; title: string; eventId: string; events: UserFinancialEvent[]; onClose: () => void; onAddPart: () => void; onUpdatePart: (id: string, patch: Partial<DraftPart>) => void; onPickPart: (id: string) => void; onCurrency: (currency: string) => void; onSourceRate: (value: string) => void; onTitle: (value: string) => void; onEvent: (value: string) => void; onReimbursement: () => void }) { const account = accounts.find(item => item.id === selectedAccountId); return <MobileSheet open={open} title="Дополнительно" onClose={onClose} className="operation-advanced-sheet"><div className="advanced-operation-fields">{type !== "transfer" && <><section><h3>Разбить операцию</h3>{parts.slice(1).map(part => <div className="advanced-part" key={part.id}><button type="button" onClick={() => onPickPart(part.id)}>{accounts.find(item => item.id === part.accountId)?.icon} {accounts.find(item => item.id === part.accountId)?.name ?? "Счёт"}<ChevronRight size={16}/></button><input aria-label="Сумма части" inputMode="decimal" value={part.amount} onChange={event => onUpdatePart(part.id, { amount: formatAmountInput(event.target.value) })}/></div>)}<button type="button" className="secondary-action advanced-add-part" onClick={onAddPart}><Plus size={16}/>Добавить часть</button></section><section><h3>Валюта суммы</h3><ScrollableChipRow>{CURRENCIES.map(value => <button type="button" key={value} className={currency === value ? "selected" : ""} onClick={() => onCurrency(value)}>{currency === value && <Check size={14}/>} {value}</button>)}</ScrollableChipRow>{currency !== "RUB" && <label>1 {currency} в RUB<input inputMode="decimal" value={sourceRate} onChange={event => onSourceRate(event.target.value)} placeholder="Курс"/></label>}{account && account.currency !== currency && <small>Сумма будет пересчитана для счёта в {account.currency} по указанному курсу.</small>}</section><section><h3>Детали</h3><label>Название<input value={title} onChange={event => onTitle(event.target.value)} placeholder="Например, продукты"/></label>{(type === "income" || type === "expense") && <div className="advanced-events"><span>Событие</span><ScrollableChipRow><button type="button" className={!eventId ? "selected" : ""} onClick={() => onEvent("")}>Без события</button>{events.filter(event => event.status === "active").map(event => <button type="button" className={eventId === event.id ? "selected" : ""} key={event.id} onClick={() => onEvent(event.id)}>{event.name}</button>)}</ScrollableChipRow></div>}</section><button type="button" className="secondary-action" onClick={onReimbursement}>Оформить возврат расхода</button></>}</div></MobileSheet>; }
+function makePart(account: Account | undefined, direction: "in" | "out"): DraftPart { return { id: crypto.randomUUID(), accountId: account?.id ?? "", amount: "", currency: account?.currency ?? "RUB", sourceRate: account?.currency === "RUB" ? "1" : "", accountRate: account?.currency === "RUB" ? "1" : "", direction }; }
+function accountPatch(account: Account): Partial<DraftPart> { return { accountId: account.id, currency: account.currency, sourceRate: account.currency === "RUB" ? "1" : "", accountRate: account.currency === "RUB" ? "1" : "" }; }
+function rankedAccountIds(accounts: Account[], transactions: Transaction[], defaultId: string) { const usage = new Map<string, number>(); transactions.forEach(transaction => (transaction.parts?.map(part => part.accountId) ?? [transaction.accountId]).forEach(id => usage.set(id, (usage.get(id) ?? 0) + 1))); return accounts.slice().sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId) || (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0) || a.name.localeCompare(b.name)).slice(0, 4).map(account => account.id); }
+function rankedCategoryIds(categories: Category[], transactions: Transaction[], type: "expense" | "income") { const usage = new Map<string, number>(); transactions.filter(transaction => transaction.type === type && transaction.categoryId).forEach(transaction => usage.set(transaction.categoryId!, (usage.get(transaction.categoryId!) ?? 0) + 1)); return categories.filter(category => !category.archived && category.type === type).slice().sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0) || a.name.localeCompare(b.name)).slice(0, 7).map(category => category.id); }
+function formatAmountInput(value: string) { const cleaned = value.replace(/[^\d,\.\s]/g, "").replace(/\./g, ","); const [integer = "", ...fraction] = cleaned.replace(/\s/g, "").split(","); const normalized = integer.replace(/^0+(?=\d)/, "") || (integer ? "0" : ""); const grouped = normalized.replace(/\B(?=(\d{3})+(?!\d))/g, " "); return fraction.length ? `${grouped},${fraction.join("").slice(0, 2)}` : grouped; }
+function parsePositiveNumber(value: string) { const number = Number(value.replace(/\s/g, "").replace(",", ".")); return Number.isFinite(number) && number > 0 ? number : undefined; }
+function dateLabel(value: string) { if (value === new Date().toISOString().slice(0, 10)) return "Сегодня"; return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" }).format(new Date(`${value}T12:00:00`)); }
+function toOperationPart(part: DraftPart, accounts: Account[]): OperationPart | undefined { const account = accounts.find(item => item.id === part.accountId), amount = parsePositiveNumber(part.amount), sourceRate = part.currency === "RUB" ? 1 : parsePositiveNumber(part.sourceRate), accountRate = account?.currency === "RUB" ? 1 : account?.currency === part.currency ? sourceRate : parsePositiveNumber(part.accountRate); if (!account || !amount || !sourceRate || !accountRate) return undefined; return { id: part.id, accountId: account.id, currency: account.currency, amount: amount * sourceRate / accountRate, inputAmount: amount, inputCurrency: part.currency, conversionRate: sourceRate / accountRate, exchangeRate: accountRate, baseAmount: amount * sourceRate, direction: part.direction }; }
+function calculateTransferDraft(fromPart: DraftPart, toPart: DraftPart, rate: string, accounts: Account[], lastInput: "from" | "to" | "rate") { const from = accounts.find(account => account.id === fromPart.accountId), to = accounts.find(account => account.id === toPart.accountId), fromAmount = parsePositiveNumber(fromPart.amount), toAmount = parsePositiveNumber(toPart.amount), exchangeRate = parsePositiveNumber(rate); if (from?.currency === to?.currency) { const amount = lastInput === "to" ? toPart.amount : fromPart.amount || toPart.amount; return { fromAmount: amount, toAmount: amount, rate: "1" }; } if (fromAmount && exchangeRate && lastInput !== "to") return { fromAmount: fromPart.amount, toAmount: String(Number((fromAmount / exchangeRate).toFixed(8))), rate }; if (toAmount && exchangeRate && lastInput !== "from") return { fromAmount: String(Number((toAmount * exchangeRate).toFixed(8))), toAmount: toPart.amount, rate }; if (fromAmount && toAmount) return { fromAmount: fromPart.amount, toAmount: toPart.amount, rate: String(Number((fromAmount / toAmount).toFixed(8))) }; return { fromAmount: fromPart.amount, toAmount: toPart.amount, rate }; }
+function calculatedTransferParts(fromPart: DraftPart, toPart: DraftPart, rate: string, accounts: Account[], lastInput: "from" | "to" | "rate") { const calculated = calculateTransferDraft(fromPart, toPart, rate, accounts, lastInput), from = accounts.find(account => account.id === fromPart.accountId), to = accounts.find(account => account.id === toPart.accountId), exchangeRate = calculated.rate || "1"; return [{ ...fromPart, amount: calculated.fromAmount, currency: from?.currency ?? "RUB", sourceRate: from?.currency === "RUB" ? "1" : exchangeRate, accountRate: from?.currency === "RUB" ? "1" : exchangeRate, direction: "out" as const }, { ...toPart, amount: calculated.toAmount, currency: to?.currency ?? "RUB", sourceRate: to?.currency === "RUB" ? "1" : exchangeRate, accountRate: to?.currency === "RUB" ? "1" : exchangeRate, direction: "in" as const }]; }

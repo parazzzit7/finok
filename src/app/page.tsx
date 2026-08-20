@@ -54,7 +54,6 @@ import { useMarketQuotes } from "@/hooks/useMarketQuotes";
 import { exchangeName } from "@/lib/quotes";
 import { userDataCounts } from "@/lib/dataCleanup";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
-import { QuickAddSheet } from "@/components/QuickAddSheet";
 import { BottomSheet } from "@/components/BottomSheet";
 import {MobileSheet} from "@/components/MobileSheet";
 import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
@@ -72,7 +71,6 @@ export default function Home() {
   const finance = useFinance();
   const marketQuotes=useMarketQuotes(finance.state.portfolio,finance.updateInvestmentPrice);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
-  const [showQuickAdd,setShowQuickAdd]=useState(false);
   const [moneyView,setMoneyView]=useState<"accounts"|"debts"|"deposits"|"investments"|"archive">("accounts");
   const [planView,setPlanView]=useState<"upcoming"|"subscriptions"|"budget"|"goals"|"forecast">("upcoming");
   const [moreTarget,setMoreTarget]=useState<SettingsSection|null>(null);
@@ -460,12 +458,7 @@ export default function Home() {
 
       </section>
 
-      {canQuickAddOperation&&<button className="quick-add-accessory" onClick={()=>setShowQuickAdd(true)} aria-haspopup="dialog"><Plus size={19}/> Добавить</button>}
-      <QuickAddSheet open={showQuickAdd} onClose={()=>setShowQuickAdd(false)} onAction={action=>{
-        if(action==="receipt"||action==="text"){setAssistantIntent(action);setMoreTarget("assistant");setTab("more");return}
-        if(!activeAccounts.length){openAccountForm();return}
-        setQuickTransaction({accountId:activeAccounts[0].id,type:action});setShowTransactionForm(true)
-      }}/>
+      {canQuickAddOperation&&<button className="quick-add-accessory" onClick={()=>{if(!activeAccounts.length){openAccountForm();return}setQuickTransaction({accountId:activeAccounts[0].id,type:"expense"});setShowTransactionForm(true)}} aria-haspopup="dialog"><Plus size={19}/> Добавить</button>}
 
       {showTransactionForm && (
         <TransactionForm
@@ -474,7 +467,6 @@ export default function Home() {
           transactions={finance.state.transactions}
           events={finance.state.events??[]}
           initialAccountId={quickTransaction?.accountId}
-          initialType={quickTransaction?.type}
           initialEventId={initialEventId}
           onSubmit={finance.addTransaction}
           onSaveDraft={finance.saveOperationDraft}
