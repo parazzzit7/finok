@@ -36,6 +36,7 @@ const ACCOUNT_TERMS_V7_BACKUP_KEY = "finok-account-terms-v7-safety-backup";
 const DRAFTS_V8_BACKUP_KEY = "finok-operation-drafts-v8-safety-backup";
 const DIGEST_V9_BACKUP_KEY = "finok-change-digest-v9-safety-backup";
 const SCENARIOS_V10_BACKUP_KEY = "finok-financial-scenarios-v10-safety-backup";
+const OCCURRENCE_LINKS_V11_BACKUP_KEY = "finok-occurrence-links-v11-safety-backup";
 const LAST_ACTIVE_KEY = "finok-last-active-at-v1";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
@@ -288,7 +289,13 @@ export function useFinance() {
             { id: crypto.randomUUID(), date: new Date().toISOString(), snapshot }
           ]
         }, s.accounts);
-      });const next=transactions.find(item=>item.id===id);return addAudit({...s,transactions},"transaction",id,"update",previous,next);
+      });const next=transactions.find(item=>item.id===id);
+      // The forecast owns metadata and the real transaction owns confirmed
+      // money. Keep their relation by id and reflect an edit back into just
+      // that confirmed occurrence, never by copying a second transaction.
+      const now=new Date().toISOString();
+      const forecasts=s.forecasts.map(forecast=>{const action=forecast.occurrenceActions?.find(item=>item.transactionId===id&&item.action==="completed");if(!action||!next)return forecast;const occurrencePatch:ForecastOccurrencePatch={type:next.type==="income"?"income":"expense",amount:next.amount,accountId:next.accountId,categoryId:next.categoryId,comment:next.comment};return {...forecast,occurrenceOverrides:[...(forecast.occurrenceOverrides??[]).filter(item=>item.occurrenceDate!==action.occurrenceDate),{id:crypto.randomUUID(),occurrenceDate:action.occurrenceDate,patch:occurrencePatch,updatedAt:now}]};});
+      return addAudit({...s,transactions,forecasts},"transaction",id,"update",previous,next);
     });
 
   const updateForecastOccurrence=(forecastId:string,occurrenceDate:string,patch:ForecastOccurrencePatch,scope:"one"|"following")=>setState(s=>{
@@ -301,7 +308,13 @@ export function useFinance() {
     const next=scope==="one"
       ? {...previous,occurrenceActions,occurrenceOverrides:[...(previous.occurrenceOverrides??[]).filter(item=>item.occurrenceDate!==occurrenceDate),{id:crypto.randomUUID(),occurrenceDate,patch:seriesPatch,updatedAt:now}]}
       : {...previous,occurrenceActions,changes:[...(previous.changes??[]).filter(item=>item.effectiveFrom!==occurrenceDate),{id:crypto.randomUUID(),effectiveFrom:occurrenceDate,patch:seriesPatch,updatedAt:now}]};
-    return addAudit({...s,forecasts:s.forecasts.map(item=>item.id===forecastId?next:item)},"forecast",forecastId,"update",previous,next,scope==="one"?`Изменён один плановый occurrence: ${occurrenceDate}`:`Изменены occurrences с ${occurrenceDate}`);
+    // A completed occurrence owns a link to the one real transaction.  For a
+    // series change we update that same transaction rather than creating a
+    // second copy or attempting UI-level synchronisation.
+    const linkedIds=scope==="following"?new Set((previous.occurrenceActions??[]).filter(action=>action.action==="completed"&&action.transactionId&&action.occurrenceDate>=occurrenceDate).map(action=>action.transactionId!)):new Set<string>();
+    const transactions=s.transactions.map(transaction=>linkedIds.has(transaction.id)?patchConfirmedForecastTransaction(transaction,patch,s.accounts):transaction);
+    const detail=scope==="one"?`Изменён один плановый occurrence: ${occurrenceDate}`:`Изменены occurrences с ${occurrenceDate}; обновлено подтверждённых операций: ${linkedIds.size}`;
+    return addAudit({...s,forecasts:s.forecasts.map(item=>item.id===forecastId?next:item),transactions},"forecast",forecastId,"update",previous,next,detail);
   });
 
   const addAccount = (account: Omit<Account, "id">) => {const id=crypto.randomUUID();setState(s => {const created=migrateAccount({...account,id});return addAudit({...s,accounts:[...s.accounts,created]},"account",created.id,"create",undefined,created)});return id};
@@ -826,6 +839,9 @@ function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
   if((state.stateSchemaVersion??0)<10&&typeof window!=="undefined"&&!localStorage.getItem(SCENARIOS_V10_BACKUP_KEY)){
     try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(SCENARIOS_V10_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией финансовых сценариев",error)}
   }
+  if((state.stateSchemaVersion??0)<11&&typeof window!=="undefined"&&!localStorage.getItem(OCCURRENCE_LINKS_V11_BACKUP_KEY)){
+    try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(OCCURRENCE_LINKS_V11_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией связей прогноза",error)}
+  }
   return normalizeState(state);
 }
 
@@ -839,7 +855,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 10,
+    stateSchemaVersion: 11,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
@@ -938,6 +954,17 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
         : [])
     ]
   };
+}
+
+/** Applies a dated recurring-rule patch to its already confirmed source transaction. */
+function patchConfirmedForecastTransaction(transaction:Transaction,patch:ForecastOccurrencePatch,accounts:Account[]):Transaction{
+  const nextType=patch.type??transaction.type;
+  const previousAmount=transaction.amount||1;
+  const ratio=patch.amount===undefined?1:patch.amount/previousAmount;
+  const nextAccountId=patch.accountId??transaction.accountId;
+  const account=accounts.find(item=>item.id===nextAccountId);
+  const next:Transaction={...transaction,type:nextType,amount:patch.amount??transaction.amount,baseAmount:patch.amount===undefined?transaction.baseAmount:(transaction.baseAmount??transaction.amount)*ratio,accountId:nextAccountId,categoryId:patch.categoryId??transaction.categoryId,title:patch.comment??transaction.title,comment:patch.comment??transaction.comment,parts:transaction.parts?.map((part,index)=>index===0?{...part,accountId:nextAccountId,currency:account?.currency??part.currency,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio,direction:nextType==="income"?"in":"out"}:{...part,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio})};
+  return normalizeTransaction(next,accounts);
 }
 
 function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {

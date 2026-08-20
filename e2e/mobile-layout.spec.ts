@@ -156,16 +156,18 @@ test("drag sheet ограничен, различает направление �
   await expectOverlayReleased(page,0);
 });
 
-test("Сегодня переносит создание операции в карточку последних операций",async({page},testInfo)=>{
-  test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная карточка последних операций");
+test("Сегодня переносит создание операции в карточку денег на счетах",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная карточка денег на счетах");
   const recent=page.locator(".today-recent");
+  const money=page.locator(".today-money");
   await expect(page.locator(".quick-add-accessory")).toHaveCount(0);
-  await expect(recent.getByRole("button",{name:"Добавить",exact:true})).toBeVisible();
+  await expect(recent.getByRole("button",{name:"Добавить",exact:true})).toHaveCount(0);
+  await expect(money.getByRole("button",{name:"＋ Добавить",exact:true})).toBeVisible();
   await expect(recent.getByRole("button",{name:"Все",exact:true})).toBeVisible();
   await recent.getByRole("button",{name:"Все",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Операции",exact:true})).toBeVisible();
   await go(page,"Сегодня");
-  await recent.getByRole("button",{name:"Добавить",exact:true}).click();
+  await money.getByRole("button",{name:"＋ Добавить",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Новая операция",exact:true})).toBeVisible();
 });
 

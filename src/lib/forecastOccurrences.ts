@@ -2,7 +2,7 @@ import type {Forecast, ForecastOccurrencePatch} from "./types";
 
 /** `sourceDate` is the stable recurrence identity; `date` is its displayed date. */
 export type ForecastOccurrence={forecast:Forecast;date:string;sourceDate:string};
-export type ForecastOccurrenceOptions={applyOccurrenceActions?:boolean};
+export type ForecastOccurrenceOptions={applyOccurrenceActions?:boolean;includeCompleted?:boolean};
 
 export function forecastOccurrences(forecasts:Forecast[],from:string,to:string,options:ForecastOccurrenceOptions={}):ForecastOccurrence[]{
   return forecasts
@@ -33,7 +33,7 @@ function occurrencesForForecast(forecast:Forecast,from:string,to:string,options:
   });
   return dates.flatMap(date=>{
     const decision=forecast.occurrenceActions?.find(action=>action.occurrenceDate===date);
-    if(decision?.action==="completed"||decision?.action==="skipped")return [];
+    if(decision?.action==="skipped"||(!options.includeCompleted&&decision?.action==="completed"))return [];
     const resolvedDate=decision?.action==="postponed"&&decision.actualDate?decision.actualDate:resolvedOccurrenceDate(forecast,date);
     return resolvedDate>=from&&resolvedDate<=to?[{forecast:resolvedForecastAt(forecast,date),date:resolvedDate,sourceDate:date}]:[];
   });
