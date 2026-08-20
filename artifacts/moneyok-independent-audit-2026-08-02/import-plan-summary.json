@@ -1,0 +1,918 @@
+{
+  "accounts": [
+    {
+      "key": "наличные|RUB",
+      "name": "Наличные",
+      "currency": "RUB",
+      "snapshotBalance": 1480,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "cash",
+      "typeReason": "в названии явно указаны наличные",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии явно указаны наличные",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "копилка н|RUB",
+      "name": "КОПИЛКА Н",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "savings_account",
+      "typeReason": "в названии указан накопительный счёт",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указан накопительный счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "безналичные|RUB",
+      "name": "Безналичные",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "bank_account",
+      "typeReason": "в CSV нет типа; выбран безопасный общий банковский счёт",
+      "typeConfidence": "low",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в CSV нет типа; выбран безопасный общий банковский счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "копилка б|RUB",
+      "name": "КОПИЛКА Б",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "savings_account",
+      "typeReason": "в названии указан накопительный счёт",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указан накопительный счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "кредитка сбер|RUB",
+      "name": "Кредитка СБЕР",
+      "currency": "RUB",
+      "snapshotBalance": -8252,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "credit_card",
+      "typeReason": "в названии указана кредитная карта",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указана кредитная карта",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "кредитка альфа|RUB",
+      "name": "кредитка Альфа",
+      "currency": "RUB",
+      "snapshotBalance": -50372.98,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "credit_card",
+      "typeReason": "в названии указана кредитная карта",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указана кредитная карта",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "сейв|RUB",
+      "name": "СЕЙВ",
+      "currency": "RUB",
+      "snapshotBalance": 239438.22,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "savings_account",
+      "typeReason": "в названии указан накопительный счёт",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указан накопительный счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "мтс банк|RUB",
+      "name": "МТС Банк",
+      "currency": "RUB",
+      "snapshotBalance": 523,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "debit_card",
+      "typeReason": "название похоже на банковскую карту",
+      "typeConfidence": "medium",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: название похоже на банковскую карту",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "долги мне (а ля депозит)|RUB",
+      "name": "Долги мне (а ля депозит)",
+      "currency": "RUB",
+      "snapshotBalance": 4800,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "deposit",
+      "typeReason": "в названии указан вклад или депозит",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указан вклад или депозит",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "доход+|RUB",
+      "name": "Доход+",
+      "currency": "RUB",
+      "snapshotBalance": 20000,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "bank_account",
+      "typeReason": "в CSV нет типа; выбран безопасный общий банковский счёт",
+      "typeConfidence": "low",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в CSV нет типа; выбран безопасный общий банковский счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "альфа usd|USD",
+      "name": "Альфа USD",
+      "currency": "USD",
+      "snapshotBalance": 50,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "bank_account",
+      "typeReason": "в CSV нет типа; выбран безопасный общий банковский счёт",
+      "typeConfidence": "low",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в CSV нет типа; выбран безопасный общий банковский счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "сбер кредит|RUB",
+      "name": "СБЕР Кредит",
+      "currency": "RUB",
+      "snapshotBalance": -317946.98,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "loan",
+      "typeReason": "название похоже на кредит, заём или рассрочку",
+      "typeConfidence": "medium",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: название похоже на кредит, заём или рассрочку",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "сбер вклад|RUB",
+      "name": "Сбер Вклад",
+      "currency": "RUB",
+      "snapshotBalance": 50000,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "deposit",
+      "typeReason": "в названии указан вклад или депозит",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указан вклад или депозит",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "озон рассрочка|RUB",
+      "name": "Озон Рассрочка",
+      "currency": "RUB",
+      "snapshotBalance": 3623,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "loan",
+      "typeReason": "название похоже на кредит, заём или рассрочку",
+      "typeConfidence": "medium",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: название похоже на кредит, заём или рассрочку",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "долги мои|RUB",
+      "name": "Долги мои",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "bank_account",
+      "typeReason": "в CSV нет типа; выбран безопасный общий банковский счёт",
+      "typeConfidence": "low",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в CSV нет типа; выбран безопасный общий банковский счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "вклад альфа|RUB",
+      "name": "ВКЛАД АЛЬФА",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "deposit",
+      "typeReason": "в названии указан вклад или депозит",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указан вклад или депозит",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "озон депозит|RUB",
+      "name": "Озон депозит",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "deposit",
+      "typeReason": "в названии указан вклад или депозит",
+      "typeConfidence": "high",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в названии указан вклад или депозит",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "мкк|RUB",
+      "name": "Мкк",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "loan",
+      "typeReason": "название похоже на кредит, заём или рассрочку",
+      "typeConfidence": "medium",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: название похоже на кредит, заём или рассрочку",
+        "Архивность отсутствует в CSV"
+      ]
+    },
+    {
+      "key": "сплит|RUB",
+      "name": "СПЛИТ",
+      "currency": "RUB",
+      "snapshotBalance": 0,
+      "snapshotDate": "2026-08-02",
+      "suggestedType": "bank_account",
+      "typeReason": "в CSV нет типа; выбран безопасный общий банковский счёт",
+      "typeConfidence": "low",
+      "archived": false,
+      "existing": false,
+      "warnings": [
+        "Тип определен автоматически: в CSV нет типа; выбран безопасный общий банковский счёт",
+        "Архивность отсутствует в CSV"
+      ]
+    }
+  ],
+  "categories": [
+    {
+      "key": "expense||для дома",
+      "sourceName": "Для дома",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-i86w6f",
+      "targetName": "Для дома",
+      "icon": "🏠",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «дом и жильё».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||досуг",
+      "sourceName": "Досуг",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-66yt8a",
+      "targetName": "Досуг",
+      "icon": "🎮",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «досуг».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||жку аренда",
+      "sourceName": "ЖКУ+Аренда",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-i86w6f",
+      "targetName": "Для дома",
+      "icon": "🏠",
+      "status": "matched",
+      "confidence": 0.94,
+      "iconConfidence": 0.9400000000000001,
+      "reason": "Одинаковое семантическое понятие «дом и жильё».",
+      "createdForSource": false,
+      "iconAutomatic": false
+    },
+    {
+      "key": "expense||здоровье",
+      "sourceName": "Здоровье",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-1ku3ejh",
+      "targetName": "Здоровье",
+      "icon": "🩺",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «здоровье».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||кредит",
+      "sourceName": "Кредит",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-1kx51ne",
+      "targetName": "Кредит",
+      "icon": "💳",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «кредиты».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||обед вне дома",
+      "sourceName": "Обед вне дома",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-oc4yjv",
+      "targetName": "Обед вне дома",
+      "icon": "🍽️",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «кафе и рестораны».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||образование",
+      "sourceName": "Образование",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-19qlwcv",
+      "targetName": "Образование",
+      "icon": "🎓",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «образование».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||оверпрайс",
+      "sourceName": "Оверпрайс",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-1jz8191",
+      "targetName": "Оверпрайс",
+      "icon": "❓",
+      "status": "needs_review",
+      "confidence": 0,
+      "iconConfidence": 0,
+      "reason": "Недостаточно семантических признаков для безопасного выбора иконки.",
+      "createdForSource": true,
+      "iconAutomatic": false
+    },
+    {
+      "key": "expense||одежда",
+      "sourceName": "Одежда",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-1ejzsta",
+      "targetName": "Одежда",
+      "icon": "👕",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «покупки».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||подарки",
+      "sourceName": "Подарки",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-4ag8i8",
+      "targetName": "Подарки",
+      "icon": "🎁",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «подарки».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||подписки",
+      "sourceName": "Подписки",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-1jcuyhy",
+      "targetName": "Подписки",
+      "icon": "🔁",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «подписки».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||продукты",
+      "sourceName": "Продукты",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-17j8zow",
+      "targetName": "Продукты",
+      "icon": "🛒",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «продукты и питание».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||прочие расходы",
+      "sourceName": "прочие расходы",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-1ic4mip",
+      "targetName": "прочие расходы",
+      "icon": "🧾",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «прочее».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||связь",
+      "sourceName": "СВЯЗЬ",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-k00046",
+      "targetName": "СВЯЗЬ",
+      "icon": "📱",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «связь».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||такси транспорт",
+      "sourceName": "такси/транспорт",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-d0nmrz",
+      "targetName": "такси/транспорт",
+      "icon": "🚕",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «транспорт».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "expense||уход",
+      "sourceName": "уход",
+      "type": "expense",
+      "targetCategoryId": "moneyok-category-1ps4cwx",
+      "targetName": "уход",
+      "icon": "💅",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «уход».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "income||по вкладу",
+      "sourceName": "% по вкладу",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-dmzqxb",
+      "targetName": "% по вкладу",
+      "icon": "🏦",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «инвестиции».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "income||зарплата",
+      "sourceName": "Зарплата",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-1fj627h",
+      "targetName": "Зарплата",
+      "icon": "💰",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «доход от работы».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "income||подарки",
+      "sourceName": "Подарки",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-1f6ipgb",
+      "targetName": "Подарки",
+      "icon": "🎁",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «подарки».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "income||подработка",
+      "sourceName": "Подработка",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-xwsoea",
+      "targetName": "Подработка",
+      "icon": "💻",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «доход от работы».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "income||прочее",
+      "sourceName": "Прочее",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-1esglf8",
+      "targetName": "Прочее",
+      "icon": "💰",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «прочее».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "income||соц пенсия",
+      "sourceName": "Соц пенсия",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-4qeygw",
+      "targetName": "Соц пенсия",
+      "icon": "🏦",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «социальные выплаты».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    },
+    {
+      "key": "income||темки",
+      "sourceName": "Темки",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-27kgc7",
+      "targetName": "Темки",
+      "icon": "❓",
+      "status": "needs_review",
+      "confidence": 0,
+      "iconConfidence": 0,
+      "reason": "Недостаточно семантических признаков для безопасного выбора иконки.",
+      "createdForSource": true,
+      "iconAutomatic": false
+    },
+    {
+      "key": "income||gifts",
+      "sourceName": "💰 gifts",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-1f6ipgb",
+      "targetName": "Подарки",
+      "icon": "🎁",
+      "status": "matched",
+      "confidence": 0.94,
+      "iconConfidence": 0.99,
+      "reason": "Одинаковое семантическое понятие «подарки».",
+      "createdForSource": false,
+      "iconAutomatic": false
+    },
+    {
+      "key": "income||cashback",
+      "sourceName": "CashBack",
+      "type": "income",
+      "targetCategoryId": "moneyok-category-coh5pa",
+      "targetName": "CashBack",
+      "icon": "🪙",
+      "status": "created",
+      "confidence": 0.99,
+      "iconConfidence": 0.99,
+      "reason": "Иконка определена по смысловой группе «вознаграждения».",
+      "createdForSource": true,
+      "iconAutomatic": true
+    }
+  ],
+  "categoryStats": {
+    "found": 25,
+    "merged": 2,
+    "created": 23,
+    "iconsAutomatic": 21,
+    "needsReview": 2,
+    "lowConfidence": [
+      "Оверпрайс",
+      "Темки"
+    ]
+  },
+  "reconciliation": [
+    {
+      "recordIndex": 1,
+      "accountId": "moneyok-account-hqsevm",
+      "accountName": "Наличные",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 1480,
+      "actual": 1480,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 2,
+      "accountId": "moneyok-account-eb860b",
+      "accountName": "КОПИЛКА Н",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 0,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 3,
+      "accountId": "moneyok-account-sjmuar",
+      "accountName": "Безналичные",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 0,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 4,
+      "accountId": "moneyok-account-1wzcjj3",
+      "accountName": "КОПИЛКА Б",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 4.320099833421409e-12,
+      "difference": 4.320099833421409e-12,
+      "ok": true
+    },
+    {
+      "recordIndex": 5,
+      "accountId": "moneyok-account-1q9lnck",
+      "accountName": "Кредитка СБЕР",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": -8252,
+      "actual": -8252,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 6,
+      "accountId": "moneyok-account-ckc3uk",
+      "accountName": "кредитка Альфа",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": -50372.98,
+      "actual": -50372.98000000001,
+      "difference": -7.275957614183426e-12,
+      "ok": true
+    },
+    {
+      "recordIndex": 7,
+      "accountId": "moneyok-account-16mu5cx",
+      "accountName": "СЕЙВ",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 239438.22,
+      "actual": 239438.2199999999,
+      "difference": -8.731149137020111e-11,
+      "ok": true
+    },
+    {
+      "recordIndex": 8,
+      "accountId": "moneyok-account-8933d1",
+      "accountName": "МТС Банк",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 523,
+      "actual": 523,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 9,
+      "accountId": "moneyok-account-4obw90",
+      "accountName": "Долги мне (а ля депозит)",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 4800,
+      "actual": 4800,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 10,
+      "accountId": "moneyok-account-fywau8",
+      "accountName": "Доход+",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 20000,
+      "actual": 20000,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 11,
+      "accountId": "moneyok-account-1i91mwo",
+      "accountName": "Альфа USD",
+      "currency": "USD",
+      "date": "2026-08-02",
+      "expected": 50,
+      "actual": 50,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 12,
+      "accountId": "moneyok-account-1i4e56a",
+      "accountName": "СБЕР Кредит",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": -317946.98,
+      "actual": -317946.98,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 13,
+      "accountId": "moneyok-account-wdlkuy",
+      "accountName": "Сбер Вклад",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 50000,
+      "actual": 50000,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 14,
+      "accountId": "moneyok-account-1pu5c7d",
+      "accountName": "Озон Рассрочка",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 3623,
+      "actual": 3623,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 15,
+      "accountId": "moneyok-account-1voiq2w",
+      "accountName": "Долги мои",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 0,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 16,
+      "accountId": "moneyok-account-1ovot4g",
+      "accountName": "ВКЛАД АЛЬФА",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 0,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 17,
+      "accountId": "moneyok-account-177a7or",
+      "accountName": "Озон депозит",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 0,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 18,
+      "accountId": "moneyok-account-1nny31y",
+      "accountName": "Мкк",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 0,
+      "difference": 0,
+      "ok": true
+    },
+    {
+      "recordIndex": 19,
+      "accountId": "moneyok-account-qe5j7x",
+      "accountName": "СПЛИТ",
+      "currency": "RUB",
+      "date": "2026-08-02",
+      "expected": 0,
+      "actual": 0,
+      "difference": 0,
+      "ok": true
+    }
+  ],
+  "warnings": [
+    "Обнаружена ссылка на удаленный счет",
+    "Архивность отсутствует в CSV",
+    "Тип счета определен автоматически и требует проверки",
+    "Обнаружен мультивалютный перевод",
+    "Курс USD отсутствует: общий баланс не может быть рассчитан полностью"
+  ],
+  "unresolvedReferences": [
+    {
+      "recordIndex": 296,
+      "value": "/удален/"
+    },
+    {
+      "recordIndex": 298,
+      "value": "/удален/"
+    },
+    {
+      "recordIndex": 299,
+      "value": "/удален/"
+    },
+    {
+      "recordIndex": 301,
+      "value": "/удален/"
+    },
+    {
+      "recordIndex": 302,
+      "value": "/удален/"
+    }
+  ],
+  "counts": {
+    "accounts": 19,
+    "categories": 23,
+    "transactions": 981,
+    "adjustments": 0,
+    "duplicates": 0
+  }
+}

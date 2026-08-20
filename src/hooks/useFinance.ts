@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyState, seedState } from "@/lib/seed";
-import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChangeDigestPreferences, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, Forecast, InvestmentAsset, NotificationPreferences, OperationDraft, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChangeDigestPreferences, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, FinancialScenario, Forecast, InvestmentAsset, NotificationPreferences, OperationDraft, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
@@ -33,6 +33,7 @@ const LOCAL_BACKUPS_KEY = "finok-safety-backups-v1";
 const ACCOUNT_TERMS_V7_BACKUP_KEY = "finok-account-terms-v7-safety-backup";
 const DRAFTS_V8_BACKUP_KEY = "finok-operation-drafts-v8-safety-backup";
 const DIGEST_V9_BACKUP_KEY = "finok-change-digest-v9-safety-backup";
+const SCENARIOS_V10_BACKUP_KEY = "finok-financial-scenarios-v10-safety-backup";
 const LAST_ACTIVE_KEY = "finok-last-active-at-v1";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
@@ -162,7 +163,7 @@ export function useFinance() {
           updatedAt.current = remote.updatedAt;
           localStorage.setItem(UPDATED_AT_KEY, String(remote.updatedAt));
           skipNextUpload.current = true;
-          setState(normalizeState(remote.state));
+          setState(normalizePersistedStateWithSafety(remote.state));
         }
         setSyncStatus("synced");
       } catch {
@@ -399,6 +400,8 @@ export function useFinance() {
 
   const addScenario=(scenario:Omit<Scenario,"id"|"createdAt">)=>setState(s=>{const created={...scenario,id:crypto.randomUUID(),createdAt:new Date().toISOString()};return addAudit({...s,scenarios:[...(s.scenarios??[]),created]},"scenario",created.id,"create",undefined,created)});
   const deleteScenario=(id:string)=>setState(s=>({...s,scenarios:(s.scenarios??[]).filter(item=>item.id!==id)}));
+  const saveFinancialScenario=(scenario:FinancialScenario)=>{const saved=cloneFinancialScenario({...scenario,status:"saved" as const,updatedAt:new Date().toISOString()});setState(s=>{const previous=(s.financialScenarios??[]).find(item=>item.id===saved.id);return addAudit({...s,financialScenarios:[saved,...(s.financialScenarios??[]).filter(item=>item.id!==saved.id)]},"financialScenario",saved.id,previous?"update":"create",previous,saved,"Сохранён безопасный сценарий без изменения ledger")});return cloneFinancialScenario(saved)};
+  const discardFinancialScenario=(id:string)=>setState(s=>{const previous=(s.financialScenarios??[]).find(item=>item.id===id);if(!previous)return s;const discarded=cloneFinancialScenario({...previous,status:"discarded" as const,updatedAt:new Date().toISOString()});return addAudit({...s,financialScenarios:(s.financialScenarios??[]).map(item=>item.id===id?discarded:item)},"financialScenario",id,"cancel",previous,discarded,"Сценарий отклонён без изменения ledger")});
 
   const setDashboardWidgetVisible = (widget: DashboardWidgetId, visible: boolean) =>
     setState(s => ({
@@ -611,6 +614,7 @@ export function useFinance() {
       adjustments: [],
       reconciliations: [],
       scenarios: []
+      ,financialScenarios: []
       ,events: []
       ,chatMessages: []
       ,importBatches: []
@@ -627,7 +631,7 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
-  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:9,dataMode:"user",onboardingCompleted:true}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:10,dataMode:"user",onboardingCompleted:true}));
   const startDemoMode = () => setState(normalizeState(seedState));
   const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
@@ -691,6 +695,8 @@ export function useFinance() {
     deleteGoal,
     addScenario,
     deleteScenario,
+    saveFinancialScenario,
+    discardFinancialScenario,
     setDashboardWidgetVisible,
     showAllDashboardWidgets,
     setShowArchivedData,
@@ -752,6 +758,9 @@ function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
   if((state.stateSchemaVersion??0)<9&&typeof window!=="undefined"&&!localStorage.getItem(DIGEST_V9_BACKUP_KEY)){
     try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(DIGEST_V9_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией отчёта изменений",error)}
   }
+  if((state.stateSchemaVersion??0)<10&&typeof window!=="undefined"&&!localStorage.getItem(SCENARIOS_V10_BACKUP_KEY)){
+    try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(SCENARIOS_V10_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией финансовых сценариев",error)}
+  }
   return normalizeState(state);
 }
 
@@ -764,7 +773,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 9,
+    stateSchemaVersion: 10,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
@@ -787,6 +796,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     reconciliations: state.reconciliations ?? [],
     categorizationRules: state.categorizationRules ?? [],
     scenarios: state.scenarios ?? [],
+    financialScenarios:(state.financialScenarios??[]).filter(item=>item&&typeof item.id==="string"&&item.baselineSnapshot&&item.input).map(item=>({...item,status:item.status??"saved",updatedAt:item.updatedAt??item.createdAt})),
     chatMessages: (state.chatMessages ?? []).map(item=>({...item,createdAt:item.createdAt??new Date().toISOString()})),
     chatDefaults: {
       accountId: accounts.some(item=>item.id===state.chatDefaults?.accountId&&!item.archived) ? state.chatDefaults?.accountId : undefined,
@@ -814,6 +824,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
 }
 
 function validIso(value:unknown):value is string{return typeof value==="string"&&!Number.isNaN(Date.parse(value))}
+function cloneFinancialScenario<T extends FinancialScenario>(scenario:T):T{return structuredClone(scenario)}
 
 function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction {
   if (tx.parts?.length) {

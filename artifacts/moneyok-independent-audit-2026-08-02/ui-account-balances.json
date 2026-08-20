@@ -1,0 +1,237 @@
+{
+  "desktopSections": {
+    "Счета": [
+      {
+        "name": "Наличные",
+        "detail": "Наличные · RUB",
+        "displayedBalance": "1 480,00 ₽"
+      },
+      {
+        "name": "КОПИЛКА Н",
+        "detail": "Накопительный счёт · RUB",
+        "displayedBalance": "0,00 ₽"
+      },
+      {
+        "name": "Безналичные",
+        "detail": "Банковский счёт · RUB",
+        "displayedBalance": "0,00 ₽"
+      },
+      {
+        "name": "КОПИЛКА Б",
+        "detail": "Накопительный счёт · RUB",
+        "displayedBalance": "0,00 ₽"
+      },
+      {
+        "name": "СЕЙВ",
+        "detail": "Накопительный счёт · RUB",
+        "displayedBalance": "239 438,22 ₽"
+      },
+      {
+        "name": "МТС Банк",
+        "detail": "Дебетовая карта · RUB",
+        "displayedBalance": "523,00 ₽"
+      },
+      {
+        "name": "Доход+",
+        "detail": "Банковский счёт · RUB",
+        "displayedBalance": "20 000,00 ₽"
+      },
+      {
+        "name": "Альфа USD",
+        "detail": "Банковский счёт · USD",
+        "displayedBalance": "50,00 $"
+      },
+      {
+        "name": "Долги мои",
+        "detail": "Банковский счёт · RUB",
+        "displayedBalance": "0,00 ₽"
+      },
+      {
+        "name": "СПЛИТ",
+        "detail": "Банковский счёт · RUB",
+        "displayedBalance": "0,00 ₽"
+      }
+    ],
+    "Долги": [
+      {
+        "name": "Кредитка СБЕР",
+        "detail": "Кредитная карта · RUB",
+        "displayedBalance": "8 252,00 ₽"
+      },
+      {
+        "name": "кредитка Альфа",
+        "detail": "Кредитная карта · RUB",
+        "displayedBalance": "50 372,98 ₽"
+      },
+      {
+        "name": "СБЕР Кредит",
+        "detail": "Кредит · RUB",
+        "displayedBalance": "317 946,98 ₽"
+      },
+      {
+        "name": "Озон Рассрочка",
+        "detail": "Кредит · RUB",
+        "displayedBalance": "0,00 ₽"
+      },
+      {
+        "name": "Мкк",
+        "detail": "Кредит · RUB",
+        "displayedBalance": "0,00 ₽"
+      }
+    ],
+    "Вклады": [
+      {
+        "name": "Долги мне (а ля депозит)",
+        "detail": "Вклад · RUB",
+        "displayedBalance": "4 800,00 ₽"
+      },
+      {
+        "name": "Сбер Вклад",
+        "detail": "Вклад · RUB",
+        "displayedBalance": "50 000,00 ₽"
+      },
+      {
+        "name": "ВКЛАД АЛЬФА",
+        "detail": "Вклад · RUB",
+        "displayedBalance": "0,00 ₽"
+      },
+      {
+        "name": "Озон депозит",
+        "detail": "Вклад · RUB",
+        "displayedBalance": "0,00 ₽"
+      }
+    ],
+    "Архив": []
+  },
+  "mobileSections": {
+    "Счета": {
+      "cards": [
+        {
+          "name": "Наличные",
+          "detail": "Наличные · RUB",
+          "displayedBalance": "1 480,00 ₽"
+        },
+        {
+          "name": "КОПИЛКА Н",
+          "detail": "Накопительный счёт · RUB",
+          "displayedBalance": "0,00 ₽"
+        },
+        {
+          "name": "Безналичные",
+          "detail": "Банковский счёт · RUB",
+          "displayedBalance": "0,00 ₽"
+        },
+        {
+          "name": "КОПИЛКА Б",
+          "detail": "Накопительный счёт · RUB",
+          "displayedBalance": "0,00 ₽"
+        },
+        {
+          "name": "СЕЙВ",
+          "detail": "Накопительный счёт · RUB",
+          "displayedBalance": "239 438,22 ₽"
+        },
+        {
+          "name": "МТС Банк",
+          "detail": "Дебетовая карта · RUB",
+          "displayedBalance": "523,00 ₽"
+        },
+        {
+          "name": "Доход+",
+          "detail": "Банковский счёт · RUB",
+          "displayedBalance": "20 000,00 ₽"
+        },
+        {
+          "name": "Альфа USD",
+          "detail": "Банковский счёт · USD",
+          "displayedBalance": "50,00 $"
+        },
+        {
+          "name": "Долги мои",
+          "detail": "Банковский счёт · RUB",
+          "displayedBalance": "0,00 ₽"
+        },
+        {
+          "name": "СПЛИТ",
+          "detail": "Банковский счёт · RUB",
+          "displayedBalance": "0,00 ₽"
+        }
+      ],
+      "horizontalOverflow": false,
+      "documentWidth": 393,
+      "viewportWidth": 393
+    },
+    "Долги": {
+      "cards": [
+        {
+          "name": "Кредитка СБЕР",
+          "detail": "Кредитная карта · RUB",
+          "displayedBalance": "8 252,00 ₽"
+        },
+        {
+          "name": "кредитка Альфа",
+          "detail": "Кредитная карта · RUB",
+          "displayedBalance": "50 372,98 ₽"
+        },
+        {
+          "name": "СБЕР Кредит",
+          "detail": "Кредит · RUB",
+          "displayedBalance": "317 946,98 ₽"
+        },
+        {
+          "name": "Озон Рассрочка",
+          "detail": "Кредит · RUB",
+          "displayedBalance": "0,00 ₽"
+        },
+        {
+          "name": "Мкк",
+          "detail": "Кредит · RUB",
+          "displayedBalance": "0,00 ₽"
+        }
+      ],
+      "horizontalOverflow": false,
+      "documentWidth": 393,
+      "viewportWidth": 393
+    },
+    "Вклады": {
+      "cards": [
+        {
+          "name": "Долги мне (а ля депозит)",
+          "detail": "Вклад · RUB",
+          "displayedBalance": "4 800,00 ₽"
+        },
+        {
+          "name": "Сбер Вклад",
+          "detail": "Вклад · RUB",
+          "displayedBalance": "50 000,00 ₽"
+        },
+        {
+          "name": "ВКЛАД АЛЬФА",
+          "detail": "Вклад · RUB",
+          "displayedBalance": "0,00 ₽"
+        },
+        {
+          "name": "Озон депозит",
+          "detail": "Вклад · RUB",
+          "displayedBalance": "0,00 ₽"
+        }
+      ],
+      "horizontalOverflow": false,
+      "documentWidth": 393,
+      "viewportWidth": 393
+    },
+    "Архив": {
+      "cards": [],
+      "horizontalOverflow": false,
+      "documentWidth": 393,
+      "viewportWidth": 393
+    }
+  },
+  "mobileCategories": {
+    "count": 23,
+    "iconsNonEmpty": 23,
+    "horizontalOverflow": false,
+    "documentWidth": 393,
+    "viewportWidth": 393
+  }
+}

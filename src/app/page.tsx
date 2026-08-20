@@ -6,7 +6,7 @@ import { useFinance } from "@/hooks/useFinance";
 import { applyEventAccounting, formatMoney, investmentPurchaseDebit, investmentSaleCredit, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
 import { Analytics } from "@/components/Analytics";
-import { AccountForm, ACCOUNT_TYPES } from "@/components/AccountForm";
+import { AccountForm, ACCOUNT_TYPES, type AccountFormInitialValues } from "@/components/AccountForm";
 import { AccountTermsForm } from "@/components/AccountTermsForm";
 import { ForecastForm, repeatLabel } from "@/components/ForecastForm";
 import { ProductForm, interestFrequencyLabel, productTypeLabel } from "@/components/ProductForm";
@@ -35,7 +35,7 @@ import {generateFinancialEvents, unifiedFinancialEvents} from "@/lib/financialEv
 import {generateInAppNotifications} from "@/lib/financialNotifications";
 import {reviewSummary} from "@/lib/reviewQueue";
 import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
-import { Account, AccountReconciliation, AuditEvent, Category, CategoryLearningRule, ChatMessage, DashboardWidgetId, FinancialProduct, FinancialProductType, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, Transaction, TransactionType } from "@/lib/types";
+import { Account, AccountReconciliation, AuditEvent, Category, CategoryLearningRule, ChatMessage, DashboardWidgetId, FinancialProduct, FinancialProductType, FinancialScenario, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, ScenarioInput, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
 import { parseChatOperationMessage } from "@/services/chatOperationParser";
 import { CategoryMatcher } from "@/services/categoryMatcher";
@@ -61,6 +61,9 @@ import { useEdgeSwipeBack } from "@/hooks/useEdgeSwipeBack";
 import { CashCatIcon } from "@/components/CashCatIcon";
 import { OperationDrafts } from "@/components/OperationDrafts";
 import {ChangeDigest} from "@/components/ChangeDigest";
+import {forecastMonthlyAmount,forecastOccurrences} from "@/lib/forecastOccurrences";
+import {buildScenarioBaseline,createFinancialScenario,parseFinancialScenarioMessage,recalculateFinancialScenario} from "@/lib/financialScenarios";
+import {FinancialScenarioCard} from "@/components/FinancialScenarioCard";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 type PrimaryTab="today"|"operations"|"plan"|"money"|"more";
@@ -80,6 +83,18 @@ export default function Home() {
   const [selectedTransactionAccountId, setSelectedTransactionAccountId] = useState<string | null>(null);
   const [editingTransactionId, setEditingTransactionId] = useState<string | null>(null);
   const [showAccountForm, setShowAccountForm] = useState(false);
+  const [accountFormInitialDefinitionId,setAccountFormInitialDefinitionId]=useState<string>();
+  const [accountFormInitialValues,setAccountFormInitialValues]=useState<AccountFormInitialValues>();
+  const openAccountForm=(definitionId?:string,initialValues?:AccountFormInitialValues)=>{setAccountFormInitialDefinitionId(definitionId);setAccountFormInitialValues(initialValues);setShowAccountForm(true)};
+  const openLoanFromScenario=(scenario:FinancialScenario)=>{
+    if(scenario.type!=="new_loan"||!scenario.result||!(scenario.status==="calculated"||scenario.status==="saved"))return;
+    const currency=scenario.input.currency??scenario.baselineSnapshot.baseCurrency,amount=Math.max(0,scenario.input.amount??0),upfront=Math.max(0,scenario.input.upfrontPayment??0),principal=Math.max(0,amount-upfront);
+    if(principal<=0)return;
+    const commission=Math.max(0,scenario.input.commission??0),commissionLabel=scenario.input.commissionType==="percent"?`${commission}% от тела кредита`:formatMoney(commission,currency);
+    const commissionNotice=commission>0?`Комиссия ${commissionLabel} учтена только в сценарном расчёте. Она не создастся отдельной операцией автоматически — проверьте договор и внесите её отдельно при необходимости.`:"Комиссия в сценарии принята равной нулю и не создаётся отдельной операцией автоматически.";
+    setMoreTarget(null);setMoneyView("debts");setTab("money");
+    openAccountForm("system:loan",{name:"Кредит по сценарию",currency,initialBalance:-principal,comment:`Создано из сценария Кэша. Первый взнос: ${formatMoney(upfront,currency)}. ${commissionNotice}`,scenarioNotice:commissionNotice,loan:{principal,annualRate:scenario.input.annualRate??0,termMonths:scenario.input.termMonths??0,paymentType:scenario.input.paymentType??"annuity",startDate:scenario.input.startDate??scenario.baselineSnapshot.asOfDate,firstPaymentDate:scenario.result.paymentSchedule?.[0]?.date,plannedPaymentAmount:scenario.result.currency===currency?scenario.result.monthlyPayment:undefined}});
+  };
   const [showForecastForm, setShowForecastForm] = useState(false);
   const [showProductForm, setShowProductForm] = useState<FinancialProductType | null>(null);
   const [showPortfolioForm, setShowPortfolioForm] = useState(false);
@@ -204,7 +219,7 @@ export default function Home() {
   const openDigestTarget=(url:string)=>{if(url.startsWith("#operations"))setTab("operations");else if(url.startsWith("#plan"))setTab("plan");else if(url.startsWith("#money"))setTab("money")};
 
   if (!finance.ready) return <main className="loading">Загрузка…</main>;
-  if(finance.state.dataMode==="uninitialized"||!finance.state.onboardingCompleted)return <Onboarding finance={finance} onManual={()=>{finance.startUserMode();setShowAccountForm(true)}}/>;
+  if(finance.state.dataMode==="uninitialized"||!finance.state.onboardingCompleted)return <Onboarding finance={finance} onManual={()=>{finance.startUserMode();openAccountForm()}}/>;
 
   return (
     <main className={`app-shell ${canQuickAddOperation?"has-quick-add":""}`}>
@@ -227,7 +242,7 @@ export default function Home() {
       </aside>
 
       <section className="content" ref={contentRef}>
-        {finance.state.dataMode==="demo"&&<div className="demo-banner"><span><b>Демо-данные</b><small>Это пример, а не ваши финансовые записи.</small></span><button onClick={()=>{if(confirm("Завершить демо и начать с пустых данных?")){finance.leaveDemoMode();setShowAccountForm(true)}}}>Начать со своих данных</button></div>}
+        {finance.state.dataMode==="demo"&&<div className="demo-banner"><span><b>Демо-данные</b><small>Это пример, а не ваши финансовые записи.</small></span><button onClick={()=>{if(confirm("Завершить демо и начать с пустых данных?")){finance.leaveDemoMode();openAccountForm()}}}>Начать со своих данных</button></div>}
         <header className="app-header">
           <div>
             <span className="eyebrow">Личные финансы</span>
@@ -339,7 +354,7 @@ export default function Home() {
             finance={finance}
             view={moneyView}
             onView={setMoneyView}
-            onAdd={() => setShowAccountForm(true)}
+            onAdd={() => openAccountForm()}
             onQuickTransaction={(accountId,type)=>{setQuickTransaction({accountId,type});setShowTransactionForm(true)}}
             onAddProduct={type => setShowProductForm(type)}
             onBuyAsset={() => setShowPortfolioForm(true)}
@@ -440,7 +455,7 @@ export default function Home() {
         {tab === "plan" && <PlanWorkspace finance={finance} view={planView} onView={setPlanView} onAddForecast={()=>setShowForecastForm(true)} onNewOperation={(eventId,type)=>{setInitialEventId(eventId);setQuickTransaction({accountId:activeAccounts[0]?.id??"",type});setShowTransactionForm(true)}}/>}
 
         {tab === "more" && (
-          <SettingsWorkspace finance={finance} initialSection={moreTarget} assistantIntent={assistantIntent}/>
+          <SettingsWorkspace finance={finance} initialSection={moreTarget} assistantIntent={assistantIntent} onCreateLoanFromScenario={openLoanFromScenario}/>
         )}
 
       </section>
@@ -448,7 +463,7 @@ export default function Home() {
       {canQuickAddOperation&&<button className="quick-add-accessory" onClick={()=>setShowQuickAdd(true)} aria-haspopup="dialog"><Plus size={19}/> Добавить</button>}
       <QuickAddSheet open={showQuickAdd} onClose={()=>setShowQuickAdd(false)} onAction={action=>{
         if(action==="receipt"||action==="text"){setAssistantIntent(action);setMoreTarget("assistant");setTab("more");return}
-        if(!activeAccounts.length){setShowAccountForm(true);return}
+        if(!activeAccounts.length){openAccountForm();return}
         setQuickTransaction({accountId:activeAccounts[0].id,type:action});setShowTransactionForm(true)
       }}/>
 
@@ -504,11 +519,13 @@ export default function Home() {
 
       {showAccountForm && (
         <AccountForm
+          initialDefinitionId={accountFormInitialDefinitionId}
+          initialValues={accountFormInitialValues}
           typeDefinitions={finance.state.accountTypeDefinitions}
           simplifiedAccountTypes={finance.state.simplifiedAccountTypes}
           onCreateTypeDefinition={finance.addAccountTypeDefinition}
           onSubmit={finance.addAccount}
-          onClose={() => setShowAccountForm(false)}
+          onClose={() => {setShowAccountForm(false);setAccountFormInitialDefinitionId(undefined);setAccountFormInitialValues(undefined)}}
         />
       )}
 
@@ -644,7 +661,7 @@ function LegacySettingsWorkspace({finance}:{finance:ReturnType<typeof useFinance
   if(section)return <div className="settings-section-screen"><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">{section==="overview"&&<><CalendarPreferences finance={finance}/><OverviewSettings hiddenWidgets={finance.state.hiddenDashboardWidgets} onChange={finance.setDashboardWidgetVisible} onShowAll={finance.showAllDashboardWidgets}/></>} {section==="accounts"&&<><CurrencySettings baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} accounts={finance.state.accounts} reserveAccountIds={finance.state.reserveAccountIds} onBaseCurrency={finance.setBaseCurrency} onRate={finance.upsertExchangeRate} onDeleteRate={finance.deleteExchangeRate} onReserveAccounts={finance.setReserveAccountIds}/><AccountSettings showArchivedData={finance.state.showArchivedData} onShowArchivedDataChange={finance.setShowArchivedData}/></>} {section==="operations"&&<div className="operation-settings-accordions"><details open><summary>Учёт событий</summary><EventAccountingSettings finance={finance}/></details><details><summary>Категории</summary><CategoryManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></details></div>} {section==="chat"&&<><SettingsInfo title="Умный чат и голос" text="Простые операции обрабатываются бесплатно на устройстве, неоднозначные — экономичной моделью, сложные составные запросы — наиболее точной. При отсутствии сети или оплаты всегда работает локальный парсер."/><ChatDefaultsSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>} {section==="forecast"&&<SettingsInfo title="Настройки прогноза" text="Правила прогнозов, повторяющиеся события и подписки находятся во вкладке «Операции → Прогноз». Реальные операции создаются только после подтверждения."/>} {section==="data"&&<><SettingsInfo title="Данные под вашим контролем" text="Импорт сначала показывает план изменений. Экспорт не изменяет данные, а резервную копию можно проверить до восстановления."/><SmartImportWizard state={finance.state} onCommit={finance.commitSmartImport} onRollback={finance.rollbackSmartImport} onMoneyOkImport={finance.importTransactions}/><section className="panel settings-panel data-export-panel"><div className="panel-title"><div><h2>Экспорт операций</h2><small>Скачайте операции в CSV для Excel, Numbers или Google Таблиц.</small></div></div><button className="primary data-export-button" onClick={finance.exportCsv}><Download size={18}/>Экспортировать CSV</button></section><details className="legacy-import"><summary>Ручной импорт CSV/TSV</summary><TransactionImportPanel state={finance.state} onImport={finance.importTransactions}/></details><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/></>} {section==="additional"&&<><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} dataCounts={userDataCounts(finance.state)} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClearUserData={finance.clearSelectedUserData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}</div></div>;
   return <div className="settings-workspace"><section className="panel settings-menu"><div className="panel-title"><div><h2>Настройки</h2><small>Выберите раздел</small></div></div><nav className="settings-section-list">{sections.map(item=><button onClick={()=>setSection(item.id)} key={item.id}>{item.id==="chat"&&<CashCatIcon className="settings-section-icon"/>}<span><b>{item.label}</b><small>{item.description}</small></span><ChevronRight size={20}/></button>)}</nav></section></div>
 }
-function SettingsWorkspace({finance,initialSection,assistantIntent}:{finance:ReturnType<typeof useFinance>;initialSection?:SettingsSection|null;assistantIntent?:"text"|"receipt"}){
+function SettingsWorkspace({finance,initialSection,assistantIntent,onCreateLoanFromScenario}:{finance:ReturnType<typeof useFinance>;initialSection?:SettingsSection|null;assistantIntent?:"text"|"receipt";onCreateLoanFromScenario?:(scenario:FinancialScenario)=>void}){
   const [section,setSection]=useState<SettingsSection|null>(initialSection??null);
   useEffect(()=>{if(initialSection)setSection(initialSection)},[initialSection]);
   const edgeSwipe=useEdgeSwipeBack(()=>setSection(null),Boolean(section));
@@ -658,7 +675,7 @@ function SettingsWorkspace({finance,initialSection,assistantIntent}:{finance:Ret
     {id:"appearance",label:"Внешний вид",description:"Аналитика и календарь"}
   ];
   if(section)return <div className={`settings-section-screen edge-swipe-surface ${section==="assistant"?"assistant-screen chat-screen":""}`} {...edgeSwipe}><header className="settings-screen-head"><button className="settings-back" onClick={()=>setSection(null)}><ArrowLeft size={20}/>Назад</button><div><h1>{sections.find(item=>item.id===section)?.label}</h1><small>{sections.find(item=>item.id===section)?.description}</small></div></header><div className="settings-section-content">
-    {section==="assistant"&&<Chat finance={finance} initialAction={assistantIntent}/>}
+    {section==="assistant"&&<Chat finance={finance} initialAction={assistantIntent} onCreateLoanFromScenario={onCreateLoanFromScenario}/>}
     {section==="data"&&<><SettingsInfo title="Данные под вашим контролем" text="Импорт и восстановление всегда показывают проверку до записи. Экспорт не изменяет данные."/><SmartImportWizard state={finance.state} onCommit={finance.commitSmartImport} onRollback={finance.rollbackSmartImport} onMoneyOkImport={finance.importTransactions}/><BackupPanel state={finance.state} onExport={finance.exportBackup} onImport={finance.importBackup}/><section className="panel settings-panel data-export-panel"><div className="panel-title"><div><h2>Экспорт операций</h2><small>CSV для Excel, Numbers или Google Таблиц.</small></div></div><button className="small-button data-export-button" onClick={finance.exportCsv}><Download size={18}/>Экспортировать CSV</button></section><details className="legacy-import"><summary>Ручной импорт CSV/TSV</summary><TransactionImportPanel state={finance.state} onImport={finance.importTransactions}/></details></>}
     {section==="security"&&<><SettingsInfo title="Безопасность и синхронизация" text="Проверьте, где хранятся данные и когда они синхронизировались в последний раз."/><MobileSettings forecasts={finance.state.forecasts} syncStatus={finance.syncStatus} syncKey={finance.syncKey} dataCounts={userDataCounts(finance.state)} onConfigureSync={finance.configureSync} onSync={finance.syncNow} onClearUserData={finance.clearSelectedUserData}/><AuditHistory events={finance.state.auditEvents??[]} title="Журнал всех изменений"/></>}
     {section==="automation"&&<><SettingsInfo title="Безопасный автоматический режим" text="FinOK выбирает подходящий способ распознавания. Финансовые записи создаются только после preview и подтверждения."/><ChatDefaultsSettings finance={finance}/><EventAccountingSettings finance={finance}/><CategorizationRuleManager categories={finance.state.categories} accounts={finance.state.accounts} rules={finance.state.categorizationRules??[]} onAdd={finance.addCategory} onUpdate={finance.updateCategory} onArchive={finance.archiveCategory} onMerge={finance.mergeCategory} onMove={finance.moveCategory} onRule={finance.upsertCategorizationRule} onDeleteRule={finance.deleteCategorizationRule}/></>}
@@ -1351,36 +1368,7 @@ function clampForecastDays(value: string) {
   return Math.min(366, Math.max(1, Math.trunc(days)));
 }
 
-function forecastOccurrences(forecasts: Forecast[], from: string, to: string) {
-  return forecasts.filter(forecast=>forecast.subscriptionStatus!=="paused"&&forecast.subscriptionStatus!=="cancelled").flatMap(forecast => {
-    if (forecast.repeat === "once") {
-      return forecast.startDate >= from && forecast.startDate <= to ? [{ forecast, date: forecast.startDate }] : [];
-    }
-
-    const endDate = forecast.endDate && forecast.endDate < to ? forecast.endDate : to;
-    const dates: Array<{ forecast: Forecast; date: string }> = [];
-    let date = forecast.startDate;
-    let guard = 0;
-
-    while (date <= endDate && guard < 500) {
-      if (date >= from) dates.push({ forecast, date });
-      date = addRepeatInterval(date, forecast.repeat);
-      guard += 1;
-    }
-
-    return dates;
-  });
-}
-
-function forecastMonthlyAmount(forecast:Forecast){if(forecast.repeat==="weekly")return forecast.amount*52/12;if(forecast.repeat==="yearly")return forecast.amount/12;return forecast.amount}
 function subscriptionSuggestions(transactions:Transaction[],forecasts:Forecast[],today:string){const from=addMonths(today,-6);const groups=new Map<string,{key:string;title:string;accountId:string;categoryId?:string;amounts:number[];months:Set<string>;lastDate:string}>();for(const tx of transactions){if(tx.type!=="expense"||tx.recordStatus==="cancelled"||tx.date<from)continue;const title=(tx.title||tx.comment||tx.categoryId||"").trim();if(!title)continue;const key=`${tx.accountId}:${tx.categoryId??""}:${title.toLocaleLowerCase("ru-RU")}`;const group=groups.get(key)??{key,title,accountId:tx.accountId,categoryId:tx.categoryId,amounts:[],months:new Set<string>(),lastDate:tx.date};group.amounts.push(tx.amount);group.months.add(tx.date.slice(0,7));if(tx.date>group.lastDate)group.lastDate=tx.date;groups.set(key,group)}const existing=new Set(forecasts.filter(item=>item.isSubscription).map(item=>(item.comment??"").toLocaleLowerCase("ru-RU")));return [...groups.values()].filter(item=>item.months.size>=3&&!existing.has(item.title.toLocaleLowerCase("ru-RU"))).map(item=>({...item,months:item.months.size,amount:item.amounts.reduce((sum,value)=>sum+value,0)/item.amounts.length})).slice(0,5)}
-
-function addRepeatInterval(date: string, repeat: Forecast["repeat"]) {
-  if (repeat === "weekly") return addDays(date, 7);
-  if (repeat === "monthly") return addMonths(date, 1);
-  if (repeat === "yearly") return addMonths(date, 12);
-  return date;
-}
 
 function addDays(date: string, days: number) {
   const value = parseDate(date);
@@ -1453,7 +1441,7 @@ function AuditHistory({events,title="История изменений"}:{events
 }
 
 function auditActionLabel(action:AuditEvent["action"]){return({create:"Создано",update:"Изменено",archive:"Перенесено в архив",restore:"Восстановлено",cancel:"Отменено",refund:"Возврат",import:"Импортировано"})[action]}
-function auditEntityLabel(type:string){return({transaction:"Операция",event:"Событие",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия",adjustment:"Корректировка",reconciliation:"Сверка счёта",category:"Категория",categorizationRule:"Правило категоризации",forecast:"Прогноз",goal:"Финансовая цель",scenario:"Сценарий"} as Record<string,string>)[type]??"Объект"}
+function auditEntityLabel(type:string){return({transaction:"Операция",event:"Событие",account:"Счёт",product:"Банковский продукт",investment:"Инвестиция",budget:"Бюджет",exchangeRate:"Курс валюты",backup:"Резервная копия",adjustment:"Корректировка",reconciliation:"Сверка счёта",category:"Категория",categorizationRule:"Правило категоризации",forecast:"Прогноз",goal:"Финансовая цель",scenario:"Сценарий",financialScenario:"Сценарий Кэша"} as Record<string,string>)[type]??"Объект"}
 function auditEventTitle(event:AuditEvent){const value=(event.nextValue??event.previousValue) as Record<string,unknown>|undefined;const name=value&&(value.name??value.title??value.comment);return `${auditEntityLabel(event.entityType)}${name?` «${String(name)}»`:""}: ${auditActionLabel(event.action).toLocaleLowerCase("ru-RU")}`}
 function auditChangeSummary(event:AuditEvent){if(!event.previousValue||!event.nextValue||typeof event.previousValue!=="object"||typeof event.nextValue!=="object")return"";const before=event.previousValue as Record<string,unknown>;const after=event.nextValue as Record<string,unknown>;const labels:Record<string,string>={name:"Название",title:"Название",amount:"Сумма",initialBalance:"Начальный баланс",archived:"Архив",recordStatus:"Статус",annualRate:"Ставка",limit:"Лимит",month:"Месяц",currentPrice:"Текущая цена",date:"Дата",type:"Тип",currency:"Валюта",priority:"Приоритет",enabled:"Включено"};const fields=Object.keys(after).filter(key=>labels[key]&&JSON.stringify(before[key])!==JSON.stringify(after[key]));return fields.slice(0,4).map(key=>`${labels[key]}: ${auditValue(before[key])} → ${auditValue(after[key])}`).join(" · ")}
 function auditValue(value:unknown){if(value===undefined||value===null||value==="")return"не указано";if(value===true)return"да";if(value===false)return"нет";const labels:Record<string,string>={active:"активно",cancelled:"отменено",archived:"в архиве",refunded:"возвращено",income:"доход",expense:"расход",reimbursement:"возмещение расхода",transfer:"перевод"};return labels[String(value)]??String(value)}
@@ -1493,7 +1481,7 @@ type ChatDraft =
     };
 
 const CHAT_STORAGE_KEY = "finok-chat-history-v1";
-function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance>;initialAction?:"text"|"receipt" }) {
+function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: ReturnType<typeof useFinance>;initialAction?:"text"|"receipt";onCreateLoanFromScenario?:(scenario:FinancialScenario)=>void }) {
   const [message, setMessage] = useState("");
   const messages = finance.state.chatMessages ?? [];
   const setMessages = finance.setChatMessages;
@@ -1501,6 +1489,8 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
   const [pendingDraftSource,setPendingDraftSource]=useState<"cash_chat"|"receipt">("cash_chat");
   const [pendingEntity,setPendingEntity]=useState<{command:ChatEntityCommand;resume?:PendingOperation}|null>(null);
   const [pendingBatch,setPendingBatch]=useState<Array<{operation:PendingOperation;confidence:Record<string,number>}>>([]);
+  const [pendingScenario,setPendingScenario]=useState<FinancialScenario|null>(null);
+  const [activeScenario,setActiveScenario]=useState<FinancialScenario|null>(null);
   const [isUnderstanding,setIsUnderstanding]=useState(false);
   const [isRecording,setIsRecording]=useState(false);
   const [isTranscribing,setIsTranscribing]=useState(false);
@@ -1537,7 +1527,8 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
   }, []);
 
   useEffect(()=>{if(initialAction==="text")messageInputRef.current?.focus();if(initialAction==="receipt")receiptInputRef.current?.click()},[initialAction]);
-  useEffect(()=>{const node=messagesRef.current;if(!node)return;node.scrollTo({top:node.scrollHeight,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})},[messages.length,pendingBatch.length,pendingOperation?.updatedAt]);
+  useEffect(()=>{if(!activeScenario){const saved=[...(finance.state.financialScenarios??[])].filter(item=>item.status==="saved").sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];if(saved)setActiveScenario(saved)}},[finance.state.financialScenarios,activeScenario]);
+  useEffect(()=>{const node=messagesRef.current;if(!node)return;node.scrollTo({top:node.scrollHeight,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})},[messages.length,pendingBatch.length,pendingOperation?.updatedAt,pendingScenario?.updatedAt,activeScenario?.updatedAt]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -1545,6 +1536,18 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
     if (!text || isUnderstanding) return;
 
     const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text, createdAt:new Date().toISOString() };
+    if(pendingScenario&&/^(отмена|отмени|не надо|удалить сценарий)$/i.test(text)){setMessage("");setPendingScenario(null);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:"Сценарий отменён. Реальные данные не изменялись."}]);return}
+    if(activeScenario&&/^(сохранить|сохрани) сценарий$/i.test(text)){setMessage("");const saved=finance.saveFinancialScenario(activeScenario);setActiveScenario(saved);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:"Сценарий сохранён отдельно от реальных счетов и операций."}]);return}
+    const scenarioContext={today:new Date().toISOString().slice(0,10),defaultCurrency:finance.state.baseCurrency,loanAccounts:finance.state.accounts.filter(item=>item.baseKind==="loan"||item.baseKind==="installment").map(item=>({id:item.id,name:item.name}))};
+    let parsedScenario:ReturnType<typeof parseFinancialScenarioMessage>;
+    try{parsedScenario=parseFinancialScenarioMessage(text,pendingScenario??undefined,scenarioContext)}catch{setMessage("");setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось надёжно распознать параметры сценария. Переформулируйте вопрос и укажите сумму, срок, ставку и тип платежа. Реальные данные не изменялись."}]);return}
+    if(parsedScenario.recognized&&parsedScenario.type){
+      setMessage("");const now=new Date().toISOString();let baseline:ReturnType<typeof buildScenarioBaseline>;
+      try{baseline=pendingScenario?.baselineSnapshot??buildScenarioBaseline(finance.state,finance.balances,{capturedAt:now,asOfDate:scenarioContext.today,horizonMonths:parsedScenario.input.horizonMonths??60})}catch{setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось зафиксировать baseline для безопасного расчёта. Сценарий не рассчитан, реальные данные не изменялись. Проверьте остатки и курсы валют и попробуйте снова."}]);return}
+      const input=parsedScenario.input as ScenarioInput,draft:FinancialScenario={id:pendingScenario?.id??crypto.randomUUID(),type:parsedScenario.type,status:"draft",input,assumptions:pendingScenario?.assumptions??[],baselineSnapshot:baseline,createdAt:pendingScenario?.createdAt??now,updatedAt:now};
+      if(parsedScenario.missingFields.length||parsedScenario.confidence==="low"||parsedScenario.warnings.length){const guidance=[parsedScenario.question,...parsedScenario.warnings,parsedScenario.confidence==="low"&&!parsedScenario.question?"Я не уверен, что все критичные параметры распознаны верно. Уточните их одним сообщением.":undefined].filter((item):item is string=>Boolean(item));setPendingScenario(draft);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",text:`${guidance.join(" ")||"Нужно уточнить параметры сценария."} Расчёт пока не выполнен.`,status:"error"}]);return}
+      try{const calculated=createFinancialScenario({id:draft.id,type:parsedScenario.type,input,explicitFields:[...new Set([...Object.keys(pendingScenario?.input??{}),...parsedScenario.explicitFields])],baseline,now});if(pendingScenario)calculated.createdAt=pendingScenario.createdAt;setPendingScenario(null);setActiveScenario(calculated);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Сценарий рассчитан на snapshot от ${new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"short"}).format(new Date(baseline.capturedAt))}. Он не создаёт кредит, операцию и не меняет ledger.`}]);return}catch{setPendingScenario(draft);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось безопасно рассчитать сценарий по этим параметрам. Я сохранил только черновик в чате; реальные счета, операции и продукты не изменялись. Уточните параметры и попробуйте снова."}]);return}
+    }
     if(pendingOperation&&/^(сохранить|сохрани)( как)? черновик$/i.test(text)){
       const id=finance.saveOperationDraft(draftFromPendingOperation(pendingOperation,pendingDraftSource,pendingOperation.fields.comment));setPendingOperation(null);setMessage("");setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Черновик сохранён. Он не влияет на баланс. Откройте «Операции → Требует уточнения», чтобы продолжить. ID: ${id}`}]);return;
     }
@@ -1657,17 +1660,31 @@ function Chat({ finance,initialAction }: { finance: ReturnType<typeof useFinance
     }
   }
 
+  function updateActiveScenario(input:Partial<ScenarioInput>){
+    if(!activeScenario)return;
+    try{setActiveScenario(recalculateFinancialScenario(activeScenario,{input,now:new Date().toISOString()}))}catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось пересчитать изменённые параметры. Предыдущий результат сохранён, реальные данные не изменялись. Проверьте сумму, срок, ставку и валюту."}])}
+  }
+
+  function recalculateActiveScenario(){
+    if(!activeScenario)return;
+    try{const now=new Date().toISOString(),baseline=buildScenarioBaseline(finance.state,finance.balances,{capturedAt:now,asOfDate:now.slice(0,10),horizonMonths:activeScenario.input.horizonMonths??activeScenario.baselineSnapshot.horizonMonths});setActiveScenario(recalculateFinancialScenario(activeScenario,{baseline,now}))}catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось пересчитать сценарий по актуальным данным. Предыдущий snapshot и результат сохранены; реальные данные не изменялись. Проверьте остатки и курсы валют."}])}
+  }
+
+  const activeScenarioPrincipal=activeScenario?.type==="new_loan"?Math.max(0,(activeScenario.input.amount??0)-Math.max(0,activeScenario.input.upfrontPayment??0)):0;
+  const canCreateScenarioLoan=Boolean(activeScenario&&activeScenario.result&&activeScenarioPrincipal>0&&(activeScenario.status==="calculated"||activeScenario.status==="saved")&&onCreateLoanFromScenario);
+
   return (
     <section className="panel chat-panel">
       <div className="chat-toolbar"><span>{messages.length ? `Сообщений: ${messages.length}` : "История пуста"}</span><button className="small-button" disabled={!messages.length} onClick={()=>{if(!window.confirm("Удалить всю историю чата на всех синхронизированных устройствах?"))return;finance.clearChatMessages();setPendingOperation(null);setPendingBatch([])}}><Trash2 size={16}/> Очистить чат</button></div>
-      <div className="chat-safety-note">AI распознаёт и предлагает. Запись появится только после вашей проверки.</div>
-      <div className="chat-messages" ref={messagesRef}>
+      <div className="chat-safety-note">Кэш распознаёт операции и сценарии. Расчёт «что будет, если» не меняет реальные данные.</div>
+      <div className="chat-messages" ref={messagesRef} role="log" aria-live="polite" aria-relevant="additions text">
         {!messages.length&&<div className="chat-empty-state"><span>История пока пуста. Опишите операцию текстом, голосом или добавьте чек.</span></div>}
         {messages.map(item => (
           <div className={`chat-message ${item.author} ${item.status ?? ""}`} key={item.id}>
             <span>{item.text}</span><button className="chat-message-delete" aria-label="Удалить сообщение" title="Удалить сообщение" onClick={()=>finance.deleteChatMessage(item.id)}><Trash2 size={14}/></button>
           </div>
         ))}
+        {activeScenario&&<FinancialScenarioCard scenario={activeScenario} onSave={()=>{const saved=finance.saveFinancialScenario(activeScenario);setActiveScenario(saved)}} onUpdate={updateActiveScenario} onRecalculate={recalculateActiveScenario} onCreateProduct={canCreateScenarioLoan?()=>onCreateLoanFromScenario?.(activeScenario):undefined}/>}
       </div>
       {pendingOperation&&pendingOperation.status==="collecting_fields"&&<div className="chat-draft-action"><span>Можно продолжить здесь или вернуться к операции позже.</span><button type="button" className="small-button" onClick={()=>{finance.saveOperationDraft(draftFromPendingOperation(pendingOperation,pendingDraftSource,pendingOperation.fields.comment));setPendingOperation(null);setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"success",text:"Черновик сохранён в разделе «Требует уточнения» и не влияет на баланс."}])}}>Сохранить как черновик</button></div>}
       {pendingBatch.length>0&&<div className="chat-batch"><div className="panel-title"><div><h2>Распознанные операции</h2><small>Нажмите на поле, чтобы исправить его до сохранения</small></div><span>{pendingBatch.length}</span></div>{pendingBatch.map((item,index)=>{const fields=item.operation.fields;const account=finance.state.accounts.find(value=>value.id===fields.accountId);const category=finance.state.categories.find(value=>value.id===fields.categoryId);const confidenceValues=Object.values(item.confidence);const confidence=confidenceValues.length?Math.round(confidenceValues.reduce((sum,value)=>sum+value,0)/confidenceValues.length*100):50;return <div className="chat-operation-preview" key={item.operation.id}><div><strong>{index+1}. {chatOperationLabel(item.operation)}</strong><small>Уверенность {confidence}%</small></div><button onClick={()=>editBatchField(index,"amount",fields.amount??fields.totalAmount,pendingBatch,setPendingBatch)}>Сумма: {fields.amount??fields.totalAmount??"?"}</button><button onClick={()=>editBatchField(index,"operationDate",fields.operationDate,pendingBatch,setPendingBatch)}>Дата: {fields.operationDate??"?"}</button><button onClick={()=>editBatchChoice(index,"accountId",finance.state.accounts,pendingBatch,setPendingBatch)}>Счёт: {account?.name??"?"}</button><button onClick={()=>editBatchChoice(index,"categoryId",finance.state.categories.filter(value=>!value.archived),pendingBatch,setPendingBatch,(source,id)=>finance.learnCategoryMapping(source,id,"chat"))}>Категория: {category?.name??"?"}</button><small>{item.operation.missingFields.length?`Не хватает: ${formatMissingFields(item.operation.missingFields)}`:"Готово к сохранению"}</small></div>})}<div className="form-actions"><button className="small-button" onClick={()=>setPendingBatch([])}>Отмена</button><button className="primary-button" onClick={()=>{const results=pendingBatch.map(item=>commitPendingOperation(item.operation,{addTransaction:finance.addTransaction,addInvestmentAsset:finance.addInvestmentAsset,sellInvestmentAsset:finance.sellInvestmentAsset}));const successful=results.filter(item=>item.ok).length;setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:successful===results.length?"success":"error",text:`Сохранено операций: ${successful} из ${results.length}.`}]);setPendingBatch([])}}>Создать фактические операции</button></div></div>}

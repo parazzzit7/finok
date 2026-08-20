@@ -15,7 +15,7 @@ export const defaultCategories: FinanceState["categories"] = [
 ];
 
 export const emptyState: FinanceState = {
-  stateSchemaVersion: 9,
+  stateSchemaVersion: 10,
   dataMode: "uninitialized",
   onboardingCompleted: false,
   accounts: [],
@@ -38,6 +38,7 @@ export const emptyState: FinanceState = {
   reconciliations: [],
   categorizationRules: [],
   scenarios: [],
+  financialScenarios: [],
   chatMessages: [],
   chatDefaults: { currency: "RUB", mode: "auto" },
   events: [],
@@ -58,7 +59,7 @@ export const emptyState: FinanceState = {
 
 /** Isolated sample workspace. It is never merged into user data. */
 export const seedState: FinanceState = {
-  stateSchemaVersion: 9,
+  stateSchemaVersion: 10,
   dataMode: "demo",
   onboardingCompleted: true,
   accounts: [
@@ -124,6 +125,7 @@ export const seedState: FinanceState = {
   ,reconciliations: []
   ,categorizationRules: []
   ,scenarios: []
+  ,financialScenarios: []
   ,chatMessages: [{id:"hello",author:"system",text:"Напишите операцию одной фразой. Например: потратил 500 руб. с банковской карты на еду 20 июля",createdAt:new Date().toISOString()}]
   ,chatDefaults: { accountId: "card", currency: "RUB", mode:"auto" }
   ,events: []

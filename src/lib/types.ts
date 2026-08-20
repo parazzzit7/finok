@@ -315,8 +315,92 @@ export type FinancialGoal = {
 };
 
 export type ScenarioAssumptionType="salary_change"|"new_credit"|"purchase"|"expense_change"|"monthly_investment"|"exchange_rate"|"deposit_withdrawal";
-export type ScenarioAssumption={id:string;type:ScenarioAssumptionType;amount:number;monthly?:boolean;categoryId?:string;currency?:string;description?:string};
-export type Scenario={id:string;name:string;kind:"custom"|"optimistic"|"conservative";assumptions:ScenarioAssumption[];createdAt:string};
+/** Legacy dashboard scenario. Kept readable for existing backups. */
+export type LegacyScenarioAssumption={id:string;type:ScenarioAssumptionType;amount:number;monthly?:boolean;categoryId?:string;currency?:string;description?:string};
+export type Scenario={id:string;name:string;kind:"custom"|"optimistic"|"conservative";assumptions:LegacyScenarioAssumption[];createdAt:string};
+
+export type FinancialScenarioType="new_loan"|"early_repayment"|"large_purchase"|"income_change"|"expense_change"|"subscription_cancel"|"deposit_withdrawal"|"savings_change"|"custom";
+export type FinancialScenarioStatus="draft"|"calculated"|"saved"|"discarded";
+export type FinancialScenarioPaymentType="annuity"|"differentiated";
+export type ScenarioInput={
+  rawText:string;
+  amount?:number;
+  currency?:string;
+  termMonths?:number;
+  annualRate?:number;
+  startDate?:string;
+  paymentType?:FinancialScenarioPaymentType;
+  commission?:number;
+  /** Whether `commission` is a fixed amount in `currency` or a percentage of borrowed principal. */
+  commissionType?:"fixed"|"percent";
+  upfrontPayment?:number;
+  monthlyPayment?:number;
+  extraMonthlyPayment?:number;
+  monthlyChange?:number;
+  sourceAccountId?:string;
+  /** User wording such as "from savings" when it cannot be resolved to a concrete account id. */
+  fundingSource?:string;
+  horizonMonths?:number;
+};
+export type ScenarioAssumption={id:string;key:string;label:string;value:string|number|boolean;source:"user"|"baseline"|"default";reason:string;confidence?:number};
+export type ScenarioBaselineBalance={accountId:string;name:string;currency:string;amount:number;baseAmount?:number;included:boolean;reason?:string};
+export type ScenarioBaselineCashFlow={id:string;date:string;type:"income"|"expense"|"credit_payment";amount:number;title:string;sourceId:string;accountId?:string;sourceType?:"forecast"|"subscription"|"credit_account"|"credit_product"|"future_operation"|"historical_estimate";estimated?:boolean};
+export type ScenarioBaselineDebt={id:string;sourceType:"account"|"product";name:string;currency:string;outstandingPrincipal:number;baseOutstandingPrincipal?:number;annualRate?:number;paymentType?:FinancialScenarioPaymentType|"manual";remainingTermMonths?:number;nextPaymentDate?:string;monthlyPayment?:number;dataComplete:boolean};
+export type ScenarioDataQuality={level:"high"|"medium"|"low";score:number;missing:string[];warnings:string[];estimated:boolean};
+export type ScenarioBaseline={
+  capturedAt:string;
+  asOfDate:string;
+  horizonMonths:number;
+  baseCurrency:string;
+  availableBalance:number;
+  reserveBalance:number;
+  spendableBalance:number;
+  monthlyPlannedIncome:number;
+  monthlyMandatoryExpenses:number;
+  monthlyCreditPayments:number;
+  monthlySubscriptions:number;
+  existingDebt:number;
+  balances:ScenarioBaselineBalance[];
+  cashFlows:ScenarioBaselineCashFlow[];
+  debts?:ScenarioBaselineDebt[];
+  exchangeRates:ExchangeRate[];
+  quality:ScenarioDataQuality;
+};
+export type ScenarioProjectionPoint={date:string;baselineBalance:number;scenarioBalance:number};
+export type ScenarioPaymentPoint={date:string;payment:number;principal:number;interest:number;remainingPrincipal:number};
+export type ScenarioResult={
+  currency:string;
+  /** Currency in which the user entered scenario amounts. */
+  inputCurrency?:string;
+  /** Scenario amount converted to `currency` at the scenario start date. */
+  scenarioAmount?:number;
+  /** Borrowed principal after an upfront payment, converted to `currency`. */
+  scenarioPrincipal?:number;
+  monthlyPayment?:number;
+  firstPayment?:number;
+  lastPayment?:number;
+  totalPayments?:number;
+  overpayment?:number;
+  endDate?:string;
+  debtLoadBefore?:number;
+  debtLoadAfter?:number;
+  safeSpendingBefore:number;
+  safeSpendingAfter:number;
+  freeCashBefore:number;
+  freeCashAfter:number;
+  minimumForecastBalance:number;
+  baselineMinimumForecastBalance?:number;
+  firstCashGapDate?:string;
+  cashGapAmount:number;
+  projection:ScenarioProjectionPoint[];
+  paymentSchedule?:ScenarioPaymentPoint[];
+  risks:string[];
+  saferConditions:string[];
+  missingData:string[];
+  formula:string;
+  precisionNote:string;
+};
+export type FinancialScenario={id:string;type:FinancialScenarioType;status:FinancialScenarioStatus;input:ScenarioInput;assumptions:ScenarioAssumption[];baselineSnapshot:ScenarioBaseline;result?:ScenarioResult;createdAt:string;updatedAt:string};
 
 export type Transaction = {
   id: string;
@@ -536,7 +620,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
   dataMode?: "uninitialized" | "user" | "demo";
   onboardingCompleted?: boolean;
   accounts: Account[];
@@ -559,6 +643,7 @@ export type FinanceState = {
   reconciliations?: AccountReconciliation[];
   categorizationRules?: CategorizationRule[];
   scenarios?: Scenario[];
+  financialScenarios?: FinancialScenario[];
   chatMessages?: ChatMessage[];
   chatDefaults?: ChatDefaults;
   events?: UserFinancialEvent[];
