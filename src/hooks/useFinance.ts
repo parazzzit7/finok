@@ -26,6 +26,7 @@ import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/financialNotifications";
 import { resolveReviewItems } from "@/lib/reviewQueue";
 import { convertDraftInState, createOperationDraft, normalizeOperationDraft, patchOperationDraft, type OperationDraftInput } from "@/lib/operationDrafts";
 import { DEFAULT_CHANGE_DIGEST_PREFERENCES } from "@/lib/changeDigest";
+import { accountTransactionIds, deactivateLinkedTransactions, productTransactionIds, restoreLinkedTransactions } from "@/lib/productLifecycle";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -296,7 +297,7 @@ export function useFinance() {
   };
 
   const archiveAccount = (id: string, archived: boolean) =>
-    setState(s => {const previous=s.accounts.find(a=>a.id===id);const next=previous?{...previous,archived,archivedAt:archived?new Date().toISOString():undefined}:undefined;return next?addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a)},"account",id,archived?"archive":"restore",previous,next):s});
+    setState(s => {const previous=s.accounts.find(a=>a.id===id);if(!previous)return s;if(!archived&&previous.recordStatus==="deleted"){const next={...previous,archived:false,archivedAt:undefined,recordStatus:"active" as const,deactivatedTransactionStates:undefined};return addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a),transactions:restoreLinkedTransactions(s.transactions,previous.deactivatedTransactionStates)},"account",id,"restore",previous,next,"Восстановлен вместе со связанными операциями")}const next={...previous,archived,archivedAt:archived?new Date().toISOString():undefined,recordStatus:archived?"archived" as const:"active" as const};return addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a)},"account",id,archived?"archive":"restore",previous,next)});
 
   const updateAccountInitialBalance = (id: string, initialBalance: number) =>
     setState(s=>{const previous=s.accounts.find(a=>a.id===id);const next=previous?{...previous,initialBalance}:undefined;return next?addAudit({...s,accounts:s.accounts.map(a=>a.id===id?next:a)},"account",id,"update",previous,next,"Изменение начального баланса"):s});
@@ -309,13 +310,15 @@ export function useFinance() {
   };
 
   const deleteAccount = (id: string) => {
-    const linked = state.transactions.some(tx => tx.accountId === id || tx.destinationAccountId === id || tx.parts?.some(part => part.accountId === id))
-      || state.portfolio.some(asset => asset.purchaseAccountId === id || asset.saleAccountId === id)
-      || state.forecasts.some(forecast => forecast.accountId === id)
-      || state.goals.some(goal => goal.accountId === id);
-    if (linked) return false;
-    setState(s => ({ ...s, accounts: s.accounts.filter(account => account.id !== id) }));
+    const previous=currentState.current.accounts.find(account=>account.id===id);if(!previous)return false;
+    setState(s=>{const account=s.accounts.find(item=>item.id===id);if(!account)return s;const linked=new Set(accountTransactionIds(s.transactions,id)),cancellation=cancellationInfo("Удалено пользователем"),changed=deactivateLinkedTransactions(s.transactions,linked,cancellation),next={...account,archived:true,archivedAt:new Date().toISOString(),recordStatus:"deleted" as const,deactivatedTransactionStates:changed.previous};return addAudit({...s,accounts:s.accounts.map(item=>item.id===id?next:item),transactions:changed.transactions},"account",id,"delete",account,next,"Удалён вместе со связанными операциями")});
     return true;
+  };
+
+  const permanentlyDeleteAccount=(id:string)=>{
+    const account=currentState.current.accounts.find(item=>item.id===id);if(!account||account.recordStatus!=="deleted")return{ok:false as const,error:"Сначала переместите счёт в удалённые."};
+    setState(s=>{const linked=new Set(accountTransactionIds(s.transactions,id));return {...s,accounts:s.accounts.filter(item=>item.id!==id),transactions:s.transactions.filter(item=>!linked.has(item.id)),forecasts:s.forecasts.filter(item=>item.accountId!==id),goals:s.goals.filter(item=>item.accountId!==id),adjustments:(s.adjustments??[]).filter(item=>item.accountId!==id),reconciliations:(s.reconciliations??[]).filter(item=>item.accountId!==id),auditEvents:(s.auditEvents??[]).filter(item=>!((item.entityType==="account"&&item.entityId===id)||(item.entityType==="transaction"&&linked.has(item.entityId))))};});
+    return{ok:true as const};
   };
 
   const setSimplifiedAccountTypes = (enabled:boolean) => setState(s=>({...s,simplifiedAccountTypes:enabled}));
@@ -459,19 +462,19 @@ export function useFinance() {
       const created={...product,id:productId,openingTransactionId:transactionId,events:[]};return addAudit({ ...s, products: [created, ...s.products], transactions: [transaction, ...s.transactions] },"product",productId,"create",undefined,created);
     });
 
-  // Delete is a reversible lifecycle step: history remains intact in the archive.
+  // active -> deleted: keep a reversible product snapshot and deactivate only its stable linked operations.
   const deleteProduct = (id: string, reason = "Удалено пользователем") =>
-    setState(s=>{const previous=s.products.find(p=>p.id===id);const next=previous?{...previous,archived:true,archivedAt:new Date().toISOString(),recordStatus:"deleted" as const,cancellation:undefined}:undefined;return next?addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,"archive",previous,next,reason):s});
+    setState(s=>{const previous=s.products.find(p=>p.id===id);if(!previous)return s;const cancellation=cancellationInfo(reason),linked=new Set(productTransactionIds(previous)),changed=deactivateLinkedTransactions(s.transactions,linked,cancellation);const next={...previous,archived:true,archivedAt:new Date().toISOString(),recordStatus:"deleted" as const,cancellation:undefined,deactivatedTransactionStates:changed.previous};return addAudit({...s,products:s.products.map(p=>p.id===id?next:p),transactions:changed.transactions},"product",id,"delete",previous,next,reason)});
 
   const permanentlyDeleteProduct=(id:string)=>{
     const product=currentState.current.products.find(item=>item.id===id);
     if(!product||product.recordStatus!=="deleted")return{ok:false as const,error:"Сначала переместите продукт в удалённые."};
-    setState(s=>{const previous=s.products.find(item=>item.id===id);if(!previous)return s;return addAudit({...s,products:s.products.filter(item=>item.id!==id)},"product",id,"delete",previous,undefined,"Окончательно удалено из архива; связанные операции и журнал сохранены")});
+    setState(s=>{const previous=s.products.find(item=>item.id===id);if(!previous)return s;const linked=new Set(productTransactionIds(previous));return {...s,products:s.products.filter(item=>item.id!==id),transactions:s.transactions.filter(item=>!linked.has(item.id)),auditEvents:(s.auditEvents??[]).filter(item=>!(item.entityType==="product"&&item.entityId===id)&&!(item.entityType==="transaction"&&linked.has(item.entityId)))};});
     return{ok:true as const};
   };
 
   const archiveProduct = (id: string, archived: boolean) =>
-    setState(s=>{const previous=s.products.find(p=>p.id===id);const next=previous?{...previous,archived,recordStatus:archived?"archived" as const:"active" as const,archivedAt:archived?new Date().toISOString():undefined}:undefined;return next?addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,archived?"archive":"restore",previous,next):s});
+    setState(s=>{const previous=s.products.find(p=>p.id===id);if(!previous)return s;if(!archived&&previous.recordStatus==="deleted"){const next={...previous,archived:false,archivedAt:undefined,recordStatus:"active" as const,deactivatedTransactionStates:undefined};return addAudit({...s,products:s.products.map(p=>p.id===id?next:p),transactions:restoreLinkedTransactions(s.transactions,previous.deactivatedTransactionStates)},"product",id,"restore",previous,next,"Восстановлен вместе со связанными операциями")}const next={...previous,archived,recordStatus:archived?"archived" as const:"active" as const,archivedAt:archived?new Date().toISOString():undefined};return addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,archived?"archive":"restore",previous,next)});
 
   const addProductTermsChange = (productId: string, patch: ProductTermsPatch, effectiveFrom: string) => {
     const product = currentState.current.products.find(item => item.id === productId);
@@ -674,6 +677,7 @@ export function useFinance() {
     updateAccountInitialBalance,
     reconcileAccount,
     deleteAccount,
+    permanentlyDeleteAccount,
     setSimplifiedAccountTypes,
     addAccountTypeDefinition,
     updateAccountTypeDefinition,
@@ -777,7 +781,8 @@ function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
 function normalizeState(state: Partial<FinanceState>): FinanceState {
   const accounts = (state.accounts ?? []).map(account => migrateAccount({
     ...account,
-    type: account.type ?? accountTypeFromIcon(account.icon)
+    type: account.type ?? accountTypeFromIcon(account.icon),
+    recordStatus:account.recordStatus ?? (account.archived ? "archived" : "active")
   }));
   const events=(state.events??[]).map(event=>({...event,status:event.status??"active" as const}));
   const eventIds=new Set(events.map(event=>event.id));

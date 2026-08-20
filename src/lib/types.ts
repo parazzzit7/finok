@@ -228,6 +228,9 @@ export type Account = {
   customFieldValues?: Record<string, unknown>;
   archived?: boolean;
   archivedAt?: string;
+  /** Product lifecycle is reversible until permanent deletion. */
+  recordStatus?: FinancialRecordStatus;
+  deactivatedTransactionStates?: Array<{id:string;recordStatus?:FinancialRecordStatus;cancellation?:CancellationInfo}>;
   importBatchId?: string;
 };
 
@@ -511,6 +514,8 @@ export type FinancialProduct = {
   archived?: boolean;
   archivedAt?: string;
   recordStatus?: FinancialRecordStatus;
+  /** Transaction states captured when a product is soft-deleted, for atomic restore. */
+  deactivatedTransactionStates?: Array<{id:string;recordStatus?:FinancialRecordStatus;cancellation?:CancellationInfo}>;
   cancellation?: CancellationInfo;
   rateHistory?: Array<{date:string;annualRate:number}>;
   /** Changes to contractual terms. The base fields above remain the original terms. */
