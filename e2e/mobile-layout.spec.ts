@@ -111,6 +111,49 @@ test("единый scroll lock удерживает вложенный overlay �
   await page.evaluate(()=>document.getElementById("nested-scroll-lock-test")?.remove());await expect(page.locator("body")).toHaveCSS("position","static");
 });
 
+test("длинные разделы Ещё имеют один scroll-body и не теряют нижний контент",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Мобильные полноэкранные разделы");
+  await go(page,"Помощник");
+  for(const section of ["Мои данные","Справочники","Внешний вид"] as const){
+    await page.locator(".settings-section-list").getByRole("button",{name:new RegExp(`^${section}`)}).click();
+    const screen=page.locator(".settings-section-screen").filter({has:page.getByRole("heading",{name:section,exact:true})});
+    const body=screen.locator(":scope > .settings-section-content");
+    await expect(body).toBeVisible();
+    const scrollOwners=await screen.evaluate(node=>[...node.querySelectorAll<HTMLElement>(".settings-section-content,.chat-messages")].filter(item=>getComputedStyle(item).overflowY==="auto"||getComputedStyle(item).overflowY==="scroll").length);
+    expect(scrollOwners).toBe(1);
+    for(const top of [0,1,0,1,0,1])await body.evaluate((node,to)=>node.scrollTo(0,to?node.scrollHeight:0),top);
+    const geometry=await body.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight,lastBottom:node.lastElementChild?.getBoundingClientRect().bottom??0,bodyBottom:node.getBoundingClientRect().bottom}));
+    expect(geometry.max).toBeGreaterThanOrEqual(0);expect(geometry.lastBottom).toBeLessThanOrEqual(geometry.bodyBottom+1);
+    if(section==="Мои данные"){
+      await body.locator(".legacy-import > summary").click();
+      await body.evaluate(node=>node.scrollTo(0,node.scrollHeight));
+      await expect(body.locator(".legacy-import")).toBeVisible();
+      const importGeometry=await body.evaluate(node=>{const details=node.querySelector<HTMLElement>(".legacy-import")!,body=node.getBoundingClientRect();return {detailsBottom:details.getBoundingClientRect().bottom,bodyBottom:body.bottom}});
+      expect(importGeometry.detailsBottom).toBeLessThanOrEqual(importGeometry.bodyBottom+1);
+    }
+    await screen.getByRole("button",{name:"Назад"}).click();
+    await expect(screen).toBeHidden();
+  }
+});
+
+test("drag sheet ограничен, различает направление и всегда snap-back после cancel",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Границы drag bottom sheet");
+  await openProduct(page);
+  const sheet=page.locator(".product-sheet");const handle=sheet.locator(".bottom-sheet-handle");
+  await expect(sheet).toBeVisible();
+  await handle.dispatchEvent("pointerdown",{pointerId:71,button:0,clientX:120,clientY:180});await handle.dispatchEvent("pointermove",{pointerId:71,clientX:120,clientY:-260});await page.waitForTimeout(30);
+  const upward=await sheet.evaluate(node=>Number.parseFloat(node.style.getPropertyValue("--sheet-drag")||"0"));expect(Math.abs(upward)).toBeLessThan(20);
+  await handle.dispatchEvent("pointercancel",{pointerId:71,clientX:120,clientY:-260});await expect.poll(()=>sheet.evaluate(node=>node.style.getPropertyValue("--sheet-drag"))).toBe("");
+  await handle.dispatchEvent("pointerdown",{pointerId:72,button:0,clientX:120,clientY:180});await handle.dispatchEvent("pointermove",{pointerId:72,clientX:260,clientY:190});await handle.dispatchEvent("pointerup",{pointerId:72,clientX:260,clientY:190});
+  await expect(sheet).toBeVisible();
+  await handle.dispatchEvent("pointerdown",{pointerId:73,button:0,clientX:120,clientY:180});await handle.dispatchEvent("pointermove",{pointerId:73,clientX:120,clientY:228});await handle.dispatchEvent("pointerup",{pointerId:73,clientX:120,clientY:228});
+  await expect(sheet).toBeVisible();
+  const handleBox=await handle.boundingBox();expect(handleBox).not.toBeNull();const x=(handleBox?.x??0)+(handleBox?.width??0)/2,y=(handleBox?.y??0)+(handleBox?.height??0)/2;
+  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+130,{steps:6});await page.mouse.up();
+  await expect(sheet).toBeHidden();
+  await expectOverlayReleased(page,0);
+});
+
 test("активное поле и footer остаются внутри visual viewport клавиатуры",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная клавиатура");
   await openProduct(page);await page.locator(".form-disclosure summary").click();
