@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyState, seedState } from "@/lib/seed";
-import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChangeDigestPreferences, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, FinancialScenario, Forecast, InvestmentAsset, NotificationPreferences, OperationDraft, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
+import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChangeDigestPreferences, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, FinancialScenario, Forecast, ForecastOccurrencePatch, InvestmentAsset, NotificationPreferences, OperationDraft, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
 import { forecastCharge } from "@/lib/forecastCurrency";
@@ -259,6 +259,17 @@ export function useFinance() {
   // separate, reasoned action.
   const archiveTransaction=(id:string,archived=true)=>setState(s=>{const previous=s.transactions.find(item=>item.id===id);if(!previous||previous.recordStatus==="cancelled"||previous.recordStatus==="refunded")return s;const next={...previous,recordStatus:archived?"archived" as const:"active" as const};return addAudit({...s,transactions:s.transactions.map(item=>item.id===id?next:item)},"transaction",id,archived?"archive":"restore",previous,next,archived?"Операция перемещена в архив":"Операция восстановлена из архива")});
 
+  /** Permanent removal is guarded by stable relationship ids, never display text. */
+  const permanentlyDeleteTransaction=(id:string)=>{
+    const transaction=currentState.current.transactions.find(item=>item.id===id);
+    if(!transaction)return{ok:false as const,error:"Операция не найдена"};
+    if(currentState.current.transactions.some(item=>item.linkedExpenseId===id))return{ok:false as const,error:"Сначала удалите связанные возмещения."};
+    const productLinked=currentState.current.products.some(product=>product.openingTransactionId===id||(product.events??[]).some(event=>event.transactionId===id||event.interestTransactionId===id));
+    if(productLinked)return{ok:false as const,error:"Операция связана с финансовым продуктом. Удалите продукт через его lifecycle."};
+    setState(s=>{const forecasts=s.forecasts.map(forecast=>({...forecast,occurrenceActions:forecast.occurrenceActions?.filter(action=>action.transactionId!==id)}));return {...s,transactions:s.transactions.filter(item=>item.id!==id),forecasts,auditEvents:(s.auditEvents??[]).filter(event=>!(event.entityType==="transaction"&&event.entityId===id))}});
+    return{ok:true as const};
+  };
+
   const refundTransaction=(id:string,date:string,reason:string)=>setState(s=>{const previous=s.transactions.find(item=>item.id===id);if(!previous||previous.type!=="expense"||previous.recordStatus==="cancelled"||previous.recordStatus==="refunded")return s;const refund={id:crypto.randomUUID(),refundedAt:new Date().toISOString(),effectiveDate:date,amount:previous.amount,reason:reason.trim()||"Возврат покупки"};const next={...previous,recordStatus:"refunded" as const,refund};return addAudit({...s,transactions:s.transactions.map(item=>item.id===id?next:item)},"transaction",id,"refund",previous,next,`Оформлен возврат: ${reason.trim()||"покупка возвращена"}`)});
 
   const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) =>
@@ -279,6 +290,19 @@ export function useFinance() {
         }, s.accounts);
       });const next=transactions.find(item=>item.id===id);return addAudit({...s,transactions},"transaction",id,"update",previous,next);
     });
+
+  const updateForecastOccurrence=(forecastId:string,occurrenceDate:string,patch:ForecastOccurrencePatch,scope:"one"|"following")=>setState(s=>{
+    const previous=s.forecasts.find(item=>item.id===forecastId);if(!previous)return s;
+    const now=new Date().toISOString();
+    const seriesPatch=patch;
+    // Editing a date is represented by a versioned/one-off patch, not a new
+    // operation or a mutable copy of the recurring schedule.
+    const occurrenceActions=previous.occurrenceActions;
+    const next=scope==="one"
+      ? {...previous,occurrenceActions,occurrenceOverrides:[...(previous.occurrenceOverrides??[]).filter(item=>item.occurrenceDate!==occurrenceDate),{id:crypto.randomUUID(),occurrenceDate,patch:seriesPatch,updatedAt:now}]}
+      : {...previous,occurrenceActions,changes:[...(previous.changes??[]).filter(item=>item.effectiveFrom!==occurrenceDate),{id:crypto.randomUUID(),effectiveFrom:occurrenceDate,patch:seriesPatch,updatedAt:now}]};
+    return addAudit({...s,forecasts:s.forecasts.map(item=>item.id===forecastId?next:item)},"forecast",forecastId,"update",previous,next,scope==="one"?`Изменён один плановый occurrence: ${occurrenceDate}`:`Изменены occurrences с ${occurrenceDate}`);
+  });
 
   const addAccount = (account: Omit<Account, "id">) => {const id=crypto.randomUUID();setState(s => {const created=migrateAccount({...account,id});return addAudit({...s,accounts:[...s.accounts,created]},"account",created.id,"create",undefined,created)});return id};
 
@@ -439,6 +463,8 @@ export function useFinance() {
 
   const setShowArchivedData = (showArchivedData: boolean) =>
     setState(s => ({ ...s, showArchivedData }));
+
+  const setAccountRecentOperationsLimit=(value:number)=>setState(s=>({...s,accountRecentOperationsLimit:Math.max(0,Math.min(10,Math.trunc(value)||0))}));
 
   const setBaseCurrency = (baseCurrency: string) =>
     setState(s => ({ ...s, baseCurrency }));
@@ -689,8 +715,10 @@ export function useFinance() {
     digestSinceAt,
     deleteTransaction,
     archiveTransaction,
+    permanentlyDeleteTransaction,
     refundTransaction,
     updateTransaction,
+    updateForecastOccurrence,
     addAccount,
     updateAccount,
     archiveAccount,
@@ -735,6 +763,7 @@ export function useFinance() {
     setDashboardWidgetVisible,
     showAllDashboardWidgets,
     setShowArchivedData,
+    setAccountRecentOperationsLimit,
     setBaseCurrency,
     setChatDefaults,
     upsertExchangeRate,
@@ -825,6 +854,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     goals: state.goals ?? [],
     hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? [],
     showArchivedData: state.showArchivedData ?? true,
+    accountRecentOperationsLimit:Math.max(0,Math.min(10,Math.trunc(state.accountRecentOperationsLimit??3))),
     baseCurrency: state.baseCurrency ?? "RUB",
     exchangeRates: state.exchangeRates ?? [],
     reserveAccountIds: state.reserveAccountIds ?? [],

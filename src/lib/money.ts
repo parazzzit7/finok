@@ -23,7 +23,10 @@ export function formatCompactMoney(value:number,currency="RUB"){
 
 export const transactionBaseAmount = (tx: Transaction) => tx.baseAmount ?? tx.amount;
 
-export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&tx.recordStatus!=="cancelled").reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}
+/** Archived operations stay in the ledger/history but are excluded from analytics. */
+export const isActiveAnalyticsTransaction=(tx:Transaction)=>tx.recordStatus!="cancelled"&&tx.recordStatus!=="refunded"&&tx.recordStatus!=="archived"&&tx.recordStatus!=="deleted";
+
+export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&isActiveAnalyticsTransaction(tx)).reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}
 
 export function remainingExpenseAmount(expense:Transaction,transactions:Transaction[]){return Math.max(0,transactionBaseAmount(expense)-reimbursedExpenseAmount(expense.id,transactions))}
 
@@ -35,7 +38,7 @@ export function applyEventAccounting(transactions:Transaction[],events:UserFinan
   const linked=transactions.filter(tx=>tx.eventId&&eventMap.has(tx.eventId)&&(tx.type==="income"||tx.type==="expense"));
   const result=transactions.filter(tx=>!linked.includes(tx));
   for(const event of events){
-    const operations=linked.filter(tx=>tx.eventId===event.id&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded");
+    const operations=linked.filter(tx=>tx.eventId===event.id&&isActiveAnalyticsTransaction(tx));
     if(!operations.length)continue;
     const net=operations.reduce((sum,tx)=>sum+(tx.type==="income"?transactionBaseAmount(tx):-transactionBaseAmount(tx)),0);
     if(Math.abs(net)<0.000001)continue;

@@ -492,9 +492,16 @@ export type Forecast = {
   subscriptionStatus?: "active" | "paused" | "cancelled";
   previousAmount?: number;
   occurrenceActions?: ForecastOccurrenceAction[];
+  /** Per-occurrence edits never replace the recurring rule or other occurrences. */
+  occurrenceOverrides?: ForecastOccurrenceOverride[];
+  /** A versioned rule change takes effect from its occurrence date onward. */
+  changes?: ForecastChange[];
 };
 
 export type ForecastOccurrenceAction = { id:string; occurrenceDate:string; action:"completed"|"skipped"|"postponed"; actualAmount?:number; actualDate?:string; transactionId?:string; createdAt:string };
+export type ForecastOccurrencePatch = Partial<Pick<Forecast,"type"|"amount"|"currency"|"accountId"|"categoryId"|"comment">> & {date?:string};
+export type ForecastOccurrenceOverride = {id:string;occurrenceDate:string;patch:ForecastOccurrencePatch;updatedAt:string};
+export type ForecastChange = {id:string;effectiveFrom:string;patch:ForecastOccurrencePatch;updatedAt:string};
 
 export type FinancialProduct = {
   id: string;
@@ -670,6 +677,8 @@ export type FinanceState = {
   lastActiveAt?: string;
   seenDigestItemIds?: string[];
   changeDigestPreferences?: ChangeDigestPreferences;
+  /** Number of recent operations shown in an account card. */
+  accountRecentOperationsLimit?: number;
 };
 
 export type ChatDefaults = {

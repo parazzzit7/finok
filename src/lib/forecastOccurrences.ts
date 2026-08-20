@@ -1,6 +1,7 @@
-import type {Forecast} from "./types";
+import type {Forecast, ForecastOccurrencePatch} from "./types";
 
-export type ForecastOccurrence={forecast:Forecast;date:string};
+/** `sourceDate` is the stable recurrence identity; `date` is its displayed date. */
+export type ForecastOccurrence={forecast:Forecast;date:string;sourceDate:string};
 export type ForecastOccurrenceOptions={applyOccurrenceActions?:boolean};
 
 export function forecastOccurrences(forecasts:Forecast[],from:string,to:string,options:ForecastOccurrenceOptions={}):ForecastOccurrence[]{
@@ -26,13 +27,55 @@ function occurrencesForForecast(forecast:Forecast,from:string,to:string,options:
     let current=forecast.startDate,guard=0;
     while(current<=end&&guard<1200){if(current>=from||options.applyOccurrenceActions)dates.push(current);current=addInterval(current,forecast.repeat);guard++}
   }
-  if(!options.applyOccurrenceActions)return dates.filter(date=>date>=from&&date<=to).map(date=>({forecast,date}));
+  if(!options.applyOccurrenceActions)return dates.flatMap(date=>{
+    const resolvedDate=resolvedOccurrenceDate(forecast,date);
+    return resolvedDate>=from&&resolvedDate<=to?[{forecast:resolvedForecastAt(forecast,date),date:resolvedDate,sourceDate:date}]:[];
+  });
   return dates.flatMap(date=>{
     const decision=forecast.occurrenceActions?.find(action=>action.occurrenceDate===date);
     if(decision?.action==="completed"||decision?.action==="skipped")return [];
-    const resolvedDate=decision?.action==="postponed"&&decision.actualDate?decision.actualDate:date;
-    return resolvedDate>=from&&resolvedDate<=to?[{forecast,date:resolvedDate}]:[];
+    const resolvedDate=decision?.action==="postponed"&&decision.actualDate?decision.actualDate:resolvedOccurrenceDate(forecast,date);
+    return resolvedDate>=from&&resolvedDate<=to?[{forecast:resolvedForecastAt(forecast,date),date:resolvedDate,sourceDate:date}]:[];
   });
+}
+
+/** Resolves immutable base rule + dated patches + a single occurrence override. */
+function resolvedForecastAt(forecast:Forecast,date:string):Forecast{
+  const patch=(forecast.changes??[])
+    .filter(change=>change.effectiveFrom<=date)
+    .sort((left,right)=>left.effectiveFrom.localeCompare(right.effectiveFrom)||left.id.localeCompare(right.id))
+    .reduce<ForecastOccurrencePatch>((result,change)=>({...result,...change.patch}),{});
+  const override=forecast.occurrenceOverrides?.find(item=>item.occurrenceDate===date)?.patch;
+  const {date:_patchDate,...forecastPatch}=patch;
+  const {date:_overrideDate,...overridePatch}=override??{};
+  return {...forecast,...forecastPatch,...overridePatch,id:forecast.id,occurrenceActions:forecast.occurrenceActions,occurrenceOverrides:forecast.occurrenceOverrides,changes:forecast.changes};
+}
+
+/**
+ * Date edits remain derived too. A dated change establishes a new cadence at
+ * its selected occurrence, while a one-off override affects just one date.
+ */
+function resolvedOccurrenceDate(forecast:Forecast,sourceDate:string){
+  const dateChange=(forecast.changes??[])
+    .filter(change=>change.effectiveFrom<=sourceDate&&Boolean(change.patch.date))
+    .sort((left,right)=>left.effectiveFrom.localeCompare(right.effectiveFrom)||left.id.localeCompare(right.id))
+    .at(-1);
+  const shifted=dateChange?.patch.date
+    ? addIntervals(dateChange.patch.date,intervalsBetween(dateChange.effectiveFrom,sourceDate,forecast.repeat),forecast.repeat)
+    : sourceDate;
+  return forecast.occurrenceOverrides?.find(item=>item.occurrenceDate===sourceDate)?.patch.date??shifted;
+}
+
+function intervalsBetween(from:string,to:string,repeat:Forecast["repeat"]){
+  let current=from,count=0;
+  while(current<to&&count<1200){current=addInterval(current,repeat);count++}
+  return current===to?count:0;
+}
+
+function addIntervals(value:string,count:number,repeat:Forecast["repeat"]){
+  let current=value;
+  for(let index=0;index<count;index++)current=addInterval(current,repeat);
+  return current;
 }
 
 function addInterval(value:string,repeat:Forecast["repeat"]){

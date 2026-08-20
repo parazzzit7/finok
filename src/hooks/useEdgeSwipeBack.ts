@@ -4,7 +4,14 @@ import { PointerEvent as ReactPointerEvent, useRef } from "react";
 
 type SwipeElement = HTMLElement;
 
-/** iOS-style edge gesture. Navigation happens only after the gesture threshold. */
+/**
+ * iOS-style edge gesture. Navigation happens only after the gesture threshold.
+ *
+ * The former implementation translated the complete page while a pointer was
+ * down. That made any component using this hook capable of exposing an empty
+ * horizontal gutter during a drag. Keep the navigation affordance, but never
+ * turn the page itself into a draggable surface.
+ */
 export function useEdgeSwipeBack(onBack:()=>void,enabled=true){
   const gesture=useRef<{pointerId:number;startX:number;startY:number;dragging:boolean}|null>(null);
   const onPointerDown=(event:ReactPointerEvent<SwipeElement>)=>{
@@ -19,12 +26,10 @@ export function useEdgeSwipeBack(onBack:()=>void,enabled=true){
     if(!state.dragging&&dy>dx){gesture.current=null;return}
     if(dx<8)return;
     state.dragging=true;
-    const node=event.currentTarget;node.classList.add("is-edge-swiping");node.style.setProperty("--edge-swipe-x",`${Math.min(dx,window.innerWidth)}px`);
   };
   const finish=(event:ReactPointerEvent<SwipeElement>)=>{
     const state=gesture.current;if(!state||state.pointerId!==event.pointerId)return;
     const dx=Math.max(0,event.clientX-state.startX);gesture.current=null;
-    const node=event.currentTarget;node.classList.remove("is-edge-swiping");node.style.removeProperty("--edge-swipe-x");
     if(state.dragging&&dx>=Math.min(96,window.innerWidth*.28))onBack();
   };
   return {onPointerDown,onPointerMove,onPointerUp:finish,onPointerCancel:finish};

@@ -1,15 +1,16 @@
 "use client";
 
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Archive, ChevronRight, Info, MoreHorizontal, Trash2 } from "lucide-react";
+import { Archive, ChevronRight, Info, RotateCcw, Trash2 } from "lucide-react";
 import { Account, AuditEvent, Category, Transaction } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { MobileSheet } from "@/components/MobileSheet";
 
-type EditorView="main"|"account"|"destination"|"category"|"amount"|"date"|"comment"|"details";
-type Props={transaction:Transaction;accounts:Account[];categories:Category[];auditEvents:AuditEvent[];onSave:(next:Omit<Transaction,"id"|"revisions">)=>void;onArchive:()=>void;onDelete:()=>void;onClose:()=>void};
+type EditorView="main"|"account"|"destination"|"category"|"amount"|"date"|"comment"|"details"|"scope";
+type RecurringEditor={onSave:(next:Omit<Transaction,"id"|"revisions">,scope:"one"|"following")=>void};
+type Props={transaction:Transaction;accounts:Account[];categories:Category[];auditEvents:AuditEvent[];onSave:(next:Omit<Transaction,"id"|"revisions">)=>void;onArchive:()=>void;onRestore?:()=>void;onDelete:()=>void;onClose:()=>void;recurring?:RecurringEditor};
 
-export function TransactionEditor({transaction,accounts,categories,auditEvents,onSave,onArchive,onDelete,onClose}:Props){
+export function TransactionEditor({transaction,accounts,categories,auditEvents,onSave,onArchive,onRestore,onDelete,onClose,recurring}:Props){
   const [draft,setDraft]=useState<Transaction>(()=>structuredClone(transaction));
   const [view,setView]=useState<EditorView>("main");
   const [amountInput,setAmountInput]=useState("");
@@ -19,26 +20,31 @@ export function TransactionEditor({transaction,accounts,categories,auditEvents,o
   const primaryAccount=accounts.find(item=>item.id===(primaryPart?.accountId??draft.accountId));
   const destinationAccount=accounts.find(item=>item.id===(destinationPart?.accountId??draft.destinationAccountId));
   const category=categories.find(item=>item.id===draft.categoryId);
-  const editable=draft.recordStatus!=="cancelled"&&draft.recordStatus!=="refunded";
+  const archived=draft.recordStatus==="archived";
+  const editable=!archived&&draft.recordStatus!=="cancelled"&&draft.recordStatus!=="refunded";
   const dirty=JSON.stringify(draft)!==JSON.stringify(transaction);
   const compatibleAccounts=(part:typeof primaryPart)=>accounts.filter(account=>!account.archived&&(!part||account.currency===part.currency));
   const activeCategories=useMemo(()=>categories.filter(item=>!item.archived&&item.type===(draft.type==="income"?"income":"expense")).sort((left,right)=>(left.order??0)-(right.order??0)||left.name.localeCompare(right.name,"ru")),[categories,draft.type]);
   const updateAccount=(id:string,destination=false)=>setDraft(current=>{const account=accounts.find(item=>item.id===id);if(!account)return current;const target=current.parts?.find(part=>destination?part.direction==="in":current.type==="transfer"?part.direction==="out":true)??current.parts?.[0];const parts=current.parts?.map(part=>part.id===target?.id?{...part,accountId:id,currency:account.currency}:part);if(destination)return {...current,destinationAccountId:id,parts};return {...current,accountId:id,parts,relatedAccountIds:current.relatedAccountIds?.map(value=>value===target?.accountId?id:value)};});
   const saveAmount=()=>{const value=Number(amountInput.replace(/\s/g,"").replace(",","."));if(!Number.isFinite(value)||value<=0)return;setDraft(current=>{const target=current.parts?.find(part=>current.type==="transfer"?part.direction==="out":true)??current.parts?.[0];const previousAmount=target?.amount??current.amount;if(!previousAmount)return current;const ratio=value/previousAmount;return {...current,amount:current.amount*ratio,baseAmount:(current.baseAmount??current.amount)*ratio,parts:current.parts?.map(part=>({...part,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio})),allocations:current.allocations?.map(allocation=>({...allocation,amount:allocation.amount*ratio,baseAmount:allocation.baseAmount*ratio}))}});setView("main")};
-  const commit=()=>{const {id,revisions,...next}=draft;onSave(next);onClose()};
+  const nextDraft=()=>{const {id,revisions,...next}=draft;return next};
+  const commit=()=>{if(recurring){setView("scope");return}onSave(nextDraft());onClose()};
+  const commitRecurring=(scope:"one"|"following")=>{recurring?.onSave(nextDraft(),scope);onClose()};
   const title=draft.type==="income"?"Доход":draft.type==="expense"?"Расход":draft.type==="transfer"?"Перевод":"Операция";
-  const headerAction=<><details className="transaction-editor-menu"><summary aria-label="Подробнее"><Info size={20}/></summary><div><button type="button" onClick={()=>setView("details")}>Подробнее</button></div></details>{editable&&<details className="transaction-editor-menu"><summary aria-label="Дополнительные действия"><MoreHorizontal size={20}/></summary><div><button type="button" onClick={onArchive}><Archive size={16}/> В архив</button><button type="button" className="danger" onClick={onDelete}><Trash2 size={16}/> Удалить</button></div></details>}</>;
-  return <MobileSheet open title={view==="details"?"Детали операции":"Редактирование операции"} headerAction={headerAction} onClose={onClose} className="transaction-editor-sheet" footer={view==="main"?<button type="button" className="primary-button" disabled={!dirty||!editable} onClick={commit}>Сохранить изменения</button>:undefined}>
+  const headerAction=<button type="button" className="sheet-icon-action" aria-label="Подробнее" onClick={()=>setView("details")}><Info size={20}/></button>;
+  const footer=view==="main"?(archived?<div className="transaction-editor-actions"><button type="button" className="small-button" onClick={onRestore}><RotateCcw size={16}/> Восстановить</button><button type="button" className="danger" onClick={onDelete}><Trash2 size={16}/> Удалить</button></div>:recurring?<button type="button" className="primary-button" disabled={!dirty} onClick={commit}>Сохранить изменения</button>:<div className="transaction-editor-actions"><button type="button" className="small-button" onClick={onArchive}><Archive size={16}/> Архивировать</button><button type="button" className="primary-button" disabled={!dirty||!editable} onClick={commit}>Сохранить изменения</button></div>):undefined;
+  return <MobileSheet open draggable={false} title={view==="details"?"Подробнее":"Редактирование операции"} headerAction={headerAction} onClose={onClose} className="transaction-editor-sheet" footer={footer}>
     {view==="main"&&<div className="transaction-editor">
       <div className="transaction-editor-summary"><span>{title}</span><strong>{formatMoney(primaryPart?.amount??draft.amount,primaryAccount?.currency)}</strong></div>
-      <PropertyRow label={draft.type==="transfer"?"Счёт списания":"Счёт"} value={primaryAccount?`${primaryAccount.icon} ${primaryAccount.name}`:"Не выбран"} onClick={()=>setView("account")}/>
-      {draft.type==="transfer"&&<PropertyRow label="Счёт получения" value={destinationAccount?`${destinationAccount.icon} ${destinationAccount.name}`:"Не выбран"} onClick={()=>setView("destination")}/>}
-      {(draft.type==="income"||draft.type==="expense")&&<PropertyRow label="Категория" value={category?`${category.icon} ${category.name}`:"Без категории"} onClick={()=>setView("category")}/>}
-      <PropertyRow label="Сумма" value={formatMoney(primaryPart?.amount??draft.amount,primaryAccount?.currency)} onClick={()=>{setAmountInput(String(primaryPart?.amount??draft.amount));setView("amount")}}/>
-      <PropertyRow label="Дата" value={formatOperationDate(draft.date)} onClick={()=>setView("date")}/>
-      <PropertyRow label="Комментарий" value={draft.comment||"Добавить"} muted={!draft.comment} onClick={()=>setView("comment")}/>
+      <PropertyRow label={draft.type==="transfer"?"Счёт списания":"Счёт"} value={primaryAccount?`${primaryAccount.icon} ${primaryAccount.name}`:"Не выбран"} onClick={editable?()=>setView("account"):undefined}/>
+      {draft.type==="transfer"&&<PropertyRow label="Счёт получения" value={destinationAccount?`${destinationAccount.icon} ${destinationAccount.name}`:"Не выбран"} onClick={editable?()=>setView("destination"):undefined}/>}
+      {(draft.type==="income"||draft.type==="expense")&&<PropertyRow label="Категория" value={category?`${category.icon} ${category.name}`:"Без категории"} onClick={editable?()=>setView("category"):undefined}/>}
+      <PropertyRow label="Сумма" value={formatMoney(primaryPart?.amount??draft.amount,primaryAccount?.currency)} onClick={editable?()=>{setAmountInput(String(primaryPart?.amount??draft.amount));setView("amount")}:undefined}/>
+      <PropertyRow label="Дата" value={formatOperationDate(draft.date)} onClick={editable?()=>setView("date"):undefined}/>
+      <PropertyRow label="Комментарий" value={draft.comment||"Добавить"} muted={!draft.comment} onClick={editable?()=>setView("comment"):undefined}/>
       {draft.type==="transfer"&&<PropertyRow label="Валюта" value={primaryPart?.currency??primaryAccount?.currency??"RUB"}/>}
-      {!editable&&<p className="transaction-editor-notice">Эта операция уже закрыта и доступна только для просмотра.</p>}
+      {archived&&<p className="transaction-editor-notice">В архиве: операция сохранена в ленте, но исключена из аналитики.</p>}
+      {!editable&&!archived&&<p className="transaction-editor-notice">Эта операция уже закрыта и доступна только для просмотра.</p>}
     </div>}
     {view==="account"&&<AccountSelector title={draft.type==="transfer"?"Счёт списания":"Счёт"} accounts={compatibleAccounts(primaryPart)} onPick={id=>{updateAccount(id);setView("main")}} onBack={()=>setView("main")}/>}
     {view==="destination"&&<AccountSelector title="Счёт получения" accounts={compatibleAccounts(destinationPart)} onPick={id=>{updateAccount(id,true);setView("main")}} onBack={()=>setView("main")}/>}
@@ -47,6 +53,7 @@ export function TransactionEditor({transaction,accounts,categories,auditEvents,o
     {view==="date"&&<FocusedField title="Дата" onBack={()=>setView("main")}><label>Дата операции<input autoFocus type="date" value={draft.date} onChange={event=>setDraft(current=>({...current,date:event.target.value}))}/></label><button type="button" className="primary-button" onClick={()=>setView("main")}>Готово</button></FocusedField>}
     {view==="comment"&&<FocusedField title="Комментарий" onBack={()=>setView("main")}><label>Комментарий<textarea autoFocus rows={5} value={draft.comment??""} onChange={event=>setDraft(current=>({...current,comment:event.target.value||undefined}))} placeholder="Добавьте комментарий"/></label><button type="button" className="primary-button" onClick={()=>setView("main")}>Готово</button></FocusedField>}
     {view==="details"&&<OperationDetails transaction={draft} auditEvents={auditEvents} onBack={()=>setView("main")}/>}
+    {view==="scope"&&<section className="transaction-focused-field transaction-recurring-scope"><button type="button" className="back-inline" onClick={()=>setView("main")}>← К редактированию</button><h3>Применить изменения к будущим операциям?</h3><p>Граница серии — дата выбранной операции. Более ранние occurrences останутся прежними.</p><button type="button" className="small-button" onClick={()=>commitRecurring("one")}>Только к этой</button><button type="button" className="primary-button" onClick={()=>commitRecurring("following")}>К этой и всем последующим</button></section>}
   </MobileSheet>;
 }
 
