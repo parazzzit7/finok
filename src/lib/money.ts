@@ -10,6 +10,17 @@ export const formatMoney = (value: number, currency = "RUB") =>
     maximumFractionDigits: 2
   }).format(normalizeMoneyZero(value));
 
+/** Presentation-only compact notation for constrained mobile summary/chart labels. */
+export function formatCompactNumber(value:number){
+  return new Intl.NumberFormat("ru-RU",{notation:"compact",compactDisplay:"short",maximumFractionDigits:Math.abs(value)>=100?0:1}).format(normalizeMoneyZero(value));
+}
+
+export function formatCompactMoney(value:number,currency="RUB"){
+  const amount=formatCompactNumber(value);
+  const symbol=new Intl.NumberFormat("ru-RU",{style:"currency",currency,currencyDisplay:"narrowSymbol",maximumFractionDigits:0}).format(0).replace(/[\d\s .,-]/g,"").trim();
+  return symbol?`${amount} ${symbol}`:amount;
+}
+
 export const transactionBaseAmount = (tx: Transaction) => tx.baseAmount ?? tx.amount;
 
 export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&tx.recordStatus!=="cancelled").reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}

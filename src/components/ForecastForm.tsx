@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import { Account, Category, ForecastRepeat } from "@/lib/types";
+import { Account, Category, ExchangeRate, ForecastRepeat } from "@/lib/types";
+import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import {MobileSheet} from "@/components/MobileSheet";
 
@@ -12,6 +13,7 @@ type Props = {
     type: "income" | "expense";
     repeat: ForecastRepeat;
     amount: number;
+    currency?: string;
     accountId: string;
     categoryId?: string;
     startDate: string;
@@ -21,6 +23,8 @@ type Props = {
     subscriptionStatus?: "active";
     previousAmount?: number;
   }) => void;
+  baseCurrency: string;
+  rates: ExchangeRate[];
   onClose: () => void;
 };
 
@@ -34,10 +38,11 @@ const REPEATS: Array<{ value: ForecastRepeat; label: string }> = [
 export const repeatLabel = (repeat: ForecastRepeat) =>
   REPEATS.find(item => item.value === repeat)?.label ?? "Разово";
 
-export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props) {
+export function ForecastForm({ accounts, categories, onSubmit, baseCurrency, rates, onClose }: Props) {
   const [type, setType] = useState<"income" | "expense">("expense");
   const [repeat, setRepeat] = useState<ForecastRepeat>("once");
   const [amount, setAmount] = useState("");
+  const [currency,setCurrency]=useState(accounts[0]?.currency ?? baseCurrency);
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [categoryId, setCategoryId] = useState("");
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
@@ -46,7 +51,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
   const [showAdvanced,setShowAdvanced]=useState(false);
   const [hasEndDate,setHasEndDate]=useState(false);
   const [previousAmount,setPreviousAmount]=useState("");
-  const requestClose=useUnsavedForm(Boolean(amount||categoryId||comment||previousAmount||repeat!=="once"||type!=="expense"||hasEndDate),onClose);
+  const requestClose=useUnsavedForm(Boolean(amount||categoryId||comment||previousAmount||repeat!=="once"||type!=="expense"||hasEndDate||currency!==(accounts[0]?.currency??baseCurrency)),onClose);
 
   const filteredCategories = useMemo(
     () => categories.filter(category => category.type === type && !category.archived),
@@ -64,6 +69,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
       type,
       repeat,
       amount: numericAmount,
+      currency,
       accountId,
       categoryId: categoryId || filteredCategories[0]?.id,
       startDate,
@@ -77,6 +83,7 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
   }
 
   const formId="forecast-form";
+  const converted=amount&&Number(amount.replace(",","."))>0?convertCurrency(Number(amount.replace(",",".")),currency,baseCurrency,startDate,rates):undefined;
   return (
     <MobileSheet open title="Новый прогноз" onClose={requestClose} formId={formId} onSubmit={submit} className="forecast-form-sheet forecast-bottom-sheet" footer={<button className="primary" type="submit" form={formId} disabled={!amount || Number(amount.replace(",","."))<=0 || !accountId}>Сохранить прогноз</button>}>
 
@@ -99,9 +106,10 @@ export function ForecastForm({ accounts, categories, onSubmit, onClose }: Props)
           </select>
         </label>
 
-        <label>Сумма <span className="required-mark">Обязательно</span>
+        <div className="forecast-amount-currency"><label>Сумма <span className="required-mark">Обязательно</span>
           <input autoFocus inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0,00" />
-        </label>
+        </label><label>Валюта<select value={currency} onChange={event=>setCurrency(event.target.value)}>{SUPPORTED_CURRENCIES.map(value=><option value={value} key={value}>{value}</option>)}</select></label></div>
+        {amount&&currency!==baseCurrency&&<small className={converted===undefined?"forecast-rate-error":"forecast-conversion"}>{converted===undefined?`Не удалось получить курс ${currency}. Проверьте настройки курсов в разделе «Справочники».`:`≈ ${new Intl.NumberFormat("ru-RU",{style:"currency",currency:baseCurrency,maximumFractionDigits:2}).format(converted)} по текущему курсу`}</small>}
 
         <button className="forecast-advanced-toggle" type="button" onClick={()=>setShowAdvanced(value=>!value)}>{showAdvanced?"Скрыть дополнительные параметры":"Показать дополнительные параметры"} <span>{showAdvanced?"↑":"↓"}</span></button>
 

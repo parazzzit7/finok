@@ -5,6 +5,7 @@ import { emptyState, seedState } from "@/lib/seed";
 import { Account, AccountTerms, AccountTermsChange, AccountTermsPatch, AccountType, AccountTypeDefinition, AuditAction, Budget, CalendarSettings, CategorizationRule, Category, ChangeDigestPreferences, ChatDefaults, DashboardWidgetId, EventAccountingMode, ExchangeRate, FinanceState, UserFinancialEvent, FinancialGoal, FinancialProduct, FinancialProductEvent, FinancialScenario, Forecast, InvestmentAsset, NotificationPreferences, OperationDraft, ProductTermsChange, ProductTermsPatch, Scenario, Transaction } from "@/lib/types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "@/lib/ledger";
 import { rateToRub } from "@/lib/currency";
+import { forecastCharge } from "@/lib/forecastCurrency";
 import { BackupMode, createBackup, FinanceBackup, backupToState, mergeBackup, validateBackup } from "@/lib/backup";
 import { loadDeviceState, saveDeviceState } from "@/lib/deviceStorage";
 import { defaultCategoryColor, defaultCategoryIcon } from "@/lib/categoryAppearance";
@@ -438,7 +439,7 @@ export function useFinance() {
   const addForecast = (forecast: Omit<Forecast, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...forecast,id};return addAudit({...s,forecasts:[created,...s.forecasts]},"forecast",created.id,"create",undefined,created)});return id};
   const updateForecast = (id:string,patch:Partial<Omit<Forecast,"id">>) => setState(s=>{const previous=s.forecasts.find(item=>item.id===id);if(!previous)return s;const next={...previous,...patch,id};return addAudit({...s,forecasts:s.forecasts.map(item=>item.id===id?next:item)},"forecast",id,"update",previous,next,"Изменение прогноза")});
 
-  const resolveForecastOccurrence=(forecastId:string,occurrenceDate:string,action:"completed"|"skipped"|"postponed",actualAmount?:number,actualDate?:string)=>setState(s=>{const forecast=s.forecasts.find(item=>item.id===forecastId);const existing=forecast?.occurrenceActions?.find(item=>item.occurrenceDate===occurrenceDate);if(!forecast||(existing&&existing.action!=="postponed"))return s;let transactionId:string|undefined;let transactions=s.transactions;if(action==="completed"){const account=s.accounts.find(item=>item.id===forecast.accountId);if(!account)return s;transactionId=crypto.randomUUID();const amount=actualAmount??forecast.amount;const date=actualDate??existing?.actualDate??occurrenceDate;const exchangeRate=rateToRub(account.currency,date,s.exchangeRates)??1;const transaction=normalizeTransaction({id:transactionId,type:forecast.type,amount,baseAmount:amount*exchangeRate,accountId:forecast.accountId,categoryId:forecast.categoryId,date,title:forecast.comment,comment:"Создано из повторяющегося прогноза"},s.accounts);transactions=[transaction,...transactions]}
+  const resolveForecastOccurrence=(forecastId:string,occurrenceDate:string,action:"completed"|"skipped"|"postponed",actualAmount?:number,actualDate?:string)=>setState(s=>{const forecast=s.forecasts.find(item=>item.id===forecastId);const existing=forecast?.occurrenceActions?.find(item=>item.occurrenceDate===occurrenceDate);if(!forecast||(existing&&existing.action!=="postponed"))return s;let transactionId:string|undefined;let transactions=s.transactions;if(action==="completed"){const account=s.accounts.find(item=>item.id===forecast.accountId);if(!account)return s;const amount=actualAmount??forecast.amount;const date=actualDate??existing?.actualDate??occurrenceDate;const charge=forecastCharge(forecast,amount,account,date,s.exchangeRates,s.baseCurrency);if(!charge.ok)return s;transactionId=crypto.randomUUID();const transaction=normalizeTransaction({id:transactionId,type:forecast.type,amount:charge.accountAmount,baseAmount:charge.baseAmount,accountId:forecast.accountId,categoryId:forecast.categoryId,date,title:forecast.comment,comment:"Создано из повторяющегося прогноза",parts:[{id:`${transactionId}-part-1`,operationGroupId:transactionId,accountId:forecast.accountId,currency:account.currency,amount:charge.accountAmount,inputAmount:amount,inputCurrency:charge.currency,conversionRate:charge.sourceRate/charge.accountRate,exchangeRate:charge.accountRate,baseAmount:charge.baseAmount,direction:forecast.type==="income"?"in":"out"}]},s.accounts);transactions=[transaction,...transactions]}
     const decision={id:existing?.id??crypto.randomUUID(),occurrenceDate,action,actualAmount,actualDate:actualDate??existing?.actualDate,transactionId,createdAt:new Date().toISOString()};const next={...forecast,occurrenceActions:[...(forecast.occurrenceActions??[]).filter(item=>item.occurrenceDate!==occurrenceDate),decision]};return addAudit({...s,transactions,forecasts:s.forecasts.map(item=>item.id===forecastId?next:item)},"forecast",forecastId,"update",forecast,next,action==="completed"?"Создана фактическая операция":action==="postponed"?"Событие перенесено":"Событие пропущено")});
 
   const deleteForecast = (id: string) =>
@@ -458,8 +459,16 @@ export function useFinance() {
       const created={...product,id:productId,openingTransactionId:transactionId,events:[]};return addAudit({ ...s, products: [created, ...s.products], transactions: [transaction, ...s.transactions] },"product",productId,"create",undefined,created);
     });
 
-  const deleteProduct = (id: string, reason = "Отмена банковского продукта") =>
-    setState(s=>{const previous=s.products.find(p=>p.id===id);const next=previous?{...previous,archived:false,recordStatus:"cancelled" as const,cancellation:cancellationInfo(reason)}:undefined;return next?addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,"cancel",previous,next,reason):s});
+  // Delete is a reversible lifecycle step: history remains intact in the archive.
+  const deleteProduct = (id: string, reason = "Удалено пользователем") =>
+    setState(s=>{const previous=s.products.find(p=>p.id===id);const next=previous?{...previous,archived:true,archivedAt:new Date().toISOString(),recordStatus:"deleted" as const,cancellation:undefined}:undefined;return next?addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,"archive",previous,next,reason):s});
+
+  const permanentlyDeleteProduct=(id:string)=>{
+    const product=currentState.current.products.find(item=>item.id===id);
+    if(!product||product.recordStatus!=="deleted")return{ok:false as const,error:"Сначала переместите продукт в удалённые."};
+    setState(s=>{const previous=s.products.find(item=>item.id===id);if(!previous)return s;return addAudit({...s,products:s.products.filter(item=>item.id!==id)},"product",id,"delete",previous,undefined,"Окончательно удалено из архива; связанные операции и журнал сохранены")});
+    return{ok:true as const};
+  };
 
   const archiveProduct = (id: string, archived: boolean) =>
     setState(s=>{const previous=s.products.find(p=>p.id===id);const next=previous?{...previous,archived,recordStatus:archived?"archived" as const:"active" as const,archivedAt:archived?new Date().toISOString():undefined}:undefined;return next?addAudit({...s,products:s.products.map(p=>p.id===id?next:p)},"product",id,archived?"archive":"restore",previous,next):s});
@@ -712,6 +721,7 @@ export function useFinance() {
     setSubscriptionStatus,
     addProduct,
     deleteProduct,
+    permanentlyDeleteProduct,
     archiveProduct,
     addProductTermsChange,
     cancelFutureProductTermsChange,

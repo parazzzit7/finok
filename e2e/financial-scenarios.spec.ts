@@ -99,8 +99,8 @@ async function increasePersistedBalance(page:Page,accountId:string,delta:number)
 }
 
 async function openAssistant(page:Page){
-  await page.locator(".mobile-nav").getByRole("button",{name:"Помощник",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Ещё",exact:true}).first()).toBeVisible();
+  await page.locator(".mobile-nav").getByRole("button",{name:"Настройки",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Настройки",exact:true}).first()).toBeVisible();
   await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();
   await expect(page.getByRole("heading",{name:"Помощник",exact:true})).toBeVisible();
 }

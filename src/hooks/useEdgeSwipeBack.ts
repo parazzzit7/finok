@@ -8,7 +8,9 @@ type SwipeElement = HTMLElement;
 export function useEdgeSwipeBack(onBack:()=>void,enabled=true){
   const gesture=useRef<{pointerId:number;startX:number;startY:number;dragging:boolean}|null>(null);
   const onPointerDown=(event:ReactPointerEvent<SwipeElement>)=>{
-    if(!enabled||event.clientX>24||event.button!==0)return;
+    // Charts own horizontal/tap interaction. An edge gesture that starts inside a
+    // chart must never translate the full detail screen.
+    if(!enabled||event.clientX>24||event.button!==0||(event.target as HTMLElement).closest?.("[data-edge-swipe-ignore]"))return;
     gesture.current={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,dragging:false};
   };
   const onPointerMove=(event:ReactPointerEvent<SwipeElement>)=>{

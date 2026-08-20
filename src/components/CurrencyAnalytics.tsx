@@ -7,7 +7,7 @@ import { Account, Category, ExchangeRate, FinancialProduct, InvestmentAsset, Led
 import { convertCurrency, missingRates } from "@/lib/currency";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 import { accountBalanceFromLedger } from "@/lib/ledger";
-import { calculateProductValue } from "@/lib/productMath";
+import { calculateProductValue, isActiveProduct } from "@/lib/productMath";
 
 type Props = { accounts: Account[]; transactions: Transaction[]; categories: Category[]; products: FinancialProduct[]; portfolio: InvestmentAsset[]; ledgerEntries: LedgerEntry[]; balances: Record<string,number>; baseCurrency: string; rates: ExchangeRate[]; reserveAccountIds: string[]; visible: Set<string> };
 const COLORS=["#6d5dfc","#00a884","#f5a623","#e85d75","#3f8cff","#9b59b6"];
@@ -15,8 +15,8 @@ const COLORS=["#6d5dfc","#00a884","#f5a623","#e85d75","#3f8cff","#9b59b6"];
 export function CurrencyAnalytics(props:Props){
   const today=new Date().toISOString().slice(0,10); const missing=missingRates(props.accounts.map(a=>a.currency),props.baseCurrency,today,props.rates);
   const currentAccounts=props.accounts.map(a=>({account:a,value:convertCurrency(props.balances[a.id]??0,a.currency,props.baseCurrency,today,props.rates)??0}));
-  const deposits=props.products.filter(p=>p.type==="deposit"&&!p.archived).reduce((s,p)=>s+(convertCurrency(productValue(p,today),p.currency,props.baseCurrency,today,props.rates)??0),0);
-  const debts=props.products.filter(p=>p.type==="loan"&&!p.archived).reduce((s,p)=>s+(convertCurrency(productValue(p,today),p.currency,props.baseCurrency,today,props.rates)??0),0);
+  const deposits=props.products.filter(p=>p.type==="deposit"&&isActiveProduct(p)).reduce((s,p)=>s+(convertCurrency(productValue(p,today),p.currency,props.baseCurrency,today,props.rates)??0),0);
+  const debts=props.products.filter(p=>p.type==="loan"&&isActiveProduct(p)).reduce((s,p)=>s+(convertCurrency(productValue(p,today),p.currency,props.baseCurrency,today,props.rates)??0),0);
   const investments=props.portfolio.filter(a=>a.status==="open").reduce((s,a)=>s+(convertCurrency(a.purchaseAmount,a.currency,props.baseCurrency,today,props.rates)??0),0);
   const currencyData=Array.from(new Set(props.accounts.map(a=>a.currency))).map(currency=>{const nominal=props.accounts.filter(a=>a.currency===currency).reduce((s,a)=>s+(props.balances[a.id]??0),0);return{name:currency,nominal,value:convertCurrency(nominal,currency,props.baseCurrency,today,props.rates)??0}}).filter(x=>x.nominal);
   const structure=[{name:"Денежные счета",value:currentAccounts.reduce((s,x)=>s+x.value,0)},{name:"Вклады",value:deposits},{name:"Инвестиции",value:investments},{name:"Кредиты",value:-debts}].filter(x=>x.value);

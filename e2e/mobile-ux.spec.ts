@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-type PrimarySection="Сегодня"|"Операции"|"План"|"Деньги"|"Помощник";
+type PrimarySection="Сегодня"|"Операции"|"План"|"Деньги"|"Настройки";
 
 async function ready(page:Page){
   await page.goto("/");
@@ -11,12 +11,12 @@ async function ready(page:Page){
 
 async function section(page:Page,name:PrimarySection){
   await page.locator(".mobile-nav").getByRole("button",{name,exact:true}).click({force:true});
-  await expect(page.getByRole("heading",{name:name==="Помощник"?"Ещё":name,exact:true}).first()).toBeVisible();
+  await expect(page.getByRole("heading",{name,exact:true}).first()).toBeVisible();
   await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
 }
 
 async function openSettings(page:Page){
-  await section(page,"Помощник");
+  await section(page,"Настройки");
   await expect(page.getByRole("button",{name:/^Мои данные/})).toBeVisible();
 }
 
@@ -72,29 +72,33 @@ test.describe("daily mobile flows",()=>{
 
   test("переключает пять стабильных разделов и сохраняет новую IA",async({page})=>{
     await expect(page.locator(".mobile-nav > button")).toHaveCount(5);
-    for(const [name,heading] of [["Операции","Операции"],["План","План"],["Деньги","Деньги"],["Помощник","Ещё"],["Сегодня","Сегодня"]] as const){
+    await expect(page.locator(".mobile-nav > button > span")).toHaveText(["Сегодня","Деньги","План","Операции","Настройки"]);
+    for(const [name,heading] of [["Операции","Операции"],["План","План"],["Деньги","Деньги"],["Настройки","Настройки"],["Сегодня","Сегодня"]] as const){
       await section(page,name);await expect(page.getByRole("heading",{name:heading,exact:true}).first()).toBeVisible();
     }
     await expect(page.getByText("Демо-данные",{exact:true})).toBeVisible();
   });
 
+  test("в Плане нет подвкладки Бюджет",async({page})=>{
+    await section(page,"План");
+    await expect(page.locator(".plan-tabs").getByRole("button",{name:"Бюджет",exact:true})).toHaveCount(0);
+    await expect(page.locator(".plan-tabs").getByRole("button",{name:"Ближайшее",exact:true})).toBeVisible();
+    await expect(page.locator(".plan-tabs").getByRole("button",{name:"Подписки",exact:true})).toBeVisible();
+    await expect(page.locator(".plan-tabs").getByRole("button",{name:"Цели",exact:true})).toBeVisible();
+  });
+
   test("показывает быстрое добавление только в контексте операций",async({page})=>{
     const quickAdd=page.locator(".quick-add-accessory");
-    await expect(quickAdd).toBeVisible();
-    await quickAdd.click();
-    await expect(page.getByRole("heading",{name:"Добавить операцию"})).toBeVisible();
-    await expect(page.getByRole("heading",{name:"Основные действия"})).toBeVisible();
-    await expect(page.getByRole("heading",{name:"Умный ввод"})).toBeVisible();
-    for(const name of ["Добавить расход","Добавить доход","Перевод"] as const)await expect(page.getByRole("button",{name,exact:true})).toBeVisible();
-    await expect(page.getByText("Записать расход",{exact:true})).toHaveCount(0);
-    await expect(page.getByText("Записать доход",{exact:true})).toHaveCount(0);
-    await expect(page.getByText("Между своими счетами",{exact:true})).toHaveCount(0);
-    await expect(page.getByRole("button",{name:/Сканировать чек Сначала покажем результат для проверки/})).toBeVisible();
-    await expect(page.getByRole("button",{name:/Описать текстом Например: «кофе 350 рублей»/})).toBeVisible();
-    await page.getByRole("button",{name:"Закрыть",exact:true}).click();
-    await expect(page.getByRole("heading",{name:"Добавить операцию"})).toBeHidden();
+    await expect(quickAdd).toHaveCount(0);
     await section(page,"Операции");await expect(quickAdd).toBeVisible();
-    for(const name of ["План","Деньги","Помощник"] as const){await section(page,name);await expect(quickAdd).toHaveCount(0)}
+    await quickAdd.click();
+    await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Расход",exact:true})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Доход",exact:true})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Перевод",exact:true})).toBeVisible();
+    await page.getByRole("button",{name:"Закрыть форму"}).click();
+    await expect(page.getByRole("heading",{name:"Новая операция"})).toBeHidden();
+    for(const name of ["План","Деньги","Настройки"] as const){await section(page,name);await expect(quickAdd).toHaveCount(0)}
   });
 
   test("сохраняет старые URL через compatibility redirect",async({page})=>{
@@ -207,7 +211,7 @@ test.describe("daily mobile flows",()=>{
   });
 
   test("не допускает горизонтальный overflow во всех основных разделах",async({page})=>{
-    for(const name of ["Сегодня","Операции","План","Деньги","Помощник"] as const){await section(page,name);expect(await page.evaluate(()=>{const content=document.querySelector<HTMLElement>(".content");return Math.max(document.documentElement.scrollWidth-document.documentElement.clientWidth,(content?.scrollWidth??0)-(content?.clientWidth??0))}),`${name} overflow`).toBeLessThanOrEqual(1)}
+    for(const name of ["Сегодня","Операции","План","Деньги","Настройки"] as const){await section(page,name);expect(await page.evaluate(()=>{const content=document.querySelector<HTMLElement>(".content");return Math.max(document.documentElement.scrollWidth-document.documentElement.clientWidth,(content?.scrollWidth??0)-(content?.clientWidth??0))}),`${name} overflow`).toBeLessThanOrEqual(1)}
   });
 
   test("сохраняет scroll вкладок и освобождает место при клавиатуре",async({page})=>{
@@ -215,7 +219,7 @@ test.describe("daily mobile flows",()=>{
     const content=page.locator(".content");await content.evaluate(node=>node.scrollTo(0,Math.min(420,node.scrollHeight-node.clientHeight)));
     const saved=await content.evaluate(node=>node.scrollTop);expect(saved).toBeGreaterThan(20);
     await section(page,"Операции");await section(page,"Сегодня");await expect.poll(()=>content.evaluate(node=>node.scrollTop)).toBeGreaterThan(saved-2);
-    await section(page,"Помощник");await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();await page.getByRole("textbox",{name:"Опишите операцию…"}).focus();
+    await section(page,"Настройки");await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();await page.getByRole("textbox",{name:"Опишите операцию…"}).focus();
     await page.evaluate(()=>document.documentElement.classList.add("keyboard-open"));
     await expect(page.locator(".quick-add-accessory")).toHaveCount(0);
     const composer=await page.locator(".chat-input").boundingBox();expect(composer).not.toBeNull();expect((composer?.y??0)+(composer?.height??0)).toBeLessThanOrEqual(page.viewportSize()!.height+1);
@@ -237,6 +241,6 @@ test("снимает новую IA и ключевые формы",async({page},
 
 test("проверяет desktop 1440 без регрессии",async({page},testInfo)=>{
   test.skip(testInfo.project.name!=="desktop-1440","Desktop-only");await ready(page);await expect(page.locator(".desktop-nav")).toBeVisible();
-  for(const name of ["Операции","План","Деньги","Помощник","Сегодня"] as const)await page.locator(".desktop-nav").getByRole("button",{name}).click();
+  for(const name of ["Операции","План","Деньги","Настройки","Сегодня"] as const)await page.locator(".desktop-nav").getByRole("button",{name}).click();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);await page.screenshot({path:"artifacts/mobile-ux/after/desktop-1440.png",fullPage:true});
 });

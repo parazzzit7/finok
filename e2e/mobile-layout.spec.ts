@@ -11,9 +11,9 @@ async function ready(page:Page){
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
 }
 
-async function go(page:Page,name:"Сегодня"|"Операции"|"План"|"Деньги"|"Помощник"){
+async function go(page:Page,name:"Сегодня"|"Операции"|"План"|"Деньги"|"Настройки"){
   await page.locator(".mobile-nav").getByRole("button",{name,exact:true}).click();
-  await expect(page.getByRole("heading",{name:name==="Помощник"?"Ещё":name,exact:true}).first()).toBeVisible();
+  await expect(page.getByRole("heading",{name,exact:true}).first()).toBeVisible();
 }
 
 async function installTransactionDetailsFixture(page:Page){
@@ -53,13 +53,13 @@ test("нижняя навигация остаётся hit-target после п�
   const content=page.locator(".content");
   for(const direction of ["down","up","down"] as const){
     await content.evaluate((node,next)=>node.scrollTo(0,next==="down"?node.scrollHeight:0),direction);
-    for(const name of ["Операции","План","Деньги","Помощник","Сегодня"] as const){
+    for(const name of ["Операции","План","Деньги","Настройки","Сегодня"] as const){
       const button=page.locator(".mobile-nav").getByRole("button",{name,exact:true});
       const box=await button.boundingBox();expect(box).not.toBeNull();
       const hit=await page.evaluate(({x,y,label})=>{const target=document.elementFromPoint(x,y);return {label:(target?.closest("button")?.textContent??"").trim(),tag:target?.tagName??""}}, {x:(box?.x??0)+(box?.width??0)/2,y:(box?.y??0)+(box?.height??0)/2,label:name});
       expect(hit.label,`${name}: elementFromPoint=${hit.tag}`).toBe(name);
       await button.click();
-      await expect(page.getByRole("heading",{name:name==="Помощник"?"Ещё":name,exact:true}).first()).toBeVisible();
+      await expect(page.getByRole("heading",{name,exact:true}).first()).toBeVisible();
       await content.evaluate((node,next)=>node.scrollTo(0,next==="down"?node.scrollHeight:0),direction);
     }
   }
@@ -111,25 +111,27 @@ test("единый scroll lock удерживает вложенный overlay �
   await page.evaluate(()=>document.getElementById("nested-scroll-lock-test")?.remove());await expect(page.locator("body")).toHaveCSS("position","static");
 });
 
-test("длинные разделы Ещё имеют один scroll-body и не теряют нижний контент",async({page},testInfo)=>{
+test("длинные разделы Настройки используют scroll страницы и не теряют нижний контент",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильные полноэкранные разделы");
-  await go(page,"Помощник");
-  for(const section of ["Мои данные","Справочники","Внешний вид"] as const){
+  await go(page,"Настройки");
+  const content=page.locator(".content"),nav=page.locator(".sidebar");
+  for(const section of ["Мои данные","Счета","Внешний вид"] as const){
     await page.locator(".settings-section-list").getByRole("button",{name:new RegExp(`^${section}`)}).click();
     const screen=page.locator(".settings-section-screen").filter({has:page.getByRole("heading",{name:section,exact:true})});
-    const body=screen.locator(":scope > .settings-section-content");
-    await expect(body).toBeVisible();
-    const scrollOwners=await screen.evaluate(node=>[...node.querySelectorAll<HTMLElement>(".settings-section-content,.chat-messages")].filter(item=>getComputedStyle(item).overflowY==="auto"||getComputedStyle(item).overflowY==="scroll").length);
-    expect(scrollOwners).toBe(1);
-    for(const top of [0,1,0,1,0,1])await body.evaluate((node,to)=>node.scrollTo(0,to?node.scrollHeight:0),top);
-    const geometry=await body.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight,lastBottom:node.lastElementChild?.getBoundingClientRect().bottom??0,bodyBottom:node.getBoundingClientRect().bottom}));
-    expect(geometry.max).toBeGreaterThanOrEqual(0);expect(geometry.lastBottom).toBeLessThanOrEqual(geometry.bodyBottom+1);
+    await expect(screen).toBeVisible();
+    const scrollOwners=await page.evaluate(()=>[...document.querySelectorAll<HTMLElement>(".app-shell *")].filter(item=>["auto","scroll"].includes(getComputedStyle(item).overflowY)).map(item=>item.className));
+    expect(scrollOwners).toEqual(["content"]);
+    for(const top of [0,1,0,1,0,1])await content.evaluate((node,to)=>node.scrollTo(0,to?node.scrollHeight:0),top);
+    const target=section==="Мои данные"?screen.locator(".legacy-import"):section==="Счета"?screen.locator(".settings-archive"):screen.getByText("Валютный эффект",{exact:true}).locator("xpath=ancestor::label");
+    await expect(target).toBeVisible();
+    const geometry=await Promise.all([content.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight})),target.boundingBox(),nav.boundingBox()]);
+    expect(geometry[0].top).toBeGreaterThanOrEqual(geometry[0].max-1);expect(geometry[1]).not.toBeNull();expect(geometry[2]).not.toBeNull();expect((geometry[1]?.y??Infinity)+(geometry[1]?.height??0)).toBeLessThanOrEqual((geometry[2]?.y??-Infinity)-1);
     if(section==="Мои данные"){
-      await body.locator(".legacy-import > summary").click();
-      await body.evaluate(node=>node.scrollTo(0,node.scrollHeight));
-      await expect(body.locator(".legacy-import")).toBeVisible();
-      const importGeometry=await body.evaluate(node=>{const details=node.querySelector<HTMLElement>(".legacy-import")!,body=node.getBoundingClientRect();return {detailsBottom:details.getBoundingClientRect().bottom,bodyBottom:body.bottom}});
-      expect(importGeometry.detailsBottom).toBeLessThanOrEqual(importGeometry.bodyBottom+1);
+      const smartImport=screen.locator(".smart-import-panel"),fileButton=smartImport.getByRole("button",{name:"Выбрать файл",exact:true});
+      await content.evaluate(node=>node.scrollTo(0,0));
+      await expect(fileButton).toBeVisible();
+      const importGeometry=await Promise.all([smartImport.boundingBox(),fileButton.boundingBox()]);
+      expect(importGeometry[0]).not.toBeNull();expect(importGeometry[1]).not.toBeNull();expect((importGeometry[1]?.y??Infinity)+(importGeometry[1]?.height??0)).toBeLessThanOrEqual((importGeometry[0]?.y??-Infinity)+(importGeometry[0]?.height??0)+1);
     }
     await screen.getByRole("button",{name:"Назад"}).click();
     await expect(screen).toBeHidden();
@@ -154,6 +156,19 @@ test("drag sheet ограничен, различает направление �
   await expectOverlayReleased(page,0);
 });
 
+test("Сегодня переносит создание операции в карточку последних операций",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная карточка последних операций");
+  const recent=page.locator(".today-recent");
+  await expect(page.locator(".quick-add-accessory")).toHaveCount(0);
+  await expect(recent.getByRole("button",{name:"Добавить",exact:true})).toBeVisible();
+  await expect(recent.getByRole("button",{name:"Все",exact:true})).toBeVisible();
+  await recent.getByRole("button",{name:"Все",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Операции",exact:true})).toBeVisible();
+  await go(page,"Сегодня");
+  await recent.getByRole("button",{name:"Добавить",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Новая операция",exact:true})).toBeVisible();
+});
+
 test("активное поле и footer остаются внутри visual viewport клавиатуры",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная клавиатура");
   await openProduct(page);await page.locator(".form-disclosure summary").click();
@@ -167,28 +182,31 @@ test("активное поле и footer остаются внутри visual v
   await expect(page.locator("html")).not.toHaveClass(/keyboard-open/);await expect.poll(()=>body.evaluate((node,previous)=>node.scrollTop-Math.min(previous,node.scrollHeight-node.clientHeight),keyboardScroll)).toBe(0);expect(await body.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
 });
 
-test("форма операции сохраняет ширину, scroll и доступный footer во всех mobile viewport",async({page},testInfo)=>{
+test("форма операции из Сегодня сохраняет ширину и доступный footer",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная форма операции");
-  const initialScrollY=await page.evaluate(()=>window.scrollY);
-  await page.locator(".quick-add-accessory").click();await page.getByRole("button",{name:"Добавить расход",exact:true}).click();
-  const sheet=page.locator(".mobile-sheet").filter({has:page.getByRole("heading",{name:"Новая операция"})});
-  const body=sheet.locator(".sheet-body"),footer=sheet.locator(".sheet-footer"),save=footer.getByRole("button",{name:"Сохранить операцию"});
-  await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);await expectClickable(save,page);
-  const chipRows=sheet.locator(".scrollable-chip-row");
-  for(let index=0;index<await chipRows.count();index++)expect(await chipRows.nth(index).evaluate(node=>node.scrollWidth>=node.clientWidth)).toBe(true);
-  const bodyScroll=await body.evaluate(node=>node.scrollTop);
-  if(["iphone-390","iphone-393"].includes(testInfo.project.name))await page.screenshot({path:`artifacts/mobile-regression-2026-08-10/transaction-${testInfo.project.name}-chips-footer.png`,fullPage:false});
-  await sheet.locator(".transaction-advanced summary").click();
-  await expect.poll(()=>body.evaluate((node,before)=>node.scrollTop>=before,bodyScroll)).toBe(true);
-  const comment=page.getByLabel("Комментарий");await comment.fill("Очень длинный комментарий для проверки переноса и стабильной ширины мобильной формы операции без горизонтального переполнения");await comment.focus();
-  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:Math.max(180,window.innerHeight-160)});viewport.dispatchEvent(new Event("resize"))});
-  await expectFieldVisible(comment,body);await expectSheetLayout(page,sheet);await expectClickable(save,page);
-  if(["iphone-390","iphone-393","iphone-landscape"].includes(testInfo.project.name))await page.screenshot({path:`artifacts/mobile-regression-2026-08-10/transaction-${testInfo.project.name}-keyboard-accordion.png`,fullPage:false});
-  await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:window.innerHeight});viewport.dispatchEvent(new Event("resize"))});
-  await page.getByRole("button",{name:"Закрыть форму"}).click();
-  await expect(page.getByRole("heading",{name:"Сохранить как черновик?"})).toBeVisible();
-  await page.getByRole("button",{name:"Удалить",exact:true}).click();
-  await expectOverlayReleased(page,initialScrollY);
+  await page.locator(".today-recent").getByRole("button",{name:"Добавить",exact:true}).click();
+  const sheet=page.locator(".operation-sheet"),footer=sheet.locator(".sheet-footer");
+  await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
+  const widths=await sheet.evaluate(node=>({sheet:[node.scrollWidth,node.clientWidth],document:[document.documentElement.scrollWidth,document.documentElement.clientWidth]}));
+  expect(widths.sheet[0]).toBeLessThanOrEqual(widths.sheet[1]);expect(widths.document[0]).toBeLessThanOrEqual(widths.document[1]);
+  const footerBox=await footer.boundingBox();expect((footerBox?.y??Infinity)+(footerBox?.height??0)).toBeLessThanOrEqual(page.viewportSize()!.height+1);
+});
+
+test("форма операции показывает smart actions только для расхода и выбирает корректную дату wheel-пикером",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Расход и wheel-пикер на целевых viewport");
+  await page.locator(".today-recent").getByRole("button",{name:"Добавить",exact:true}).click();
+  const form=page.locator(".operation-sheet");
+  await expect(form.getByRole("button",{name:"Чек",exact:true})).toBeVisible();await expect(form.getByRole("button",{name:"Описать",exact:true})).toBeVisible();
+  await form.getByRole("button",{name:"Доход",exact:true}).click();await expect(form.getByRole("button",{name:"Чек",exact:true})).toHaveCount(0);await expect(form.getByRole("button",{name:"Описать",exact:true})).toHaveCount(0);
+  await form.getByRole("button",{name:"Перевод",exact:true}).click();await expect(form.getByRole("button",{name:"Чек",exact:true})).toHaveCount(0);await expect(form.getByRole("button",{name:"Описать",exact:true})).toHaveCount(0);
+  await form.getByRole("button",{name:"Расход",exact:true}).click();await expect(form.getByRole("button",{name:"Чек",exact:true})).toBeVisible();
+  await form.locator(".operation-date-trigger").click();
+  const picker=page.locator(".operation-date-sheet"),columns=picker.locator(".date-wheel-column");
+  await expect(picker).toBeVisible();await expect(columns).toHaveCount(3);await expect(picker.locator('input[type="date"]')).toHaveCount(0);await expect(page.locator("body")).toHaveCSS("position","fixed");expect(await columns.nth(0).evaluate(node=>getComputedStyle(node).scrollSnapType)).toBe("y mandatory");
+  const pickerBox=await picker.boundingBox();expect(pickerBox?.height).toBeLessThanOrEqual(440);
+  await columns.nth(0).getByRole("option",{name:"31",exact:true}).click();await columns.nth(2).getByRole("option",{name:"2025",exact:true}).click();await columns.nth(1).getByRole("option",{name:"февраля",exact:true}).click();
+  await expect(columns.nth(0).getByRole("option",{name:"28",exact:true})).toHaveAttribute("aria-selected","true");
+  await picker.getByRole("button",{name:"Готово",exact:true}).click();await expect(picker).toBeHidden();await expect(form.locator(".operation-date-trigger")).toContainText("28 февраля");
 });
 
 test("новый счёт использует один scroll-body и сохраняется из доступного footer",async({page},testInfo)=>{
@@ -222,7 +240,7 @@ test("типы счетов, custom type и смена типа сохраняю
   if(testInfo.project.name==="desktop-1440"){await page.getByRole("navigation",{name:"Основная навигация"}).getByRole("button",{name:"Деньги",exact:true}).click();await expect(page.getByRole("heading",{name:"Деньги",exact:true})).toBeVisible()}else await go(page,"Деньги");
   const opener=page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/});
   await opener.click();let sheet=page.locator(".account-form-sheet");await sheet.getByRole("radio",{name:"Другой тип",exact:true}).click();await expect(sheet.getByTestId("custom-type-picker")).toBeVisible();await sheet.getByRole("button",{name:"Создать новый тип"}).click();await sheet.getByLabel("Название типа").fill("Семейный тип");await sheet.getByLabel("Финансовая природа").selectOption("asset");await sheet.getByRole("button",{name:"Добавить тип"}).click();await expect(sheet.getByRole("radio",{name:"Семейный тип",exact:true})).toHaveAttribute("aria-checked","true");await sheet.getByLabel(/Название/).fill("E2E custom");await sheet.getByLabel("Начальный баланс").fill("10");await sheet.locator(".sheet-footer").getByRole("button",{name:"Создать счёт"}).click();await expect(page.getByText("E2E custom",{exact:true})).toBeVisible();
-  const card=page.locator("[data-account-id]",{hasText:"E2E custom"});const accountId=await card.getAttribute("data-account-id");expect(accountId).toBeTruthy();await card.click();await page.locator(".account-management > summary").click();await page.getByRole("button",{name:/Редактировать данные/}).click();sheet=page.locator(".account-form-sheet");await sheet.getByRole("radio",{name:"Кредитная карта",exact:true}).click();await expect(sheet.getByText("Что изменится",{exact:true})).toBeVisible();await expect(sheet.getByText("идентификатор счёта",{exact:true})).toBeVisible();if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/account-types-stage1-2026-08-10/iphone-393-type-change.png",fullPage:false});await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await page.getByRole("button",{name:"Назад"}).click();await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();const moved=page.locator(`[data-account-id="${accountId}"]`);await expect(moved).toContainText("E2E custom");expect(await moved.getAttribute("data-account-id")).toBe(accountId);await expectNoPageOverflow(page);
+  const card=page.locator("[data-account-id]",{hasText:"E2E custom"});const accountId=await card.getAttribute("data-account-id");expect(accountId).toBeTruthy();await card.click();await page.locator(".account-management > summary").click();await page.getByRole("button",{name:/Редактировать данные/}).click();sheet=page.locator(".account-form-sheet");await sheet.getByRole("radio",{name:"Кредитная карта",exact:true}).click();await expect(sheet.getByText("Что изменится",{exact:true})).toBeVisible();await expect(sheet.getByText("идентификатор счёта",{exact:true})).toBeVisible();if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/account-types-stage1-2026-08-10/iphone-393-type-change.png",fullPage:false});await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await page.getByRole("button",{name:"Назад"}).click();const moved=page.locator(`[data-account-id="${accountId}"]`);await expect(moved).toContainText("E2E custom");await expect(moved).toContainText("Кредитная карта");expect(await moved.getAttribute("data-account-id")).toBe(accountId);await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();await expect(page.locator(`[data-account-id="${accountId}"]`)).toHaveCount(0);await expectNoPageOverflow(page);
 });
 
 test("история условий счёта применяет прошлую дату и отменяет будущее изменение",async({page},testInfo)=>{
@@ -302,7 +320,7 @@ test("accordion изолирует импортные и технические 
 
 test("чат занимает visual viewport и composer прилегает к нижнему краю",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильный чат");
-  await go(page,"Помощник");await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();await expect(page.getByRole("heading",{name:"Помощник",exact:true})).toBeVisible();
+  await go(page,"Настройки");await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();await expect(page.getByRole("heading",{name:"Помощник",exact:true})).toBeVisible();
   const viewport=page.viewportSize()!;const screen=await page.locator(".assistant-screen").boundingBox();const panel=await page.locator(".assistant-screen .chat-panel").boundingBox();const composer=await page.locator(".chat-input").boundingBox();
   expect(screen?.x).toBe(0);expect(screen?.width).toBe(viewport.width);expect(screen?.height).toBe(viewport.height);expect(panel?.x).toBe(0);expect(panel?.width).toBe(viewport.width);expect((composer?.y??0)+(composer?.height??0)).toBeGreaterThanOrEqual(viewport.height-1);
   await expect(page.locator(".sidebar")).toHaveCSS("visibility","hidden");
@@ -311,6 +329,15 @@ test("чат занимает visual viewport и composer прилегает к 
   await page.getByRole("textbox",{name:"Опишите операцию…"}).focus();await page.evaluate(()=>{document.documentElement.style.setProperty("--visual-viewport-height","520px");document.documentElement.classList.add("keyboard-open")});
   await expect.poll(async()=>{const box=await page.locator(".chat-input").boundingBox();return Math.round((box?.y??0)+(box?.height??0))}).toBe(520);
   if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/mobile-ux/audit/after-chat-keyboard-393.png",fullPage:false});
+});
+
+test("чат изолирует header и подтверждает удаление прямо внутри bubble",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые размеры чата");
+  await go(page,"Настройки");await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();
+  const geometry=await page.evaluate(()=>{const content=document.querySelector<HTMLElement>(".content")!,header=document.querySelector<HTMLElement>(".assistant-screen .settings-screen-head")!,messages=document.querySelector<HTMLElement>(".assistant-screen .chat-messages")!;return{contentOverflow:getComputedStyle(content).overflowY,headerTouch:getComputedStyle(header).touchAction,messageOverflow:getComputedStyle(messages).overflowY}});
+  expect(geometry).toEqual({contentOverflow:"hidden",headerTouch:"none",messageOverflow:"auto"});
+  const input=page.getByRole("textbox",{name:"Опишите операцию…"});await input.fill("Тестовое сообщение для удаления");await input.press("Enter");
+  const bubble=page.locator(".chat-bubble.outgoing").last();await expect(bubble).toContainText("Тестовое сообщение для удаления");await bubble.getByRole("button",{name:"Удалить сообщение"}).click();await expect(bubble).toContainText("Хотите удалить?");await expect(bubble.getByRole("button",{name:"Да",exact:true})).toBeVisible();await bubble.getByRole("button",{name:"Нет",exact:true}).click();await expect(bubble).toContainText("Тестовое сообщение для удаления");await bubble.getByRole("button",{name:"Удалить сообщение"}).click();await bubble.getByRole("button",{name:"Да",exact:true}).click();await expect(page.locator(".chat-bubble.outgoing",{hasText:"Тестовое сообщение для удаления"})).toHaveCount(0);
 });
 
 test("desktop 1280 и 1440 сохраняют layout без переполнения",async({page},testInfo)=>{
@@ -327,5 +354,33 @@ test("кредитная карта получает versioned условия б
   test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Кредитные условия на целевых размерах");
   if(testInfo.project.name==="desktop-1440")await page.getByRole("navigation",{name:"Основная навигация"}).getByRole("button",{name:"Деньги",exact:true}).click();else await go(page,"Деньги");
   await page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/}).click();let sheet=page.locator(".account-form-sheet");await sheet.getByRole("radio",{name:"Кредитная карта",exact:true}).click();await sheet.getByLabel(/Название/).fill("E2E кредитная карта");await sheet.getByLabel("Начальный баланс").fill("-1000");await sheet.getByLabel("Кредитный лимит").fill("50000");await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);await sheet.locator(".sheet-footer").getByRole("button",{name:"Создать счёт"}).click();
-  await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();await page.getByText("E2E кредитная карта",{exact:true}).click();await page.locator(".account-management > summary").click();await page.getByRole("button",{name:/Редактировать условия/}).click();sheet=page.locator(".account-terms-sheet");await sheet.getByText("Условия кредитной карты",{exact:false}).first().click();await sheet.getByLabel("Кредитный лимит").last().fill("60000");await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await expect(page.getByText("Доступный лимит",{exact:true})).toBeVisible();await expectNoPageOverflow(page);if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/credit-products-stage3-2026-08-11/iphone-393-credit-card.png",fullPage:false});
+  await expect(page.getByText("E2E кредитная карта",{exact:true})).toBeVisible();await expect(page.getByText("Кредитная карта · RUB",{exact:true})).toBeVisible();await page.getByText("E2E кредитная карта",{exact:true}).click();await page.locator(".account-management > summary").click();await page.getByRole("button",{name:/Редактировать условия/}).click();sheet=page.locator(".account-terms-sheet");await sheet.getByText("Условия кредитной карты",{exact:false}).first().click();await sheet.getByLabel("Кредитный лимит").last().fill("60000");await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await expect(page.getByText("Доступный лимит",{exact:true})).toBeVisible();await expectNoPageOverflow(page);if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/credit-products-stage3-2026-08-11/iphone-393-credit-card.png",fullPage:false});
+});
+
+test("долги показывают компактный список Loan-продуктов, а credit account остаётся в счетах",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Целевые размеры долгов");
+  const fixture={...seedState,accounts:[...seedState.accounts,{id:"credit-card",name:"Кредитка Сбер",type:"credit_card" as const,baseKind:"credit_card" as const,currency:"RUB",initialBalance:-24000,icon:"💳"}],products:[{id:"loan-detail",type:"loan" as const,name:"Кредит наличными",principal:500000,currency:"RUB",annualRate:15,interestFrequency:"monthly" as const,capitalization:"simple" as const,startDate:"2024-08-20",endDate:"2044-08-31",accountId:"card",events:[{id:"loan-payment",type:"loan_payment" as const,amount:210000,principalAmount:184708,interestAmount:25292,date:"2026-08-01",accountId:"card"}]}]};
+  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);
+  await page.reload();await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
+  if(testInfo.project.name==="desktop-1440")await page.getByRole("navigation",{name:"Основная навигация"}).getByRole("button",{name:"Деньги",exact:true}).click();else await go(page,"Деньги");
+  const creditCard=page.locator("[data-account-id='credit-card']");await expect(creditCard).toContainText("Кредитка Сбер");await expect(creditCard).toContainText("Кредитная карта · RUB");
+  await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();await expect(page.getByText("Кредитные счета",{exact:true})).toHaveCount(0);await expect(page.locator("[data-account-id='credit-card']")).toHaveCount(0);await expect(page.locator(".debt-summary")).toBeVisible();await expect(page.getByRole("heading",{name:"Общий график погашения",exact:true})).toBeVisible();
+  const row=page.locator(".loan-product-row",{hasText:"Кредит наличными"});await expect(row).toContainText("315 292");await expect(row.getByRole("button")).toHaveCount(0);await expect(page.getByRole("button",{name:"Внести платёж",exact:true})).toHaveCount(0);await row.click();
+  await expect(page.getByRole("heading",{name:/Кредит наличными/})).toBeVisible();await expect(page.getByText("Осталось выплатить",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Внести платёж",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Погасить досрочно",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Начислить проценты",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Редактировать",exact:true})).toBeVisible();
+  const detail=page.locator(".loan-detail-screen"),chart=detail.locator(".product-chart");await chart.dispatchEvent("pointerdown",{pointerId:7,clientX:12,clientY:300,button:0,pointerType:"touch"});await chart.dispatchEvent("pointermove",{pointerId:7,clientX:160,clientY:300,pointerType:"touch"});await expect(detail).not.toHaveClass(/is-edge-swiping/);await chart.dispatchEvent("pointerup",{pointerId:7,clientX:160,clientY:300,pointerType:"touch"});await expectNoPageOverflow(page);
+});
+
+test("вклады используют компактный список и открывают detail-view",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые размеры вкладов");
+  const fixture={...seedState,products:[{id:"deposit-detail",type:"deposit" as const,name:"Сбер Вклад",principal:50000,currency:"RUB",annualRate:12,interestFrequency:"monthly" as const,capitalization:"simple" as const,startDate:"2026-01-01",endDate:"2027-07-27",accountId:"card",events:[{id:"deposit-interest",type:"deposit_interest" as const,amount:2350,principalAmount:0,interestAmount:2350,date:"2026-08-01"}]}]};
+  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);await page.reload();await go(page,"Деньги");await page.locator(".money-tabs").getByRole("button",{name:"Вклады",exact:true}).click();
+  await expect(page.locator(".product-card")).toHaveCount(0);await expect(page.getByText("Счета-вклады",{exact:true})).toHaveCount(0);await expect(page.getByText("Импортированные как счета",{exact:false})).toHaveCount(0);await expect(page.locator(".deposit-summary")).toBeVisible();await expect(page.locator(".deposit-summary")).toContainText("Вклады");await expect(page.locator(".deposit-summary")).toContainText("Общая сумма");await expect(page.locator(".deposit-summary")).toContainText("Начислено");await expect(page.getByRole("heading",{name:"Общий рост вкладов",exact:true})).toBeVisible();const row=page.locator(".loan-product-row",{hasText:"Сбер Вклад"});await expect(row).toBeVisible();await row.click();await expect(page.getByText("Сумма сейчас",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Пополнить",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Начислить проценты",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Редактировать",exact:true})).toBeVisible();await expectNoPageOverflow(page);
+});
+
+test("большие суммы долгов остаются в summary, а удалённый кредит уходит в архив",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые iPhone viewport");
+  const fixture={...seedState,products:[{id:"loan-huge",type:"loan" as const,name:"Очень большой кредит",principal:99_999_999_999_999,currency:"RUB",annualRate:12,interestFrequency:"monthly" as const,capitalization:"simple" as const,startDate:"2026-01-01",endDate:"2046-01-01",accountId:"card",events:[]}]};
+  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);await page.reload();await go(page,"Деньги");await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();
+  const summary=page.locator(".debt-summary"),value=summary.locator(".summary-value").first();await expect(value).toHaveAttribute("title",/99[  ]999[  ]999/);await expect(value).toContainText(/трлн/);await expectNoPageOverflow(page);await expect(page.getByRole("heading",{name:"Общий график погашения",exact:true})).toBeVisible();
+  const row=page.locator(".loan-product-row",{hasText:"Очень большой кредит"});await row.click();page.once("dialog",dialog=>dialog.accept("Тестовое удаление"));await page.locator(".account-management > summary").click();const deleteButton=page.getByRole("button",{name:"Удалить кредит",exact:true});await deleteButton.scrollIntoViewIfNeeded();await deleteButton.click();await expect(page.locator(".loan-product-row",{hasText:"Очень большой кредит"})).toHaveCount(0);await page.locator(".money-tabs").getByRole("button",{name:"Архив",exact:true}).click();const archived=page.locator(".archive-row",{hasText:"Очень большой кредит"});await expect(archived).toContainText("Удалён");await archived.getByRole("button",{name:"Удалить из архива",exact:true}).click();await expect(archived).toContainText("Точно удалить из архива?");await archived.getByRole("button",{name:"Нет",exact:true}).click();await expect(archived.getByRole("button",{name:"Удалить из архива",exact:true})).toBeVisible();await expectNoPageOverflow(page);
 });

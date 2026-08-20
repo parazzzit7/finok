@@ -168,8 +168,8 @@ export type InterestFrequency = "daily" | "monthly" | "yearly";
 export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
-export type FinancialRecordStatus = "active" | "cancelled" | "archived" | "refunded";
-export type ChatMessage = { id:string;author:"user"|"system";text:string;status?:"success"|"error";createdAt?:string };
+export type FinancialRecordStatus = "active" | "cancelled" | "archived" | "deleted" | "refunded";
+export type ChatMessage = { id:string;author:"user"|"system";text:string;status?:"success"|"error";createdAt?:string;kind?:"text"|"voice"|"scenario"|"operation"|"system";voice?:{durationSeconds:number;transcript?:string;audioUrl?:string} };
 export type CancellationInfo = { id: string; cancelledAt: string; effectiveDate: string; reason: string };
 export type RefundInfo = { id:string; refundedAt:string; effectiveDate:string; amount:number; reason:string };
 export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies" | "netWorth" | "currencyAllocation" | "capitalStructure" | "runway" | "currencyEffect";
@@ -478,6 +478,8 @@ export type Forecast = {
   type: "income" | "expense";
   repeat: ForecastRepeat;
   amount: number;
+  /** Original amount currency. Missing only on legacy forecasts, where account currency is used. */
+  currency?: string;
   accountId: string;
   categoryId?: string;
   startDate: string;
@@ -538,7 +540,7 @@ export type ProductTermsChange = {
 
 export type FinancialProductEvent = {
   id: string;
-  type: "deposit_contribution" | "deposit_interest" | "loan_payment" | "early_repayment";
+  type: "deposit_contribution" | "deposit_interest" | "loan_payment" | "early_repayment" | "loan_interest";
   amount: number;
   principalAmount: number;
   interestAmount: number;
@@ -714,7 +716,7 @@ export type ImportBatchRecord = {
   diff?: { newOperations:number; duplicates:number; changedSnapshots:number; newAccounts:number; missingReferences:number; adjustments:number; newCategories:number };
 };
 
-export type AuditAction = "create" | "update" | "archive" | "restore" | "cancel" | "refund" | "import";
+export type AuditAction = "create" | "update" | "archive" | "restore" | "delete" | "cancel" | "refund" | "import";
 export type AuditEvent = {
   id: string;
   entityType: string;
