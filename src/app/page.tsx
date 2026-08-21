@@ -112,6 +112,7 @@ export default function Home() {
   const [overviewSectionId,setOverviewSectionId]=useState("main");
   const [todayAnalyticsOpen,setTodayAnalyticsOpen]=useState(false);
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
+  const [showOperationDrafts, setShowOperationDrafts] = useState(false);
   const [transactionSearch, setTransactionSearch] = useState("");
   const [tab, setTabState] = useState<PrimaryTab>("today");
   const contentRef=useRef<HTMLElement>(null);
@@ -376,7 +377,6 @@ export default function Home() {
 
         {tab === "operations" && (
           <>
-            <OperationDrafts drafts={finance.state.operationDrafts??[]} accounts={finance.state.accounts} categories={finance.state.categories} transactions={finance.state.transactions} baseCurrency={finance.state.baseCurrency} reminderDays={finance.state.draftReminderDays??1} onUpdate={finance.updateOperationDraft} onDiscard={finance.discardOperationDraft} onConvert={finance.convertOperationDraft} onMerge={finance.mergeOperationDrafts} onReminder={finance.setDraftReminderDays}/>
             <div className="transaction-tools">
               <label className="transaction-search"><Search size={18}/><input type="search" value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="Поиск по названию, счёту или категории" aria-label="Поиск операций"/>{transactionSearch&&<button type="button" aria-label="Очистить поиск" onClick={()=>setTransactionSearch("")}><X size={16}/></button>}</label>
               <button
@@ -454,6 +454,8 @@ export default function Home() {
               finance={finance}
               transactions={filteredTransactions}
               accountContextId={transactionAccountId}
+              draftCount={draftAttentionCount}
+              onOpenDrafts={() => setShowOperationDrafts(true)}
               onOpen={(id, accountId) => {
                 void accountId;
                 setEditingTransactionId(id);
@@ -469,6 +471,8 @@ export default function Home() {
         )}
 
       </section>
+
+      <OperationDrafts open={showOperationDrafts} onClose={()=>setShowOperationDrafts(false)} drafts={finance.state.operationDrafts??[]} accounts={finance.state.accounts} categories={finance.state.categories} transactions={finance.state.transactions} baseCurrency={finance.state.baseCurrency} reminderDays={finance.state.draftReminderDays??1} onUpdate={finance.updateOperationDraft} onDiscard={finance.discardOperationDraft} onConvert={finance.convertOperationDraft} onMerge={finance.mergeOperationDrafts} onReminder={finance.setDraftReminderDays}/>
 
       {canQuickAddOperation&&<button className="quick-add-accessory" onClick={openQuickExpense} aria-haspopup="dialog"><Plus size={19}/> Добавить</button>}
 
@@ -792,14 +796,13 @@ function AccountDetail({account,balance,transactions,reconciliations,auditEvents
   const accountType=ACCOUNT_TYPES.find(type=>type.value===account.type);
   const edgeSwipe=useEdgeSwipeBack(onBack);
   const recent=[...transactions].sort((left,right)=>right.date.localeCompare(left.date)||right.id.localeCompare(left.id)).slice(0,recentOperationsLimit);
-  const recentScrollable=recentOperationsLimit>5;
   const supportsTerms=Boolean(account.baseTerms||account.termsChanges?.length||["credit_card","loan","installment","savings","deposit"].includes(account.baseKind??""));
   return <div className="account-detail-screen edge-swipe-surface" {...edgeSwipe}>
     <header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{account.icon} {account.name}</h2><small>{accountType?.label??"Счёт"} · {account.currency}</small></div><label className="account-archive-toggle"><span>{account.archived?"В архиве":"Архив"}</span><input type="checkbox" checked={Boolean(account.archived)} onChange={event=>onArchive(event.target.checked)}/><i aria-hidden="true"/></label></header>
     <section className="account-detail-balance"><span>Текущий баланс</span><strong>{formatMoney(balance,account.currency)}</strong><small>Начальный баланс {formatMoney(account.initialBalance,account.currency)}</small></section>
     <div className="account-daily-actions"><button onClick={()=>onQuickTransaction("income")}>＋ Доход</button><button onClick={()=>onQuickTransaction("expense")}>− Расход</button><button onClick={()=>onQuickTransaction("transfer")}>⇄ Перевод</button></div>
     <section className="panel account-action-list"><button onClick={onEdit}><span><b>Редактировать данные</b><small>Название, тип, валюта, иконка и пользовательские поля</small></span><ChevronRight size={18}/></button>{supportsTerms&&<button onClick={onEditTerms}><span><b>Редактировать условия</b><small>Изменения с выбранной даты без переписывания истории</small></span><ChevronRight size={18}/></button>}<button onClick={onReconcile}><span><b>Сверить баланс</b><small>Сравнить расчётный остаток с фактическим</small></span><ChevronRight size={18}/></button></section>
-    {recentOperationsLimit>0&&<section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>{recentOperationsLimit===1?"Одно последнее движение":`Последние ${recentOperationsLimit} движений`}</small></div></div><div className={`account-recent-transactions ${recentScrollable?"scrollable":""}`}>{recent.map(transaction=><button type="button" key={transaction.id} onClick={()=>onOpenTransaction(transaction.id)}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><span><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}{transaction.recordStatus==="archived"?" · В архиве":""}</small></span><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></button>)}{!recent.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section>}
+    {recentOperationsLimit>0&&<section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>{recentOperationsLimit===1?"Одно последнее движение":`Последние ${recentOperationsLimit} движений`}</small></div></div><div className="account-recent-transactions">{recent.map(transaction=><button type="button" key={transaction.id} onClick={()=>onOpenTransaction(transaction.id)}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><span><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}{transaction.recordStatus==="archived"?" · В архиве":""}</small></span><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></button>)}{!recent.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section>}
     <AuditHistory events={auditEvents}/>
     <AccountTermsHistory account={account} onEdit={onEditFutureTerms} onCancel={onCancelTerms}/>
     <ReconciliationHistory account={account} reconciliations={reconciliations}/>
@@ -1720,7 +1723,7 @@ function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: Ret
         <ChatTimeline messages={messages} pendingOperation={Boolean(pendingOperation)} onDelete={finance.deleteChatMessage} onConfirm={()=>respondFromBubble("подтверждаю")} onCancel={()=>respondFromBubble("отмена")}/>
         {activeScenario&&<div className="chat-scenario-message"><span>Сценарий</span><FinancialScenarioCard scenario={activeScenario} onSave={()=>{const saved=finance.saveFinancialScenario(activeScenario);setActiveScenario(saved)}} onUpdate={updateActiveScenario} onRecalculate={recalculateActiveScenario} onCreateProduct={canCreateScenarioLoan?()=>onCreateLoanFromScenario?.(activeScenario):undefined}/></div>}
       </div>
-      {pendingOperation&&pendingOperation.status==="collecting_fields"&&<div className="chat-draft-action"><span>Можно продолжить здесь или вернуться к операции позже.</span><button type="button" className="small-button" onClick={()=>{finance.saveOperationDraft(draftFromPendingOperation(pendingOperation,pendingDraftSource,pendingOperation.fields.comment));setPendingOperation(null);setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"success",text:"Черновик сохранён в разделе «Требует уточнения» и не влияет на баланс."}])}}>Сохранить как черновик</button></div>}
+      {pendingOperation&&pendingOperation.status==="collecting_fields"&&<div className="chat-draft-action"><span>Можно продолжить здесь или вернуться к операции позже.</span><button type="button" className="small-button" onClick={()=>{finance.saveOperationDraft(draftFromPendingOperation(pendingOperation,pendingDraftSource,pendingOperation.fields.comment));setPendingOperation(null);setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"success",text:"Черновик сохранён в разделе «Операции → Черновик» и не влияет на баланс."}])}}>Сохранить как черновик</button></div>}
       {pendingBatch.length>0&&<div className="chat-batch"><div className="panel-title"><div><h2>Распознанные операции</h2><small>Нажмите на поле, чтобы исправить его до сохранения</small></div><span>{pendingBatch.length}</span></div>{pendingBatch.map((item,index)=>{const fields=item.operation.fields;const account=finance.state.accounts.find(value=>value.id===fields.accountId);const category=finance.state.categories.find(value=>value.id===fields.categoryId);const confidenceValues=Object.values(item.confidence);const confidence=confidenceValues.length?Math.round(confidenceValues.reduce((sum,value)=>sum+value,0)/confidenceValues.length*100):50;return <div className="chat-operation-preview" key={item.operation.id}><div><strong>{index+1}. {chatOperationLabel(item.operation)}</strong><small>Уверенность {confidence}%</small></div><button onClick={()=>editBatchField(index,"amount",fields.amount??fields.totalAmount,pendingBatch,setPendingBatch)}>Сумма: {fields.amount??fields.totalAmount??"?"}</button><button onClick={()=>editBatchField(index,"operationDate",fields.operationDate,pendingBatch,setPendingBatch)}>Дата: {fields.operationDate??"?"}</button><button onClick={()=>editBatchChoice(index,"accountId",finance.state.accounts,pendingBatch,setPendingBatch)}>Счёт: {account?.name??"?"}</button><button onClick={()=>editBatchChoice(index,"categoryId",finance.state.categories.filter(value=>!value.archived),pendingBatch,setPendingBatch,(source,id)=>finance.learnCategoryMapping(source,id,"chat"))}>Категория: {category?.name??"?"}</button><small>{item.operation.missingFields.length?`Не хватает: ${formatMissingFields(item.operation.missingFields)}`:"Готово к сохранению"}</small></div>})}<div className="form-actions"><button className="small-button" onClick={()=>setPendingBatch([])}>Отмена</button><button className="primary-button" onClick={()=>{const results=pendingBatch.map(item=>commitPendingOperation(item.operation,{addTransaction:finance.addTransaction,addInvestmentAsset:finance.addInvestmentAsset,sellInvestmentAsset:finance.sellInvestmentAsset}));const successful=results.filter(item=>item.ok).length;setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:successful===results.length?"success":"error",text:`Сохранено операций: ${successful} из ${results.length}.`}]);setPendingBatch([])}}>Создать фактические операции</button></div></div>}
       <form className="chat-input" onSubmit={submit}>
         <input ref={messageInputRef}
@@ -2487,13 +2490,17 @@ function Transactions({
   compact = false,
   transactions: providedTransactions,
   accountContextId = "all",
-  onOpen
+  onOpen,
+  draftCount = 0,
+  onOpenDrafts
 }: {
   finance: ReturnType<typeof useFinance>;
   compact?: boolean;
   transactions?: Transaction[];
   accountContextId?: string;
   onOpen?: (id: string, accountId?: string) => void;
+  draftCount?: number;
+  onOpenDrafts?: () => void;
 }) {
   // Archive is still part of the user-facing ledger. Its effect is excluded by
   // analytics selectors, not by silently hiding the historical record.
@@ -2504,7 +2511,7 @@ function Transactions({
     <section className="panel transactions-panel">
       <div className="panel-title">
         <h2>{compact ? "Последние операции" : "Все операции"}</h2>
-        <span>{transactions.length}</span>
+        <div className="transactions-title-actions">{!compact&&onOpenDrafts&&<button type="button" className="drafts-link" onClick={onOpenDrafts}>Черновик{draftCount>0&&<b>{draftCount}</b>}</button>}<span>{transactions.length}</span></div>
       </div>
       <div className="transactions">
         {transactions.map(tx => {
