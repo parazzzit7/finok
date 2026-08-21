@@ -7,6 +7,7 @@ import { EXCHANGES } from "@/lib/quotes";
 import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import {MobileSheet} from "@/components/MobileSheet";
+import {FinokDateField} from "@/components/FinokDateWheelPicker";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -216,7 +217,7 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
         </div>
 
         <label>Дата покупки
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+          <FinokDateField value={date} onChange={setDate} label="Дата покупки" />
         </label>
 
         <label>Комментарий

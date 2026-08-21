@@ -5,6 +5,7 @@ import { Account, Category, ExchangeRate, ForecastRepeat } from "@/lib/types";
 import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import {MobileSheet} from "@/components/MobileSheet";
+import {FinokDateField} from "@/components/FinokDateWheelPicker";
 
 type Props = {
   accounts: Account[];
@@ -126,9 +127,9 @@ export function ForecastForm({ accounts, categories, onSubmit, baseCurrency, rat
             </select>
           </label>
           <label>Дата старта
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
+            <FinokDateField value={startDate} onChange={setStartDate} label="Дата начала" />
           </label>
-          {repeat!=="once"&&<fieldset className="forecast-end-choice"><legend>Повторять до</legend><label><input type="radio" checked={!hasEndDate} onChange={()=>setHasEndDate(false)}/>Бессрочно</label><label><input type="radio" checked={hasEndDate} onChange={()=>setHasEndDate(true)}/>До даты</label>{hasEndDate&&<input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}/>}</fieldset>}
+          {repeat!=="once"&&<fieldset className="forecast-end-choice"><legend>Повторять до</legend><label><input type="radio" checked={!hasEndDate} onChange={()=>setHasEndDate(false)}/>Бессрочно</label><label><input type="radio" checked={hasEndDate} onChange={()=>setHasEndDate(true)}/>До даты</label>{hasEndDate&&<FinokDateField value={endDate} onChange={setEndDate} label="Дата окончания" />}</fieldset>}
 
         <label>Комментарий
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />

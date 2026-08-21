@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { Account, InvestmentAsset } from "@/lib/types";
 import { convertViaRub, formatMoney } from "@/lib/money";
 import {MobileSheet} from "@/components/MobileSheet";
+import {FinokDateField} from "@/components/FinokDateWheelPicker";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -126,7 +127,7 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
             </select>
           </label>
           <label>Дата продажи
-            <input type="date" value={saleDate} onChange={e => setSaleDate(e.target.value)} />
+            <FinokDateField value={saleDate} onChange={setSaleDate} label="Дата продажи" />
           </label>
         </div>
 

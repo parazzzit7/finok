@@ -4,6 +4,7 @@ import { FormEvent, useId, useRef, useState } from "react";
 import { Account, FinancialProductType, InterestCapitalization, InterestFrequency } from "@/lib/types";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import { BottomSheet } from "@/components/BottomSheet";
+import {FinokDateField} from "@/components/FinokDateWheelPicker";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -127,7 +128,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
             <input inputMode="decimal" required value={annualRate} onChange={e => setAnnualRate(e.target.value)} placeholder="Например, 12,5" />
           </label>
           <label>Дата начала
-            <input type="date" required value={startDate} onChange={e => setStartDate(e.target.value)} />
+            <FinokDateField value={startDate} onChange={setStartDate} label="Дата начала" />
           </label>
         </div>
 
@@ -145,7 +146,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
             </select>
           </label>
           <label>Дата окончания
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
+            <FinokDateField value={endDate} onChange={setEndDate} label="Дата окончания" />
           </label>
           <label>Комментарий
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />

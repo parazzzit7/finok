@@ -1,0 +1,35 @@
+"use client";
+
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
+import {CalendarDays} from "lucide-react";
+import {MobileSheet} from "@/components/MobileSheet";
+
+const MONTHS=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+const ROW=40;
+type Parts={day:number;month:number;year:number};
+type Option={value:number;label:string};
+export type FinokDateWheelPickerProps={open:boolean;value:string;onConfirm:(value:string)=>void;onCancel:()=>void;title?:string;minDate?:string;maxDate?:string;enableFeedback?:boolean};
+
+/** Shared date-only picker. ISO strings are parsed and formatted locally, never through UTC Date conversion. */
+export function FinokDateWheelPicker({open,value,onConfirm,onCancel,title="Выберите дату",minDate,maxDate,enableFeedback=true}:FinokDateWheelPickerProps){
+  const [draft,setDraft]=useState<Parts>(()=>parse(value));const audio=useRef<AudioContext|null>(null);const lastFeedback=useRef("");
+  useEffect(()=>{if(open)setDraft(clamp(parse(value),minDate,maxDate))},[open,value,minDate,maxDate]);
+  useEffect(()=>()=>{void audio.current?.close()},[]);
+  const activate=useCallback(()=>{if(!enableFeedback||audio.current||typeof AudioContext==="undefined")return;try{audio.current=new AudioContext();void audio.current.resume()}catch{}},[enableFeedback]);
+  const feedback=useCallback((key:string)=>{if(!enableFeedback||lastFeedback.current===key)return;lastFeedback.current=key;try{navigator.vibrate?.(4)}catch{}const ctx=audio.current;if(!ctx||ctx.state!=="running")return;const osc=ctx.createOscillator(),gain=ctx.createGain(),now=ctx.currentTime;osc.type="sine";osc.frequency.setValueAtTime(520,now);gain.gain.setValueAtTime(.01,now);gain.gain.exponentialRampToValueAtTime(.0001,now+.025);osc.connect(gain).connect(ctx.destination);osc.start(now);osc.stop(now+.03)},[enableFeedback]);
+  const days=useMemo(()=>range(1,daysInMonth(draft.year,draft.month)).map(value=>({value,label:String(value)})),[draft.year,draft.month]);
+  const years=useMemo(()=>{const min=yearOf(minDate,1900),max=yearOf(maxDate,2100);return range(min,max).map(value=>({value,label:String(value)}))},[minDate,maxDate]);
+  const update=(patch:Partial<Parts>)=>setDraft(current=>clamp({...current,...patch,day:Math.min(patch.day??current.day,daysInMonth(patch.year??current.year,patch.month??current.month))},minDate,maxDate));
+  return <MobileSheet open={open} title={title} onClose={onCancel} draggable={false} initialFocus="sheet" className="finok-date-wheel-sheet" footer={<div className="date-wheel-actions"><button type="button" onClick={onCancel}>Отмена</button><button type="button" className="primary" onClick={()=>onConfirm(format(draft))}>Готово</button></div>}><div className="date-wheel-picker" aria-label="Выбор даты"><Wheel label="День" options={days} value={draft.day} onActivate={activate} onChange={day=>update({day})} onFeedback={value=>feedback(`day:${value}`)}/><Wheel label="Месяц" options={MONTHS.map((label,index)=>({value:index+1,label}))} value={draft.month} onActivate={activate} onChange={month=>update({month})} onFeedback={value=>feedback(`month:${value}`)}/><Wheel label="Год" options={years} value={draft.year} onActivate={activate} onChange={year=>update({year})} onFeedback={value=>feedback(`year:${value}`)}/></div></MobileSheet>;
+}
+
+export function FinokDateField({value,onChange,label="Дата",title,minDate,maxDate,disabled=false,className=""}:{value:string;onChange:(value:string)=>void;label?:string;title?:string;minDate?:string;maxDate?:string;disabled?:boolean;className?:string}){const [open,setOpen]=useState(false);return <><button type="button" className={`finok-date-field ${className}`} disabled={disabled} onClick={()=>setOpen(true)} aria-label={label}><CalendarDays size={17}/><span>{dateLabel(value)}</span></button><FinokDateWheelPicker open={open} value={value} title={title??label} minDate={minDate} maxDate={maxDate} onCancel={()=>setOpen(false)} onConfirm={next=>{onChange(next);setOpen(false)}}/></>}
+
+function Wheel({label,options,value,onChange,onActivate,onFeedback}:{label:string;options:Option[];value:number;onChange:(value:number)=>void;onActivate:()=>void;onFeedback:(value:number)=>void}){const ref=useRef<HTMLDivElement>(null),current=useRef(value),timer=useRef<number|null>(null);const index=Math.max(0,options.findIndex(item=>item.value===value));const scroll=(next:number,behavior:ScrollBehavior="auto")=>ref.current?.scrollTo({top:next*ROW,behavior});useLayoutEffect(()=>{current.current=value;scroll(index)},[index,value]);useEffect(()=>()=>{if(timer.current!==null)clearTimeout(timer.current)},[]);const select=(next:number)=>{const item=options[Math.max(0,Math.min(options.length-1,next))];if(!item||item.value===current.current)return;current.current=item.value;onChange(item.value);onFeedback(item.value)};return <div ref={ref} className="date-wheel-column" role="listbox" aria-label={label} aria-activedescendant={`${label}-${value}`} tabIndex={0} onPointerDown={onActivate} onWheel={onActivate} onScroll={()=>{const node=ref.current;if(!node)return;select(Math.round(node.scrollTop/ROW));if(timer.current!==null)clearTimeout(timer.current);timer.current=window.setTimeout(()=>scroll(Math.round(node.scrollTop/ROW),"smooth"),90)}} onKeyDown={event=>{const next=event.key==="ArrowDown"?index+1:event.key==="ArrowUp"?index-1:event.key==="Home"?0:event.key==="End"?options.length-1:null;if(next===null)return;event.preventDefault();onActivate();scroll(next,"smooth");select(next)}}>{options.map(item=><button id={`${label}-${item.value}`} type="button" role="option" aria-selected={item.value===value} tabIndex={-1} className={item.value===value?"selected":""} key={item.value} onClick={()=>{const next=options.findIndex(option=>option.value===item.value);onActivate();scroll(next,"smooth");select(next)}}>{item.label}</button>)}</div>}
+function range(from:number,to:number){return Array.from({length:Math.max(0,to-from+1)},(_,index)=>from+index)}
+function daysInMonth(year:number,month:number){return new Date(year,month,0).getDate()}
+function parse(value:string):Parts{const [year,month,day]=value.split("-").map(Number),today=new Date();const y=Number.isInteger(year)?year:today.getFullYear(),m=month>=1&&month<=12?month:today.getMonth()+1;return{year:y,month:m,day:Math.min(day>0?day:today.getDate(),daysInMonth(y,m))}}
+function format(value:Parts){return `${value.year}-${String(value.month).padStart(2,"0")}-${String(value.day).padStart(2,"0")}`}
+function yearOf(value:string|undefined,fallback:number){const year=Number(value?.slice(0,4));return Number.isInteger(year)&&year>0?year:fallback}
+function clamp(value:Parts,min?:string,max?:string){const iso=format(value);if(min&&iso<min)return parse(min);if(max&&iso>max)return parse(max);return value}
+function dateLabel(value:string){if(value===new Date().toISOString().slice(0,10))return "Сегодня";const parts=parse(value);return `${parts.day} ${MONTHS[parts.month-1]} ${parts.year} г.`}
