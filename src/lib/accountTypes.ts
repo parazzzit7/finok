@@ -107,8 +107,8 @@ export function migrateAccount(account:Account):Account {
   const baseKind = normalizeBaseKind(account.baseKind) ?? accountBaseKindFromLegacy(type,account.subtype);
   const accountTypeDefinitionId = OLD_DEFINITION_IDS[account.accountTypeDefinitionId ?? ""] ?? account.accountTypeDefinitionId ?? defaultDefinitionId(type,account.subtype);
   const rawAccount=account as Account & {annualInterestRate?:number;creditLimit?:number;paymentDate?:string;baseTerms?:AccountTerms;termsChanges?:AccountTermsChange[]};
-  const baseTerms=rawAccount.baseTerms??legacyAccountTerms(rawAccount);
-  const termsChanges=(rawAccount.termsChanges??[]).map(change=>({...change,status:change.status??((change as AccountTermsChange & {cancelledAt?:string}).cancelledAt?"cancelled":change.effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active")}));
+  const baseTerms=canonicalCreditCardTerms(rawAccount.baseTerms??legacyAccountTerms(rawAccount),baseKind);
+  const termsChanges=(rawAccount.termsChanges??[]).map(change=>({...change,patch:canonicalCreditCardTerms(change.patch,baseKind),clear:baseKind==="credit_card"?change.clear?.filter(key=>!["annualRate","creditLimit","minimumPayment","paymentDate"].includes(key)):change.clear,status:change.status??((change as AccountTermsChange & {cancelledAt?:string}).cancelledAt?"cancelled":change.effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active")}));
   return{...account,type,purpose,baseKind,accountTypeDefinitionId,baseTerms,termsChanges};
 }
 
@@ -138,3 +138,16 @@ export function creditAccountBalancePresentation(balance:number){if(balance<0)re
 function system(id:string,name:string,icon:string,baseKind:AccountBaseKind,sortOrder:number,description?:string):AccountTypeDefinition{return{id,name,icon,baseKind,description,isSystem:true,isEnabled:true,sortOrder,createdAt:SYSTEM_CREATED_AT,updatedAt:SYSTEM_CREATED_AT}}
 function normalizeBaseKind(value:Account["baseKind"]|"credit"|undefined):AccountBaseKind|undefined{return value==="credit"?"credit_card":value}
 function legacyAccountTerms(account:{annualInterestRate?:number;creditLimit?:number;paymentDate?:string}):AccountTerms{return{...(account.annualInterestRate!==undefined?{annualRate:account.annualInterestRate}:{}),...(account.creditLimit!==undefined?{creditLimit:account.creditLimit}:{}),...(account.paymentDate?{paymentDate:account.paymentDate}:{})}}
+
+/** One-way, idempotent compatibility migration. Old scalar card fields become the one card model. */
+function canonicalCreditCardTerms(terms:AccountTerms,kind:AccountBaseKind):AccountTerms{
+  if(kind!=="credit_card")return terms;
+  const {annualRate,creditLimit,minimumPayment,paymentDate,...rest}=terms;
+  const card={...terms.creditCard,
+    ...(terms.creditCard?.annualRate===undefined&&annualRate!==undefined?{annualRate}:{}),
+    ...(terms.creditCard?.creditLimit===undefined&&creditLimit!==undefined?{creditLimit}:{}),
+    ...(terms.creditCard?.minimumPaymentAmount===undefined&&minimumPayment!==undefined?{minimumPaymentAmount:minimumPayment}:{}),
+    ...(terms.creditCard?.paymentDueDay===undefined&&paymentDate?{paymentDueDay:Number(paymentDate.slice(-2))}:{}),
+  };
+  return {...rest,...(Object.keys(card).length?{creditCard:card}:{})};
+}

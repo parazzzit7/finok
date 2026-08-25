@@ -8,7 +8,7 @@ const TERM_KEYS: Array<keyof AccountTerms> = [
 ];
 
 const KIND_FIELDS: Record<AccountBaseKind, Array<keyof AccountTerms>> = {
-  asset: [], credit_card: ["annualRate","creditLimit","paymentAccountId","paymentDate","minimumPayment","note","creditCard","gracePeriodRules","withdrawalLimitRules","creditStatus","closedAt"],
+  asset: [], credit_card: ["paymentAccountId","note","creditCard","gracePeriodRules","withdrawalLimitRules","creditStatus","closedAt"],
   loan: ["annualRate","paymentAccountId","nextPaymentDate","minimumPayment","startDate","endDate","note","loan","creditStatus","closedAt"],
   installment: ["annualRate","paymentAccountId","nextPaymentDate","minimumPayment","startDate","endDate","note","installment","creditStatus","closedAt"],
   savings: ["annualRate","interestFrequency","capitalization","minimumBalance","interestPayoutAccountId","startDate","note","savings"],
@@ -29,7 +29,7 @@ export function resolveAccountTermsAtDate(
     .filter(change=>change.status!=="cancelled"&&change.effectiveFrom<=date)
     .sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
   return applicable.reduce<AccountTerms>((resolved,change)=>{
-    const next={...resolved,...change.patch};
+    const next={...resolved,...change.patch,...(change.patch.creditCard?{creditCard:{...resolved.creditCard,...change.patch.creditCard}}:{})};
     for(const key of change.clear??[]) delete next[key];
     return next;
   },{...(baseTerms??{})});
@@ -58,6 +58,8 @@ export function validateAccountTermsPatch(kind: AccountBaseKind, baseTerms: Acco
   for(const terms of [patch.deposit,patch.savings])if(terms&&([terms.annualRate,terms.minimumBalance].some(value=>value!==undefined&&(!Number.isFinite(value)||value<0))||terms.tiers?.some(tier=>tier.fromAmount<0||(tier.toAmount!==undefined&&tier.toAmount<tier.fromAmount)||tier.annualRate<0)))return "Проверьте ставку, минимальный остаток и ступени";
   if(patch.gracePeriodRules?.some(rule=>!rule.id||!isCalendarDate(rule.effectiveFrom)||(rule.effectiveTo!==undefined&&!isCalendarDate(rule.effectiveTo))||(rule.durationDays!==undefined&&rule.durationDays<0)))return "Проверьте правила льготного периода";
   if(patch.withdrawalLimitRules?.some(rule=>!isCalendarDate(rule.effectiveFrom)||(rule.effectiveTo!==undefined&&!isCalendarDate(rule.effectiveTo))||rule.limitAmount<0||(rule.excessAnnualRate??0)<0||(rule.excessFeeFixed??0)<0||(rule.excessFeePercent??0)<0))return "Проверьте лимит снятия наличных";
+  const cardLimit=patch.creditCard?.creditLimit??baseTerms.creditCard?.creditLimit;
+  if(cardLimit!==undefined&&patch.withdrawalLimitRules?.some(rule=>rule.limitAmount>cardLimit))return "Лимит снятия наличных не может быть больше кредитного лимита";
   const start=clear.includes("startDate")?undefined:patch.startDate??baseTerms.startDate;
   const end=clear.includes("endDate")?undefined:patch.endDate??baseTerms.endDate;
   if(start&&!isCalendarDate(start)||end&&!isCalendarDate(end)||patch.paymentDate&&!isCalendarDate(patch.paymentDate)||patch.nextPaymentDate&&!isCalendarDate(patch.nextPaymentDate)) return "Укажите корректную дату";

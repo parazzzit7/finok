@@ -27,6 +27,7 @@ import { resolveReviewItems } from "@/lib/reviewQueue";
 import { convertDraftInState, createOperationDraft, normalizeOperationDraft, patchOperationDraft, type OperationDraftInput } from "@/lib/operationDrafts";
 import { DEFAULT_CHANGE_DIGEST_PREFERENCES } from "@/lib/changeDigest";
 import { accountTransactionIds, deactivateLinkedTransactions, productTransactionIds, restoreLinkedTransactions } from "@/lib/productLifecycle";
+import { isCreditCardCashWithdrawal, validateCreditCardOperation } from "@/lib/creditMath";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -37,6 +38,7 @@ const DRAFTS_V8_BACKUP_KEY = "finok-operation-drafts-v8-safety-backup";
 const DIGEST_V9_BACKUP_KEY = "finok-change-digest-v9-safety-backup";
 const SCENARIOS_V10_BACKUP_KEY = "finok-financial-scenarios-v10-safety-backup";
 const OCCURRENCE_LINKS_V11_BACKUP_KEY = "finok-occurrence-links-v11-safety-backup";
+const CREDIT_CARD_V12_BACKUP_KEY = "finok-credit-card-v12-safety-backup";
 const LAST_ACTIVE_KEY = "finok-last-active-at-v1";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
@@ -227,9 +229,11 @@ export function useFinance() {
 
   const addTransaction = (tx: Omit<Transaction, "id">) => {
     const id = crypto.randomUUID();
+    const validation=validateCreditCardOperation(currentState.current.accounts,currentState.current.transactions,{...tx,id});
+    if(!validation.ok)return {ok:false as const,error:validation.error};
     setState(s => {if(tx.type==="reimbursement"){const expense=s.transactions.find(item=>item.id===tx.linkedExpenseId&&item.type==="expense");if(!expense||transactionBaseAmount({...tx,id})>remainingExpenseAmount(expense,s.transactions)+0.000001)return s;}const categorized=applyCategorizationRules(tx,s);const created=normalizeTransaction({ ...categorized, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created,categorized.categoryId&&!tx.categoryId?"Категория назначена правилом":undefined); });
     markPwaValueAchieved();
-    return id;
+    return {ok:true as const,id};
   };
 
   const saveOperationDraft=(input:OperationDraftInput|OperationDraft)=>{
@@ -273,7 +277,9 @@ export function useFinance() {
 
   const refundTransaction=(id:string,date:string,reason:string)=>setState(s=>{const previous=s.transactions.find(item=>item.id===id);if(!previous||previous.type!=="expense"||previous.recordStatus==="cancelled"||previous.recordStatus==="refunded")return s;const refund={id:crypto.randomUUID(),refundedAt:new Date().toISOString(),effectiveDate:date,amount:previous.amount,reason:reason.trim()||"Возврат покупки"};const next={...previous,recordStatus:"refunded" as const,refund};return addAudit({...s,transactions:s.transactions.map(item=>item.id===id?next:item)},"transaction",id,"refund",previous,next,`Оформлен возврат: ${reason.trim()||"покупка возвращена"}`)});
 
-  const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) =>
+  const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) => {
+    const validation=validateCreditCardOperation(currentState.current.accounts,currentState.current.transactions.filter(item=>item.id!==id),{...tx,id});
+    if(!validation.ok)return {ok:false as const,error:validation.error};
     setState(s => {
       const previous=s.transactions.find(item=>item.id===id);
       if(tx.type==="reimbursement"){const expense=s.transactions.find(item=>item.id===tx.linkedExpenseId&&item.type==="expense");if(!expense||transactionBaseAmount({...tx,id})>remainingExpenseAmount(expense,s.transactions.filter(item=>item.id!==id))+0.000001)return s;}
@@ -297,6 +303,8 @@ export function useFinance() {
       const forecasts=s.forecasts.map(forecast=>{const action=forecast.occurrenceActions?.find(item=>item.transactionId===id&&item.action==="completed");if(!action||!next)return forecast;const occurrencePatch:ForecastOccurrencePatch={type:next.type==="income"?"income":"expense",amount:next.amount,accountId:next.accountId,categoryId:next.categoryId,comment:next.comment};return {...forecast,occurrenceOverrides:[...(forecast.occurrenceOverrides??[]).filter(item=>item.occurrenceDate!==action.occurrenceDate),{id:crypto.randomUUID(),occurrenceDate:action.occurrenceDate,patch:occurrencePatch,updatedAt:now}]};});
       return addAudit({...s,transactions,forecasts},"transaction",id,"update",previous,next);
     });
+    return {ok:true as const};
+  };
 
   const updateForecastOccurrence=(forecastId:string,occurrenceDate:string,patch:ForecastOccurrencePatch,scope:"one"|"following")=>setState(s=>{
     const previous=s.forecasts.find(item=>item.id===forecastId);if(!previous)return s;
@@ -701,7 +709,7 @@ export function useFinance() {
     setState(s => ({ ...s, chatMessages: typeof messages === "function" ? messages(s.chatMessages??[]) : messages }));
   const deleteChatMessage = (id:string) => setState(s=>({...s,chatMessages:(s.chatMessages??[]).filter(item=>item.id!==id)}));
   const clearChatMessages = () => setState(s=>({...s,chatMessages:[]}));
-  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:10,dataMode:"user",onboardingCompleted:true}));
+  const startUserMode = () => setState(s=>({...s,stateSchemaVersion:12,dataMode:"user",onboardingCompleted:true}));
   const startDemoMode = () => setState(normalizeState(seedState));
   const leaveDemoMode = () => setState(normalizeState({...emptyState,dataMode:"user",onboardingCompleted:true}));
 
@@ -842,6 +850,9 @@ function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
   if((state.stateSchemaVersion??0)<11&&typeof window!=="undefined"&&!localStorage.getItem(OCCURRENCE_LINKS_V11_BACKUP_KEY)){
     try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(OCCURRENCE_LINKS_V11_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией связей прогноза",error)}
   }
+  if((state.stateSchemaVersion??0)<12&&typeof window!=="undefined"&&!localStorage.getItem(CREDIT_CARD_V12_BACKUP_KEY)){
+    try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(CREDIT_CARD_V12_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией кредитных карт",error)}
+  }
   return normalizeState(state);
 }
 
@@ -855,7 +866,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 11,
+    stateSchemaVersion: 12,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
@@ -912,7 +923,7 @@ function cloneFinancialScenario<T extends FinancialScenario>(scenario:T):T{retur
 
 function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction {
   if (tx.parts?.length) {
-    return {
+    const normalized={
       ...tx,
       recordStatus: tx.recordStatus ?? "active",
       baseAmount: tx.baseAmount ?? tx.parts
@@ -924,9 +935,10 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
       })),
       allocations: tx.allocations?.map(allocation=>({...allocation,exchangeRate:allocation.exchangeRate??1,baseAmount:allocation.baseAmount??allocation.amount}))
     };
+    return {...normalized,cashWithdrawal:isCreditCardCashWithdrawal(normalized,accounts)};
   }
 
-  return {
+  const normalized={
     ...tx,
     recordStatus: tx.recordStatus ?? "active",
     baseAmount: tx.baseAmount ?? tx.amount,
@@ -939,7 +951,7 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
         amount: tx.amount,
         exchangeRate: 1,
         baseAmount: tx.amount,
-        direction: tx.type === "income" ? "in" : "out"
+        direction: tx.type === "income" ? "in" as const : "out" as const
       },
       ...(tx.type === "transfer" && tx.destinationAccountId
         ? [{
@@ -955,6 +967,7 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
         : [])
     ]
   };
+  return {...normalized,cashWithdrawal:isCreditCardCashWithdrawal(normalized,accounts)};
 }
 
 /** Applies a dated recurring-rule patch to its already confirmed source transaction. */

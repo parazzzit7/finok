@@ -1,5 +1,6 @@
 import type {Account, AccountTerms, GracePeriodRule, InstallmentTerms, LoanTerms, PlannedPayment, Transaction, WithdrawalLimitRule} from "./types";
 import {resolveAccountTermsAtDate} from "./accountTerms";
+import {canonicalAccountType} from "./accountTypes";
 
 const DAY=86_400_000;
 const iso=(date:Date)=>date.toISOString().slice(0,10);
@@ -43,8 +44,17 @@ export function graceApplies(rule:GracePeriodRule,kind:"purchase"|"transfer"|"ca
 
 export function graceEnd(rule:GracePeriodRule,from:string){return rule.endDate??(rule.durationDays===undefined?undefined:addDays(rule.startDate??from,rule.durationDays));}
 
-export function withdrawalUsage(transactions:Transaction[],accountId:string,rule:WithdrawalLimitRule,on:string){
-  const range=withdrawalRange(rule,on);const used=transactions.filter(tx=>tx.accountId===accountId&&tx.cashWithdrawal===true&&tx.date>=range.from&&tx.date<=range.to&&tx.recordStatus!=="cancelled").reduce((sum,tx)=>sum+Math.abs(tx.amount),0);
+/** Cash withdrawal is a transfer from a credit card to a system cash account, never a name match. */
+export function isCreditCardCashWithdrawal(transaction:Transaction,accounts:Account[],creditAccountId?:string){
+  if(transaction.type!=="transfer")return false;
+  const sourceId=transaction.parts?.find(part=>part.direction==="out")?.accountId??transaction.accountId;
+  const destinationId=transaction.parts?.find(part=>part.direction==="in")?.accountId??transaction.destinationAccountId;
+  const source=accounts.find(account=>account.id===sourceId),destination=accounts.find(account=>account.id===destinationId);
+  return Boolean(source&&destination&&(creditAccountId===undefined||source.id===creditAccountId)&&source.baseKind==="credit_card"&&canonicalAccountType(destination.type)==="cash");
+}
+
+export function withdrawalUsage(transactions:Transaction[],accounts:Account[],accountId:string,rule:WithdrawalLimitRule,on:string){
+  const range=withdrawalRange(rule,on);const used=transactions.filter(tx=>(isCreditCardCashWithdrawal(tx,accounts,accountId)||tx.cashWithdrawal===true)&&tx.date>=range.from&&tx.date<=range.to&&tx.recordStatus!=="cancelled").reduce((sum,tx)=>sum+creditCardOutgoingAmount(tx,accountId),0);
   return {used,remaining:Math.max(0,rule.limitAmount-used),exceeded:Math.max(0,used-rule.limitAmount),range};
 }
 
@@ -70,7 +80,47 @@ export function paymentStatus(planned:number,paid:number,dueDate:string,today:st
 export function loanPaymentPreview(balance:number,terms:LoanTerms){return calculateLoanSchedule({principal:Math.abs(balance),annualRate:terms.annualRate??0,termMonths:terms.termMonths??12,paymentType:terms.paymentType??"annuity",startDate:terms.startDate??"2000-01-01",plannedPaymentAmount:terms.plannedPaymentAmount}).monthlyPayment}
 export function installmentWarning(terms:InstallmentTerms){if(!terms.originalAmount||!terms.plannedPaymentAmount||!terms.termCount)return undefined;const expected=terms.originalAmount+(terms.commissionFixed??0)+terms.originalAmount*(terms.commissionPercent??0)/100;const planned=terms.plannedPaymentAmount*terms.termCount;return Math.abs(planned-expected)>Math.max(1,expected*.01)?`Контрольная сумма: ${planned.toFixed(2)} отличается от ${expected.toFixed(2)}.`:undefined}
 export function earlyRepaymentPreview(account:Account,transactions:Transaction[],amount:number,on:string){const schedule=generatePlannedPayments(account,transactions,on);const remaining=Math.max(0,schedule.reduce((sum,item)=>sum+Math.max(0,item.plannedAmount-item.paidAmount),0)-amount);return{amount,date:on,remainingForecast:remaining,affectedPaymentIds:schedule.filter(item=>item.dueDate>=on).map(item=>item.id)};}
-export function creditWarnings(account:Account,balance:number,transactions:Transaction[],today:string){const terms=resolveAccountTermsAtDate(account.baseTerms,account.termsChanges,today),warnings:string[]=[];if(account.baseKind==="credit_card"){const card=creditCardSnapshot(balance,terms,today);if(card.nextPaymentDate&&card.debt>0&&daysUntil(today,card.nextPaymentDate)<=3)warnings.push(card.nextPaymentDate<today?"Платёж по карте просрочен":`Платёж по карте — ${card.nextPaymentDate}`);for(const rule of terms.gracePeriodRules??[]){const end=graceEnd(rule,today);if(end&&end>=today&&daysUntil(today,end)<=Math.max(...(rule.reminderDaysBefore??[3])))warnings.push(`Льготный период заканчивается ${end}. Плановый расчёт.`)}for(const rule of terms.withdrawalLimitRules??[]){const usage=withdrawalUsage(transactions,account.id,rule,today);if(rule.warningThresholdPercent!==undefined&&usage.used>=rule.limitAmount*rule.warningThresholdPercent/100)warnings.push(`Лимит снятия: использовано ${usage.used} из ${rule.limitAmount}`)}}return warnings;}
+export function getGracePeriodState(account:Account,transactions:Transaction[],today:string,balance:number,accounts:Account[]=[]){
+  if(account.baseKind!=="credit_card"||balance>=0)return undefined;
+  const candidates=transactions.filter(tx=>tx.recordStatus!=="cancelled"&&tx.date<=today&&creditCardOutgoingAmount(tx,account.id)>0).flatMap(tx=>{
+    const terms=resolveAccountTermsAtDate(account.baseTerms,account.termsChanges,tx.date);
+    const kind=isCreditCardCashWithdrawal(tx,accounts,account.id)||tx.cashWithdrawal===true?"cash_withdrawal":tx.type==="transfer"?"transfer":"purchase";
+    return (terms.gracePeriodRules??[]).filter(rule=>graceApplies(rule,kind,tx.date)).map(rule=>({end:graceEnd(rule,tx.date),rule,transactionDate:tx.date}));
+  }).filter((item):item is {end:string;rule:GracePeriodRule;transactionDate:string}=>Boolean(item.end));
+  const active=candidates.filter(item=>item.end>=today).sort((a,b)=>a.end.localeCompare(b.end)||a.transactionDate.localeCompare(b.transactionDate))[0];
+  return active?{endDate:active.end,daysRemaining:daysUntil(today,active.end),rule:active.rule,transactionDate:active.transactionDate}:undefined;
+}
+
+export function validateCreditCardOperation(accounts:Account[],transactions:Transaction[],candidate:Transaction){
+  const affected=accounts.filter(account=>account.baseKind==="credit_card");
+  for(const account of affected){
+    const outgoing=creditCardOutgoingAmount(candidate,account.id);if(outgoing<=0)continue;
+    const balance=creditCardBalance(account,transactions);const after=balance-outgoing;
+    const terms=resolveAccountTermsAtDate(account.baseTerms,account.termsChanges,candidate.date);
+    const snapshot=creditCardSnapshot(after,terms,candidate.date);
+    if(terms.creditCard?.creditLimit!==undefined&&snapshot.debt>snapshot.creditLimit+0.000001)return{ok:false as const,error:`Недостаточно доступного кредитного лимита. Доступно: ${snapshot.availableCredit.toFixed(2)}. Операция: ${outgoing.toFixed(2)}.`,accountId:account.id};
+    if(isCreditCardCashWithdrawal(candidate,accounts,account.id))for(const rule of terms.withdrawalLimitRules??[]){
+      if(rule.effectiveFrom>candidate.date||(rule.effectiveTo&&rule.effectiveTo<candidate.date))continue;
+      const usage=withdrawalUsage(transactions,accounts,account.id,rule,candidate.date);
+      if(outgoing>usage.remaining+0.000001)return{ok:false as const,error:`Превышен доступный лимит снятия наличных. Доступно: ${usage.remaining.toFixed(2)}. Операция: ${outgoing.toFixed(2)}.`,accountId:account.id};
+    }
+  }
+  return{ok:true as const};
+}
+
+export function creditCardOutgoingAmount(transaction:Transaction,accountId:string){
+  if(transaction.parts?.length)return transaction.parts.filter(part=>part.accountId===accountId&&part.direction==="out").reduce((sum,part)=>sum+Math.abs(part.amount),0);
+  return transaction.accountId===accountId&&transaction.type!=="income"&&transaction.type!=="reimbursement"?Math.abs(transaction.amount):0;
+}
+function creditCardBalance(account:Account,transactions:Transaction[]){
+  return transactions.filter(tx=>tx.recordStatus!=="cancelled").reduce<number>((balance,tx)=>{
+    const parts:Array<{accountId:string;amount:number;direction:"in"|"out"}>=tx.parts?.length
+      ?tx.parts
+      :[{accountId:tx.accountId,amount:tx.amount,direction:tx.type==="income"||tx.type==="reimbursement"?"in":"out"},...(tx.type==="transfer"&&tx.destinationAccountId?[{accountId:tx.destinationAccountId,amount:tx.amount,direction:"in" as const}]:[])];
+    return parts.reduce<number>((value,part)=>part.accountId===account.id?value+(part.direction==="in"?part.amount:-part.amount):value,balance);
+  },account.initialBalance);
+}
+export function creditWarnings(account:Account,balance:number,transactions:Transaction[],today:string,accounts:Account[]=[]){const terms=resolveAccountTermsAtDate(account.baseTerms,account.termsChanges,today),warnings:string[]=[];if(account.baseKind==="credit_card"){const card=creditCardSnapshot(balance,terms,today);if(card.nextPaymentDate&&card.debt>0&&daysUntil(today,card.nextPaymentDate)<=3)warnings.push(card.nextPaymentDate<today?"Платёж по карте просрочен":`Платёж по карте — ${card.nextPaymentDate}`);const grace=getGracePeriodState(account,transactions,today,balance,accounts);if(grace&&grace.daysRemaining<=Math.max(...(grace.rule.reminderDaysBefore??[3])))warnings.push(`Льготный период заканчивается ${grace.endDate}.`);for(const rule of terms.withdrawalLimitRules??[]){const usage=withdrawalUsage(transactions,accounts,account.id,rule,today);if(rule.warningThresholdPercent!==undefined&&usage.used>=rule.limitAmount*rule.warningThresholdPercent/100)warnings.push(`Лимит снятия: использовано ${usage.used} из ${rule.limitAmount}`)}}return warnings;}
 function plannedAmount(model:LoanTerms|InstallmentTerms,kind:"loan"|"installment"){if(model.plannedPaymentAmount!==undefined)return model.plannedPaymentAmount;if(kind==="loan"){const loan=model as LoanTerms;return loanPaymentPreview(loan.principal??0,loan)}const installment=model as InstallmentTerms;return installment.termCount?(installment.originalAmount??0)/installment.termCount:0}
 function termsVersion(account:Account,on:string){return [...(account.termsChanges??[])].filter(item=>item.status!=="cancelled"&&item.effectiveFrom<=on).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)||a.createdAt.localeCompare(b.createdAt)).at(-1)?.id}
 function nextDayOfMonth(today:string,day:number){const d=date(today);d.setUTCDate(Math.min(day,daysInMonth(d.getUTCFullYear(),d.getUTCMonth()+1)));if(iso(d)<today)d.setUTCMonth(d.getUTCMonth()+1),d.setUTCDate(Math.min(day,daysInMonth(d.getUTCFullYear(),d.getUTCMonth()+1)));return iso(d)}

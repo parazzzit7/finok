@@ -15,7 +15,7 @@ export const defaultCategories: FinanceState["categories"] = [
 ];
 
 export const emptyState: FinanceState = {
-  stateSchemaVersion: 10,
+  stateSchemaVersion: 12,
   dataMode: "uninitialized",
   onboardingCompleted: false,
   accounts: [],
@@ -60,7 +60,7 @@ export const emptyState: FinanceState = {
 
 /** Isolated sample workspace. It is never merged into user data. */
 export const seedState: FinanceState = {
-  stateSchemaVersion: 10,
+  stateSchemaVersion: 12,
   dataMode: "demo",
   onboardingCompleted: true,
   accounts: [

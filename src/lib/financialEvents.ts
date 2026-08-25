@@ -1,6 +1,6 @@
 import type {Account, FinancialEvent, Transaction, UserFinancialEvent} from "./types";
 import {resolveAccountTermsAtDate} from "./accountTerms";
-import {creditCardSnapshot, generatePlannedPayments, graceEnd} from "./creditMath";
+import {creditCardSnapshot, generatePlannedPayments, getGracePeriodState} from "./creditMath";
 import {calculateInterestAccruals} from "./savingsMath";
 
 export function generateFinancialEvents(accounts:Account[],transactions:Transaction[],today:string,horizonDays=90,balances:Record<string,number>={}):FinancialEvent[]{
@@ -15,10 +15,8 @@ export function generateFinancialEvents(accounts:Account[],transactions:Transact
     if(account.baseKind==="credit_card"){
       const card=creditCardSnapshot(balances[account.id]??account.initialBalance,terms,today);
       if(card.nextPaymentDate&&card.nextPaymentDate<=end)events.push(makeEvent(account.id,"credit_payment",card.nextPaymentDate,today,card.minimumPayment,account.name));
-      for(const rule of terms.gracePeriodRules??[]){
-        const date=graceEnd(rule,today);
-        if(date&&date>=today&&date<=end)events.push(makeEvent(account.id,"grace_period_end",date,today,undefined,account.name));
-      }
+      const grace=getGracePeriodState(account,transactions,today,balances[account.id]??account.initialBalance,accounts);
+      if(grace&&grace.endDate>=today&&grace.endDate<=end)events.push(makeEvent(account.id,"grace_period_end",grace.endDate,today,undefined,account.name));
       for(const [index,rule] of (terms.withdrawalLimitRules??[]).entries()){
         const date=nextWithdrawalReset(rule.period,today,terms.creditCard?.statementDay);
         if(rule.effectiveFrom<=date&&(!rule.effectiveTo||rule.effectiveTo>=date)&&date<=end)events.push(makeEvent(account.id,"withdrawal_limit_reset",date,today,rule.limitAmount,account.name,"planned",`Правило ${index+1} · лимит ${rule.limitAmount}`));

@@ -112,7 +112,7 @@ export type ChatContext = {
 };
 
 export type OperationCommitActions = {
-  addTransaction: (tx: Omit<Transaction, "id">) => string;
+  addTransaction: (tx: Omit<Transaction, "id">) => string | {ok:boolean;error?:string};
   addInvestmentAsset: (asset: Omit<InvestmentAsset, "id" | "status">) => string;
   sellInvestmentAsset?: (id:string,sale:{saleAmount:number;saleCommission:number;saleCurrency:string;saleCommissionCurrency:string;saleExchangeRate:number;saleCommissionExchangeRate:number;saleAccountExchangeRate:number;saleAccountAmount:number;saleBaseAmount:number;saleAccountId:string;saleDate:string;saleComment?:string;saleQuantity?:number})=>void;
 };

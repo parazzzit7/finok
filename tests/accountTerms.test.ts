@@ -6,10 +6,10 @@ import type {AccountTermsChange} from "../src/lib/types";
 const change=(id:string,effectiveFrom:string,createdAt:string,patch:AccountTermsChange["patch"],status:AccountTermsChange["status"]="active",clear?:AccountTermsChange["clear"]):AccountTermsChange=>({id,accountId:"account",effectiveFrom,createdAt,patch,status,source:"user",...(clear?.length?{clear}:{})});
 
 test("account terms patch changes one field and blank values do not clear another",()=>{
-  const base={annualRate:10,creditLimit:100000};
-  const patch=nonEmptyAccountTermsPatch({annualRate:12,creditLimit:undefined},"credit_card");
-  assert.deepEqual(patch,{annualRate:12});
-  assert.deepEqual(resolveAccountTermsAtDate(base,[change("rate","2026-08-15","2026-08-01T10:00:00Z",patch)],"2026-08-15"),{annualRate:12,creditLimit:100000});
+  const base={creditCard:{annualRate:10,creditLimit:100000}};
+  const patch=nonEmptyAccountTermsPatch({creditCard:{annualRate:12}},"credit_card");
+  assert.deepEqual(patch,{creditCard:{annualRate:12}});
+  assert.deepEqual(resolveAccountTermsAtDate(base,[change("rate","2026-08-15","2026-08-01T10:00:00Z",patch)],"2026-08-15"),{creditCard:{annualRate:12,creditLimit:100000}});
 });
 
 test("explicit clear is distinct from an empty patch",()=>{
