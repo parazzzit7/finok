@@ -28,6 +28,7 @@ import { convertDraftInState, createOperationDraft, normalizeOperationDraft, pat
 import { DEFAULT_CHANGE_DIGEST_PREFERENCES } from "@/lib/changeDigest";
 import { accountTransactionIds, deactivateLinkedTransactions, productTransactionIds, restoreLinkedTransactions } from "@/lib/productLifecycle";
 import { isCreditCardCashWithdrawal, validateCreditCardOperation } from "@/lib/creditMath";
+import { isValidCategoryParent, normalizeCategoryHierarchy } from "@/lib/categoryHierarchy";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -39,6 +40,7 @@ const DIGEST_V9_BACKUP_KEY = "finok-change-digest-v9-safety-backup";
 const SCENARIOS_V10_BACKUP_KEY = "finok-financial-scenarios-v10-safety-backup";
 const OCCURRENCE_LINKS_V11_BACKUP_KEY = "finok-occurrence-links-v11-safety-backup";
 const CREDIT_CARD_V12_BACKUP_KEY = "finok-credit-card-v12-safety-backup";
+const CATEGORY_HIERARCHY_V13_BACKUP_KEY = "finok-category-hierarchy-v13-safety-backup";
 const LAST_ACTIVE_KEY = "finok-last-active-at-v1";
 
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
@@ -416,10 +418,10 @@ export function useFinance() {
     return{ok:true as const};
   };
 
-  const addCategory = (category: Omit<Category, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...category,id,order:category.order??s.categories.length};return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});return id};
+  const addCategory = (category: Omit<Category, "id">) => {const id=crypto.randomUUID();setState(s => {const created={...category,id,showSeparatelyInAnalytics:category.parentId?category.showSeparatelyInAnalytics??true:true,order:category.order??s.categories.length};if(!isValidCategoryParent([...s.categories,created],id,created.parentId))return s;return addAudit({...s,categories:[...s.categories,created]},"category",created.id,"create",undefined,created)});return id};
   const learnCategoryMapping=(sourceText:string,targetCategoryId:string,source:"chat"|"receipt"|"ai"|"manual"="manual")=>setState(s=>{const target=s.categories.find(item=>item.id===targetCategoryId);if(!target||!sourceText.trim())return s;return{...s,categoryLearning:learnCategoryDecision(s.categoryLearning??[],{sourceText,type:target.type,targetCategoryId,icon:target.icon,source})}});
 
-  const updateCategory=(id:string,patch:Partial<Omit<Category,"id">>)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,...patch}:undefined;if(!next)return s;const categoryLearning=patch.icon?updateLearnedCategoryIcon(s.categoryLearning??[],id,patch.icon):s.categoryLearning??[];return addAudit({...s,categoryLearning,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,"update",previous,next)});
+  const updateCategory=(id:string,patch:Partial<Omit<Category,"id">>)=>{let updated=false;setState(s=>{const previous=s.categories.find(item=>item.id===id);const parentWasPatched=Object.prototype.hasOwnProperty.call(patch,"parentId");const next=previous?{...previous,...patch,showSeparatelyInAnalytics:(parentWasPatched?!patch.parentId:!previous.parentId)?true:patch.showSeparatelyInAnalytics??previous.showSeparatelyInAnalytics??true}:undefined;if(!next||!isValidCategoryParent(s.categories.map(item=>item.id===id?next:item),id,next.parentId))return s;updated=true;const categoryLearning=patch.icon?updateLearnedCategoryIcon(s.categoryLearning??[],id,patch.icon):s.categoryLearning??[];return addAudit({...s,categoryLearning,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,"update",previous,next)});return updated};
   const archiveCategory=(id:string,archived:boolean)=>setState(s=>{const previous=s.categories.find(item=>item.id===id);const next=previous?{...previous,archived}:undefined;return next?addAudit({...s,categories:s.categories.map(item=>item.id===id?next:item)},"category",id,archived?"archive":"restore",previous,next):s});
   const permanentlyDeleteCategory=(id:string)=>setState(s=>{
     const category=s.categories.find(item=>item.id===id);
@@ -434,7 +436,7 @@ export function useFinance() {
     const auditEvents=(s.auditEvents??[]).filter(item=>!(item.entityType==="category"&&item.entityId===id)&&!(item.entityType==="transaction"&&transactionIds.has(item.entityId)));
     return addAudit({...s,categories,transactions,forecasts,budgets,events,categoryLearning,auditEvents},"category",id,"delete",category,undefined,"Категория и связанные операции удалены навсегда");
   });
-  const mergeCategory=(sourceId:string,targetId?:string)=>setState(s=>{const source=s.categories.find(item=>item.id===sourceId);if(!source)return s;const categories=s.categories.map(item=>item.id===sourceId?{...item,archived:true}:item);const transactions=s.transactions.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const forecasts=s.forecasts.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const budgets=targetId?s.budgets.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item):s.budgets.filter(item=>item.categoryId!==sourceId);const target=targetId?categories.find(item=>item.id===targetId):undefined;const remapped=(s.categoryLearning??[]).map(rule=>rule.targetCategoryId===sourceId&&target?{...rule,targetCategoryId:target.id,icon:target.icon,updatedAt:new Date().toISOString()}:rule);const categoryLearning=removeStaleCategoryLearning(remapped,categories);return addAudit({...s,categoryLearning,categories,transactions,forecasts,budgets},"category",sourceId,"archive",source,{...source,archived:true},targetId?"Категории объединены":"Операции перенесены в «Без категории»")});
+  const mergeCategory=(sourceId:string,targetId?:string)=>setState(s=>{const source=s.categories.find(item=>item.id===sourceId),target=targetId?s.categories.find(item=>item.id===targetId):undefined;if(!source||(targetId&&(!target||target.type!==source.type||target.id===source.id)))return s;const replacementParentId=target?.id??source.parentId;const categories=normalizeCategoryHierarchy(s.categories.map(item=>item.id===sourceId?{...item,archived:true}:item.parentId===sourceId?{...item,parentId:replacementParentId}:item));const transactions=s.transactions.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const forecasts=s.forecasts.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const budgets=targetId?s.budgets.map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item):s.budgets.filter(item=>item.categoryId!==sourceId);const events=(s.events??[]).map(item=>item.categoryId===sourceId?{...item,categoryId:targetId}:item);const remapped=(s.categoryLearning??[]).map(rule=>rule.targetCategoryId===sourceId&&target?{...rule,targetCategoryId:target.id,icon:target.icon,updatedAt:new Date().toISOString()}:rule);const rules=(s.categorizationRules??[]).flatMap(rule=>rule.categoryId!==sourceId?[rule]:target?[{...rule,categoryId:target.id}]:[]);const categoryLearning=removeStaleCategoryLearning(remapped,categories);return addAudit({...s,categoryLearning,categorizationRules:rules,categories,transactions,forecasts,budgets,events},"category",sourceId,"archive",source,{...source,archived:true},targetId?"Категории объединены":"Операции перенесены в «Без категории»")});
   const moveCategory=(id:string,direction:-1|1)=>setState(s=>{const category=s.categories.find(item=>item.id===id);if(!category)return s;const ordered=s.categories.filter(item=>!item.archived&&item.type===category.type).sort((a,b)=>(a.order??0)-(b.order??0)||a.name.localeCompare(b.name,"ru"));const index=ordered.findIndex(item=>item.id===id),target=index+direction;if(index<0||target<0||target>=ordered.length)return s;[ordered[index],ordered[target]]=[ordered[target],ordered[index]];const orderById=new Map(ordered.map((item,order)=>[item.id,order]));return{...s,categories:s.categories.map(item=>orderById.has(item.id)?{...item,order:orderById.get(item.id)!}:item)}});
   const reorderCategories=(type:Category["type"],orderedIds:string[])=>setState(s=>{const active=s.categories.filter(item=>!item.archived&&item.type===type),ids=new Set(orderedIds);if(active.length!==orderedIds.length||active.some(item=>!ids.has(item.id)))return s;const orderById=new Map(orderedIds.map((id,index)=>[id,index]));return addAudit({...s,categories:s.categories.map(item=>orderById.has(item.id)?{...item,order:orderById.get(item.id)!}:item)},"category","order","update",undefined,orderedIds,"Изменена последовательность категорий")});
 
@@ -853,6 +855,9 @@ function normalizePersistedStateWithSafety(state:FinanceState):FinanceState{
   if((state.stateSchemaVersion??0)<12&&typeof window!=="undefined"&&!localStorage.getItem(CREDIT_CARD_V12_BACKUP_KEY)){
     try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(CREDIT_CARD_V12_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией кредитных карт",error)}
   }
+  if((state.stateSchemaVersion??0)<13&&typeof window!=="undefined"&&!localStorage.getItem(CATEGORY_HIERARCHY_V13_BACKUP_KEY)){
+    try{const safety=createBackup(state);let previous:FinanceBackup[]=[];const parsed=JSON.parse(localStorage.getItem(LOCAL_BACKUPS_KEY)??"[]");if(Array.isArray(parsed))previous=parsed;localStorage.setItem(LOCAL_BACKUPS_KEY,JSON.stringify([safety,...previous].slice(0,3)));localStorage.setItem(CATEGORY_HIERARCHY_V13_BACKUP_KEY,safety.exportedAt)}catch(error){console.error("Не удалось создать safety backup перед миграцией иерархии категорий",error)}
+  }
   return normalizeState(state);
 }
 
@@ -866,13 +871,13 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
   const eventIds=new Set(events.map(event=>event.id));
 
   return {
-    stateSchemaVersion: 12,
+    stateSchemaVersion: 13,
     dataMode: state.dataMode ?? "user",
     onboardingCompleted: state.onboardingCompleted ?? true,
     accounts,
     accountTypeDefinitions:normalizeAccountTypeDefinitions(state.accountTypeDefinitions),
     simplifiedAccountTypes:state.simplifiedAccountTypes??false,
-    categories: (state.categories ?? emptyState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false})),
+    categories: normalizeCategoryHierarchy((state.categories ?? emptyState.categories).map((category,index)=>({...category,icon:category.icon||defaultCategoryIcon(category.type),color:category.color??defaultCategoryColor(category.type,index),order:category.order??index,archived:category.archived??false}))),
     transactions: (state.transactions ?? []).map(tx => {const normalized=normalizeTransaction(tx,accounts);return normalized.eventId&&(!eventIds.has(normalized.eventId)||(normalized.type!=="income"&&normalized.type!=="expense"))?{...normalized,eventId:undefined}:normalized}),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],

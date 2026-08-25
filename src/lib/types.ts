@@ -243,6 +243,8 @@ export type Category = {
   name: string;
   type: "income" | "expense";
   parentId?: string;
+  /** A child can be folded into its nearest visible parent in analytics only. */
+  showSeparatelyInAnalytics?: boolean;
   icon: string;
   expenseKind?: "fixed" | "variable";
   color?: string;
@@ -634,7 +636,7 @@ export type InvestmentSale = {
 };
 
 export type FinanceState = {
-  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+  stateSchemaVersion?: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
   dataMode?: "uninitialized" | "user" | "demo";
   onboardingCompleted?: boolean;
   accounts: Account[];

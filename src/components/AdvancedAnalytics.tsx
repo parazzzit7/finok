@@ -7,6 +7,7 @@ import { Account, Budget, CalendarSettings, Category, DashboardWidgetId, Exchang
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 import { projectDepositValue } from "@/lib/productMath";
 import { forecastAmountInCurrency } from "@/lib/forecastCurrency";
+import { groupTransactionsByAnalyticsCategory, visibleAnalyticsCategoryId } from "@/lib/categoryHierarchy";
 
 type Props = { transactions: Transaction[]; categories: Category[]; budgets: Budget[]; anchorMonth: string; visibleWidgets: DashboardWidgetId[]; calendarSettings:CalendarSettings; onSelectDate: (date: string) => void };
 const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
@@ -31,12 +32,10 @@ export function AdvancedAnalytics({ transactions, categories, budgets, anchorMon
     return { month: new Intl.DateTimeFormat("ru-RU", { month: "short" }).format(date), income, expense, savings: income ? (income - expense) / income * 100 : 0, fixedRatio: income ? fixed / income * 100 : 0 };
   }), [categories, month, transactions, year]);
 
-  const categoryBudget = categories.filter(c => c.type === "expense").map(category => {
-    const limit = budgets.find(b => b.categoryId === category.id && b.month === anchorMonth)?.limit ?? 0;
-    const actual = monthExpenses.filter(tx => tx.categoryId === category.id).reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
-    const projected = elapsed ? actual / elapsed * days : 0;
-    return { name: category.name, limit, actual, projected, overrun: Math.max(0, projected - limit) };
-  }).filter(item => item.limit || item.actual);
+  const actualByCategory=new Map(groupTransactionsByAnalyticsCategory(categories,monthExpenses,"expense",transactionBaseAmount).map(item=>[item.category.id,item.value]));
+  const limitByCategory=new Map<string,number>();
+  budgets.filter(item=>item.month===anchorMonth).forEach(budget=>{const visibleId=visibleAnalyticsCategoryId(budget.categoryId,categories)??budget.categoryId;limitByCategory.set(visibleId,(limitByCategory.get(visibleId)??0)+budget.limit)});
+  const categoryBudget=[...new Set([...actualByCategory.keys(),...limitByCategory.keys()])].map(id=>{const category=categories.find(item=>item.id===id);const limit=limitByCategory.get(id)??0,actual=actualByCategory.get(id)??0,projected=elapsed?actual/elapsed*days:0;return {name:category?.name??"Категория",limit,actual,projected,overrun:Math.max(0,projected-limit)}}).filter(item=>item.limit||item.actual);
   const totalLimit = categoryBudget.reduce((sum, item) => sum + item.limit, 0);
   const dailySpent = new Map<number, number>();
   monthExpenses.forEach(tx => dailySpent.set(Number(tx.date.slice(8, 10)), (dailySpent.get(Number(tx.date.slice(8, 10))) ?? 0) + transactionBaseAmount(tx)));
@@ -70,13 +69,13 @@ function WeekdayChart({ expenses }: { expenses: Transaction[] }) {
 }
 
 function CategoryStats({ expenses, categories }: { expenses: Transaction[]; categories: Category[] }) {
-  const rows = categories.filter(c => c.type === "expense").map(c => { const items = expenses.filter(tx => tx.categoryId === c.id); const total = items.reduce((s,tx)=>s+transactionBaseAmount(tx),0); return { c, count: items.length, total, average: items.length ? total/items.length : 0 }; }).filter(x=>x.count).sort((a,b)=>b.total-a.total);
+  const rows = groupTransactionsByAnalyticsCategory(categories,expenses,"expense",transactionBaseAmount).map(item=>({c:item.category,count:item.transactions.length,total:item.value,average:item.transactions.length?item.value/item.transactions.length:0}));
   return <Chart title="Частота покупок и средний чек" subtitle="По категориям выбранного месяца" wide>{rows.length ? <div className="analytics-table"><div className="analytics-table-head"><span>Категория</span><span>Операций</span><span>Средний чек</span><span>Всего</span></div>{rows.map(x=><div key={x.c.id}><b>{x.c.icon} {x.c.name}</b><span>{x.count}</span><span>{formatMoney(x.average)}</span><strong>{formatMoney(x.total)}</strong></div>)}</div> : <Empty />}</Chart>;
 }
 
 function ExpenseChange({ transactions, categories, month }: { transactions: Transaction[]; categories: Category[]; month: string }) {
   const [y,m]=month.split("-").map(Number); const previous=monthKey(new Date(y,m-2,1));
-  const data=categories.filter(c=>c.type==="expense").map(c=>{ const sum=(key:string)=>transactions.filter(tx=>tx.type==="expense"&&tx.categoryId===c.id&&tx.date.startsWith(key)).reduce((s,tx)=>s+transactionBaseAmount(tx),0); return { name:c.name, change:sum(month)-sum(previous) }; }).filter(x=>x.change).sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
+  const grouped=(key:string)=>new Map(groupTransactionsByAnalyticsCategory(categories,transactions.filter(tx=>tx.date.startsWith(key)),"expense",transactionBaseAmount).map(item=>[item.category.id,item]));const current=grouped(month),prior=grouped(previous);const data=[...new Set([...current.keys(),...prior.keys()])].map(id=>({name:(current.get(id)??prior.get(id))!.category.name,change:(current.get(id)?.value??0)-(prior.get(id)?.value??0)})).filter(x=>x.change).sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
   return <Chart title="Почему изменились расходы" subtitle="Вклад категорий относительно прошлого месяца" wide>{data.length ? <ResponsiveContainer width="100%" height={280}><BarChart data={data} layout="vertical"><Grid /><XAxis type="number" tickFormatter={moneyTick} /><YAxis type="category" dataKey="name" width={100} /><Tooltip formatter={v=>formatMoney(Number(v))} /><Bar dataKey="change" name="Изменение">{data.map((x,i)=><Cell key={i} fill={x.change>=0?"#e85d75":"#00a884"}/>)}</Bar></BarChart></ResponsiveContainer> : <Empty />}</Chart>;
 }
 

@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Res
 import { Plus, Trash2 } from "lucide-react";
 import { Account, Budget, Category, DashboardWidgetId, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
+import { groupTransactionsByAnalyticsCategory } from "@/lib/categoryHierarchy";
 
 type Props = {
   accounts: Account[];
@@ -99,12 +100,7 @@ function CashFlowChart({ transactions }: { transactions: Transaction[] }) {
 }
 
 function ExpenseKindChart({ categories, transactions, onSetKind }: { categories: Category[]; transactions: Transaction[]; onSetKind: Props["onSetExpenseKind"] }) {
-  const expenseCategories = categories.filter(category => category.type === "expense");
-  const totals = expenseCategories.map(category => ({
-    category,
-    kind: category.expenseKind ?? inferredExpenseKind(category.name),
-    value: transactions.filter(tx => tx.type === "expense" && tx.categoryId === category.id).reduce((sum, tx) => sum + transactionBaseAmount(tx), 0)
-  }));
+  const totals = groupTransactionsByAnalyticsCategory(categories,transactions,"expense",transactionBaseAmount).map(item => ({ category:item.category,kind:item.category.expenseKind ?? inferredExpenseKind(item.category.name),value:item.value }));
   const data = [
     { name: "Постоянные", value: totals.filter(item => item.kind === "fixed").reduce((sum, item) => sum + item.value, 0), color: "#6d5dfc" },
     { name: "Переменные", value: totals.filter(item => item.kind === "variable").reduce((sum, item) => sum + item.value, 0), color: "#ff9f43" }
