@@ -47,6 +47,18 @@ export function normalizeAccountTermsClear(clear: Array<keyof AccountTerms> | un
 
 export function hasAccountTermsPatch(patch: AccountTermsPatch, clear: Array<keyof AccountTerms> = []) { return Object.keys(patch).length>0||clear.length>0; }
 
+/** Computes one minimal, type-safe temporal version from the editor's full values. */
+export function diffAccountTerms(kind: AccountBaseKind, before: AccountTerms, after: AccountTerms) {
+  const patch: AccountTermsPatch = {};
+  const clear: Array<keyof AccountTerms> = [];
+  for (const key of accountTermKeysForKind(kind)) {
+    const previous = before[key], next = after[key];
+    if (termsEqual(previous, next)) continue;
+    if (next === undefined) clear.push(key); else Object.assign(patch, {[key]: next});
+  }
+  return { patch, clear };
+}
+
 export function validateAccountTermsPatch(kind: AccountBaseKind, baseTerms: AccountTerms, patch: AccountTermsPatch, clear: Array<keyof AccountTerms> = []): string | undefined {
   if(!hasAccountTermsPatch(patch,clear)) return "Измените хотя бы одно условие";
   if(Object.keys(patch).some(key=>!accountTermKeysForKind(kind).includes(key as keyof AccountTerms))) return "Поле не относится к выбранному типу счёта";
@@ -76,3 +88,4 @@ export function accountTermsDisplayStatus(change:AccountTermsChange,date:string)
 
 function formatTerm(key:keyof AccountTerms,value:AccountTerms[keyof AccountTerms]) { if(value===undefined)return "не задано";if(key==="annualRate")return `${value}%`;if(key==="capitalization")return value==="capitalized"?"С капитализацией":"Без капитализации";if(Array.isArray(value))return value.length?"настроено":"выключено";if(typeof value==="object")return "настроено";return String(value); }
 function isCalendarDate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(`${value}T00:00:00Z`);return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===value;}
+function termsEqual(left: unknown, right: unknown) { return JSON.stringify(left) === JSON.stringify(right); }

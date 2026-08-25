@@ -21,7 +21,7 @@ import { markPwaValueAchieved } from "@/lib/pwaInstall";
 import { canDeleteAccountTypeDefinition, changeAccountType, migrateAccount, normalizeAccountTypeDefinitions } from "@/lib/accountTypes";
 import { learnCategoryDecision, removeStaleCategoryLearning, updateLearnedCategoryIcon } from "@/services/categoryLearningService";
 import { hasProductTermsPatch, nonEmptyProductTermsPatch, validateProductTermsPatch } from "@/lib/productTerms";
-import { hasAccountTermsPatch, nonEmptyAccountTermsPatch, normalizeAccountTermsClear, validateAccountTermsPatch } from "@/lib/accountTerms";
+import { diffAccountTerms, hasAccountTermsPatch, nonEmptyAccountTermsPatch, normalizeAccountTermsClear, resolveAccountTermsAtDate, validateAccountTermsPatch } from "@/lib/accountTerms";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/financialNotifications";
 import { resolveReviewItems } from "@/lib/reviewQueue";
 import { convertDraftInState, createOperationDraft, normalizeOperationDraft, patchOperationDraft, type OperationDraftInput } from "@/lib/operationDrafts";
@@ -346,6 +346,20 @@ export function useFinance() {
     }
     setState(s => { const before=s.accounts.find(account=>account.id===id); const next=before?migrateAccount({...before,...accountPatch,id}):undefined; return next?addAudit({...s,accounts:s.accounts.map(account=>account.id===id?next:account)},"account",id,"update",before,next,"Редактирование данных счёта"):s; });
     return { ok: true as const };
+  };
+
+  /** One editor write: metadata update plus at most one append-only terms version. */
+  const saveAccountEditor = (id:string, nextInput:Omit<Account,"id">) => {
+    const current=currentState.current.accounts.find(account=>account.id===id);if(!current)return{ok:false as const,error:"Счёт не найден"};
+    const today=new Date().toISOString().slice(0,10);const currentTerms=resolveAccountTermsAtDate(current.baseTerms,current.termsChanges,today);
+    const changedType=(current.baseKind??"other")!==(nextInput.baseKind??"other");
+    const linked=currentState.current.transactions.some(tx=>tx.accountId===id||tx.destinationAccountId===id||tx.parts?.some(part=>part.accountId===id));
+    if(changedType&&linked)return{ok:false as const,error:"Тип нельзя изменить: у счёта есть операции. История и ledger останутся без изменений."};
+    if(nextInput.currency!==current.currency&&linked)return{ok:false as const,error:"Валюта не изменена: у счёта есть операции. Конвертация не выполняется автоматически."};
+    const kind=nextInput.baseKind??"other",diff=diffAccountTerms(kind,currentTerms,nextInput.baseTerms??{});
+    if(hasAccountTermsPatch(diff.patch,diff.clear)){const error=validateAccountTermsPatch(kind,currentTerms,diff.patch,diff.clear);if(error)return{ok:false as const,error};}
+    setState(s=>{const before=s.accounts.find(account=>account.id===id);if(!before)return s;const metadata={...nextInput};delete metadata.baseTerms;delete metadata.termsChanges;const change=hasAccountTermsPatch(diff.patch,diff.clear)?{id:crypto.randomUUID(),accountId:id,effectiveFrom:today,createdAt:new Date().toISOString(),patch:diff.patch,...(diff.clear.length?{clear:diff.clear}:{}),source:"user" as const,status:"active" as const}:undefined;const updated=migrateAccount({...before,...metadata,id,termsChanges:change?[...(before.termsChanges??[]),change]:before.termsChanges});return addAudit({...s,accounts:s.accounts.map(account=>account.id===id?updated:account)},"account",id,"update",before,updated,change?"Редактирование данных и условий счёта":"Редактирование данных счёта")});
+    return{ok:true as const};
   };
 
   const archiveAccount = (id: string, archived: boolean) =>
@@ -744,6 +758,7 @@ export function useFinance() {
     updateForecastOccurrence,
     addAccount,
     updateAccount,
+    saveAccountEditor,
     archiveAccount,
     updateAccountInitialBalance,
     reconcileAccount,

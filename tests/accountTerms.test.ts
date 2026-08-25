@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {hasAccountTermsPatch, nonEmptyAccountTermsPatch, resolveAccountTermsAtDate, validateAccountTermsPatch} from "../src/lib/accountTerms";
+import {diffAccountTerms, hasAccountTermsPatch, nonEmptyAccountTermsPatch, resolveAccountTermsAtDate, validateAccountTermsPatch} from "../src/lib/accountTerms";
 import type {AccountTermsChange} from "../src/lib/types";
 
 const change=(id:string,effectiveFrom:string,createdAt:string,patch:AccountTermsChange["patch"],status:AccountTermsChange["status"]="active",clear?:AccountTermsChange["clear"]):AccountTermsChange=>({id,accountId:"account",effectiveFrom,createdAt,patch,status,source:"user",...(clear?.length?{clear}:{})});
@@ -17,6 +17,13 @@ test("explicit clear is distinct from an empty patch",()=>{
   assert.equal(hasAccountTermsPatch({},[]),false);
   assert.equal(validateAccountTermsPatch("savings",base,{},[]),"Измените хотя бы одно условие");
   assert.deepEqual(resolveAccountTermsAtDate(base,[change("clear","2026-08-15","2026-08-01T10:00:00Z",{},"active",["note"])],"2026-08-15"),{annualRate:10});
+});
+
+test("full editor values become one minimal terms version",()=>{
+  const before={creditCard:{creditLimit:100000,annualRate:29,minimumPaymentPercent:3},gracePeriodRules:[{id:"grace",effectiveFrom:"2026-08-01",durationDays:120,appliesToPurchases:true,appliesToTransfers:false,appliesToCashWithdrawals:false}]};
+  const after={...before,creditCard:{...before.creditCard,creditLimit:120000}};
+  assert.deepEqual(diffAccountTerms("credit_card",before,after),{patch:{creditCard:{creditLimit:120000,annualRate:29,minimumPaymentPercent:3}},clear:[]});
+  assert.deepEqual(diffAccountTerms("credit_card",after,{creditCard:after.creditCard}),{patch:{},clear:["gracePeriodRules"]});
 });
 
 test("historical and future account changes apply only from their effective date",()=>{
