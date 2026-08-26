@@ -5,6 +5,7 @@ import { Archive, ChevronRight, Info, RotateCcw, Trash2 } from "lucide-react";
 import { Account, AuditEvent, Category, Transaction } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { MobileSheet } from "@/components/MobileSheet";
+import { FinokDateField } from "@/components/FinokDateWheelPicker";
 import {ExpenseCompensationForm} from "@/components/ExpenseCompensationForm";
 import {remainingExpenseAmount,reimbursedExpenseAmount} from "@/lib/money";
 
@@ -55,7 +56,7 @@ export function TransactionEditor({transaction,accounts,categories,auditEvents,o
     {view==="destination"&&<AccountSelector title="Счёт получения" accounts={compatibleAccounts(destinationPart)} onPick={id=>{updateAccount(id,true);setView("main")}} onBack={()=>setView("main")}/>}
     {view==="category"&&<CategorySelector categories={activeCategories} onPick={id=>{setDraft(current=>({...current,categoryId:id}));setView("main")}} onBack={()=>setView("main")}/>}
     {view==="amount"&&<FocusedField title="Сумма" onBack={()=>setView("main")}><label>Новая сумма<input autoFocus inputMode="decimal" value={amountInput} onChange={event=>setAmountInput(event.target.value)} placeholder="0"/></label><button type="button" className="primary-button" onClick={saveAmount}>Готово</button></FocusedField>}
-    {view==="date"&&<FocusedField title="Дата" onBack={()=>setView("main")}><label>Дата операции<input autoFocus type="date" value={draft.date} onChange={event=>setDraft(current=>({...current,date:event.target.value}))}/></label><button type="button" className="primary-button" onClick={()=>setView("main")}>Готово</button></FocusedField>}
+    {view==="date"&&<FocusedField title="Дата" onBack={()=>setView("main")}><label>Дата операции<FinokDateField value={draft.date} onChange={date=>setDraft(current=>({...current,date}))} label="Дата операции"/></label><button type="button" className="primary-button" onClick={()=>setView("main")}>Готово</button></FocusedField>}
     {view==="comment"&&<FocusedField title="Комментарий" onBack={()=>setView("main")}><label>Комментарий<textarea autoFocus rows={5} value={draft.comment??""} onChange={event=>setDraft(current=>({...current,comment:event.target.value||undefined}))} placeholder="Добавьте комментарий"/></label><button type="button" className="primary-button" onClick={()=>setView("main")}>Готово</button></FocusedField>}
     {view==="details"&&<OperationDetails transaction={draft} auditEvents={auditEvents} onBack={()=>setView("main")}/>}
     {view==="scope"&&<section className="transaction-focused-field transaction-recurring-scope"><button type="button" className="back-inline" onClick={()=>setView("main")}>← К редактированию</button><h3>Применить изменения к следующим операциям?</h3><p>Граница серии — дата выбранной операции. Более ранние occurrences останутся прежними.</p>{(recurring?.confirmedFollowingCount??0)>0&&<p className="transaction-editor-notice">Будут обновлены и {(recurring?.confirmedFollowingCount??0)} уже подтверждённые операции.</p>}<button type="button" className="small-button" onClick={()=>commitRecurring("one")}>Нет, только эту</button><button type="button" className="primary-button" onClick={()=>commitRecurring("following")}>Да, все следующие</button></section>}

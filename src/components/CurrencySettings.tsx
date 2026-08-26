@@ -5,12 +5,13 @@ import { Trash2 } from "lucide-react";
 import { Account, ExchangeRate } from "@/lib/types";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 type Props = { baseCurrency: string; rates: ExchangeRate[]; accounts: Account[]; reserveAccountIds: string[]; onBaseCurrency: (currency: string) => void; onRate: (rate: Omit<ExchangeRate, "id">) => void; onDeleteRate: (id: string) => void; onReserveAccounts: (ids: string[]) => void };
 
 export function CurrencySettings(props: Props) {
   const [currency, setCurrency] = useState("USD");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayDateOnly());
   const [value, setValue] = useState("");
   function submit(event: FormEvent) { event.preventDefault(); const rateToRub = Number(value.replace(",", ".")); if (!rateToRub || rateToRub <= 0 || currency === "RUB") return; props.onRate({ currency, date, rateToRub }); setValue(""); }
   return <>

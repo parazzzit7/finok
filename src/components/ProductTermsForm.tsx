@@ -5,6 +5,8 @@ import type { Account, FinancialProduct, InterestCapitalization, InterestFrequen
 import { resolveProductTermsAtDate } from "@/lib/productTerms";
 import { BottomSheet } from "@/components/BottomSheet";
 import { interestFrequencyLabel, productTypeLabel } from "@/components/ProductForm";
+import { FinokDateField } from "@/components/FinokDateWheelPicker";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 type Props = {
   product: FinancialProduct;
@@ -16,7 +18,7 @@ type Props = {
 const frequencies: InterestFrequency[] = ["daily", "monthly", "yearly"];
 
 export function ProductTermsForm({ product, accounts, onSubmit, onClose }: Props) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayDateOnly();
   const current = useMemo(() => resolveProductTermsAtDate(product, product.termsChanges, today), [product, today]);
   const [name, setName] = useState("");
   const [principal, setPrincipal] = useState("");
@@ -54,8 +56,8 @@ export function ProductTermsForm({ product, accounts, onSubmit, onClose }: Props
       <label>Название<input value={name} onChange={event=>setName(event.target.value)} placeholder={current.name}/></label>
       <div className="form-grid"><label>Сумма<input inputMode="decimal" value={principal} onChange={event=>setPrincipal(event.target.value)} placeholder={String(current.principal)}/></label><label>Ставка, %<input inputMode="decimal" value={annualRate} onChange={event=>setAnnualRate(event.target.value)} placeholder={String(current.annualRate)}/></label></div>
       <label>{product.type === "loan" ? "Счёт получения и оплаты" : "Счёт списания / зачисления"}<select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Сейчас: {accounts.find(account=>account.id===current.accountId)?.name ?? "не выбран"}</option>{matchingAccounts.map(account=><option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select></label>
-      <details className="form-disclosure"><summary>Дополнительные параметры <span>Начисление, срок и комментарий</span></summary><div className="disclosure-fields"><label>Начисление процентов<select value={interestFrequency} onChange={event=>setInterestFrequency(event.target.value as InterestFrequency|"")}><option value="">Сейчас: {interestFrequencyLabel(current.interestFrequency)}</option>{frequencies.map(value=><option value={value} key={value}>{interestFrequencyLabel(value)}</option>)}</select></label>{product.type === "deposit" && <label>Капитализация процентов<select value={capitalization} onChange={event=>setCapitalization(event.target.value as InterestCapitalization|"")}><option value="">Сейчас: {current.capitalization === "capitalized" ? "С капитализацией" : "Без капитализации"}</option><option value="capitalized">С капитализацией</option><option value="simple">Без капитализации</option></select></label>}<label>Дата окончания<input type="date" value={endDate} onChange={event=>setEndDate(event.target.value)}/><small className="field-hint">Сейчас: {current.endDate ?? "не указана"}</small></label><label>Комментарий<textarea value={comment} onChange={event=>setComment(event.target.value)} placeholder={current.comment ?? "Не указан"}/></label></div></details>
-      <label>Дата применения изменений <input required type="date" value={effectiveFrom} onChange={event=>setEffectiveFrom(event.target.value)}/></label>
+      <details className="form-disclosure"><summary>Дополнительные параметры <span>Начисление, срок и комментарий</span></summary><div className="disclosure-fields"><label>Начисление процентов<select value={interestFrequency} onChange={event=>setInterestFrequency(event.target.value as InterestFrequency|"")}><option value="">Сейчас: {interestFrequencyLabel(current.interestFrequency)}</option>{frequencies.map(value=><option value={value} key={value}>{interestFrequencyLabel(value)}</option>)}</select></label>{product.type === "deposit" && <label>Капитализация процентов<select value={capitalization} onChange={event=>setCapitalization(event.target.value as InterestCapitalization|"")}><option value="">Сейчас: {current.capitalization === "capitalized" ? "С капитализацией" : "Без капитализации"}</option><option value="capitalized">С капитализацией</option><option value="simple">Без капитализации</option></select></label>}<label>Дата окончания<FinokDateField value={endDate||current.endDate||today} onChange={setEndDate} label="Дата окончания"/><small className="field-hint">Сейчас: {current.endDate ?? "не указана"}</small></label><label>Комментарий<textarea value={comment} onChange={event=>setComment(event.target.value)} placeholder={current.comment ?? "Не указан"}/></label></div></details>
+      <label>Дата применения изменений <FinokDateField value={effectiveFrom} onChange={setEffectiveFrom} label="Дата применения изменений"/></label>
       {effectiveFrom < today && <p className="warning">Изменение применится задним числом: прогноз пересчитается с этой даты. Реальные операции не изменятся.</p>}
       {changes.length > 0 && <div className="reconciliation-preview"><b>С {effectiveFrom}:</b>{changes.map(([key, value])=><span key={key}>{labels[key]}: {String(value)}</span>)}</div>}
       {error && <p className="warning">{error}</p>}

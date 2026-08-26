@@ -6,6 +6,7 @@ import {Calculator,Check,RefreshCw,Scale,SlidersHorizontal} from "lucide-react";
 import type {FinancialScenario,ScenarioInput,ScenarioResult} from "@/lib/types";
 import {calculateFinancialScenario} from "@/lib/financialScenarios";
 import {MobileFormSection,MobileSheet} from "@/components/MobileSheet";
+import {FinokDateField} from "@/components/FinokDateWheelPicker";
 
 type Props={scenario:FinancialScenario;onSave:()=>void;onUpdate:(input:Partial<ScenarioInput>)=>void;onRecalculate:()=>void;onCreateProduct?:()=>void};
 type ComparisonDimension="term"|"upfront"|"rate"|"amount"|"extra_payment"|"start_delay";
@@ -187,7 +188,7 @@ function ScenarioEdit({scenario,onSubmit,onClose}:{scenario:FinancialScenario;on
         {scenario.input.monthlyPayment!==undefined&&<label>Заданный платёж в месяц<input type="number" min="0" inputMode="decimal" value={values.monthlyPayment} onChange={event=>update("monthlyPayment",event.target.value)}/></label>}
         {scenario.type==="early_repayment"&&<label>Доплата в месяц<input type="number" min="0" inputMode="decimal" value={values.extraMonthlyPayment} onChange={event=>update("extraMonthlyPayment",event.target.value)} aria-invalid={Boolean(earlyRepaymentError)}/></label>}
         {monthlyChangeVisible&&<label>{scenario.type==="subscription_cancel"?"Экономия на подписках в месяц":"Изменение в месяц"}<input type="number" inputMode="decimal" value={values.monthlyChange} onChange={event=>update("monthlyChange",event.target.value)}/>{scenario.type==="subscription_cancel"&&!values.monthlyChange&&<small>Если оставить пустым, используется сумма активных подписок из snapshot.</small>}</label>}
-        <div className="form-grid"><label>Дата начала<input type="date" value={values.startDate} onChange={event=>update("startDate",event.target.value)} aria-invalid={Boolean(startDateError)}/></label><label>Горизонт, мес.<input type="number" min="1" max="120" step="1" inputMode="numeric" value={values.horizon} onChange={event=>update("horizon",event.target.value)} aria-invalid={Boolean(horizonError)}/></label></div>
+        <div className="form-grid"><label>Дата начала<FinokDateField value={values.startDate} onChange={value=>update("startDate",value)} label="Дата начала"/></label><label>Горизонт, мес.<input type="number" min="1" max="120" step="1" inputMode="numeric" value={values.horizon} onChange={event=>update("horizon",event.target.value)} aria-invalid={Boolean(horizonError)}/></label></div>
         <label>{scenario.type==="early_repayment"?"Погашаемый кредит":"Источник денег"}<select value={values.sourceAccountId} onChange={event=>update("sourceAccountId",event.target.value)}><option value="">Не указан</option>{scenario.type==="early_repayment"?(scenario.baselineSnapshot.debts??[]).map(debt=><option value={debt.id} key={`${debt.sourceType}-${debt.id}`}>{debt.name} · {money(debt.outstandingPrincipal,debt.currency)}</option>):scenario.baselineSnapshot.balances.map(account=><option value={account.accountId} key={account.accountId}>{account.name} · {money(account.amount,account.currency)}</option>)}</select><small>Источник фиксируется для объяснимости; прогноз сейчас оценивает суммарные доступные деньги, а не отдельный счёт.</small></label>
       </div>
       {invalid&&<div className="scenario-notice critical" role="alert">{validationErrors.join(" ")}</div>}

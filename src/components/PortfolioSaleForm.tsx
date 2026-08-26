@@ -5,6 +5,7 @@ import { Account, InvestmentAsset } from "@/lib/types";
 import { convertViaRub, formatMoney } from "@/lib/money";
 import {MobileSheet} from "@/components/MobileSheet";
 import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -41,7 +42,7 @@ export function PortfolioSaleForm({ asset, accounts, onSubmit, onClose }: Props)
   const [commissionRate, setCommissionRate] = useState(asset.currency === "RUB" ? "1" : "");
   const [saleAccountId, setSaleAccountId] = useState(accounts[0]?.id ?? "");
   const [accountRate, setAccountRate] = useState(accounts[0]?.currency === "RUB" ? "1" : "");
-  const [saleDate, setSaleDate] = useState(new Date().toISOString().slice(0, 10));
+  const [saleDate, setSaleDate] = useState(todayDateOnly());
   const [saleComment, setSaleComment] = useState("");
 
   function submit(e: FormEvent) {

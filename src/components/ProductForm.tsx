@@ -5,6 +5,7 @@ import { Account, FinancialProductType, InterestCapitalization, InterestFrequenc
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import { BottomSheet } from "@/components/BottomSheet";
 import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -49,7 +50,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
   const [annualRate, setAnnualRate] = useState("");
   const [interestFrequency, setInterestFrequency] = useState<InterestFrequency>("monthly");
   const [capitalization, setCapitalization] = useState<InterestCapitalization>("capitalized");
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(todayDateOnly());
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
   const formId=useId();

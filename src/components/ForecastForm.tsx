@@ -6,6 +6,7 @@ import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import {MobileSheet} from "@/components/MobileSheet";
 import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 type Props = {
   accounts: Account[];
@@ -46,7 +47,7 @@ export function ForecastForm({ accounts, categories, onSubmit, baseCurrency, rat
   const [currency,setCurrency]=useState(accounts[0]?.currency ?? baseCurrency);
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [categoryId, setCategoryId] = useState("");
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(todayDateOnly());
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
   const [showAdvanced,setShowAdvanced]=useState(false);

@@ -203,7 +203,7 @@ test("форма операции показывает smart actions тольк�
   await form.getByRole("button",{name:"Перевод",exact:true}).click();await expect(form.getByRole("button",{name:"Чек",exact:true})).toHaveCount(0);await expect(form.getByRole("button",{name:"Описать",exact:true})).toHaveCount(0);
   await form.getByRole("button",{name:"Расход",exact:true}).click();await expect(form.getByRole("button",{name:"Чек",exact:true})).toBeVisible();
   await form.locator(".operation-date-trigger").click();
-  const picker=page.locator(".operation-date-sheet"),columns=picker.locator(".date-wheel-column");
+  const picker=page.locator(".finok-date-wheel-sheet"),columns=picker.locator(".date-wheel-column");
   await expect(picker).toBeVisible();await expect(columns).toHaveCount(3);await expect(picker.locator('input[type="date"]')).toHaveCount(0);await expect(page.locator("body")).toHaveCSS("position","fixed");expect(await columns.nth(0).evaluate(node=>getComputedStyle(node).scrollSnapType)).toBe("y mandatory");
   const pickerBox=await picker.boundingBox();expect(pickerBox?.height).toBeLessThanOrEqual(440);
   await columns.nth(0).getByRole("option",{name:"31",exact:true}).click();await columns.nth(2).getByRole("option",{name:"2025",exact:true}).click();await columns.nth(1).getByRole("option",{name:"февраля",exact:true}).click();

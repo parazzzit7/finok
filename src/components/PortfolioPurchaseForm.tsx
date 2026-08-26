@@ -8,6 +8,7 @@ import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import {MobileSheet} from "@/components/MobileSheet";
 import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -65,7 +66,7 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
   const [purchaseRate, setPurchaseRate] = useState("1");
   const [commissionRate, setCommissionRate] = useState("1");
   const [accountRate, setAccountRate] = useState(accounts[0]?.currency === "RUB" ? "1" : "");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayDateOnly());
   const [comment, setComment] = useState("");
   const [exchangeId,setExchangeId]=useState<ExchangeId|"">("");
   const [ticker,setTicker]=useState("");

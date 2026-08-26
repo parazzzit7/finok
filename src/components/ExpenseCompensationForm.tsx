@@ -5,10 +5,11 @@ import {Account,Category,Transaction} from "@/lib/types";
 import {formatMoney,remainingExpenseAmount} from "@/lib/money";
 import {MobileSheet} from "@/components/MobileSheet";
 import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 export function ExpenseCompensationForm({expense,transactions,accounts,categories,onSubmit,onClose}:{expense:Transaction;transactions:Transaction[];accounts:Account[];categories:Category[];onSubmit:(transaction:Omit<Transaction,"id">)=>void;onClose:()=>void}){
   const available=remainingExpenseAmount(expense,transactions),account=accounts.find(item=>item.id===expense.accountId),category=categories.find(item=>item.id===expense.categoryId);
-  const [title,setTitle]=useState(`Компенсация: ${expense.title||expense.comment||category?.name||"расход"}`),[amount,setAmount]=useState(""),[date,setDate]=useState(new Date().toISOString().slice(0,10)),[accountId,setAccountId]=useState(expense.accountId),[comment,setComment]=useState(""),[error,setError]=useState("");
+  const [title,setTitle]=useState(`Компенсация: ${expense.title||expense.comment||category?.name||"расход"}`),[amount,setAmount]=useState(""),[date,setDate]=useState(todayDateOnly()),[accountId,setAccountId]=useState(expense.accountId),[comment,setComment]=useState(""),[error,setError]=useState("");
   const target=accounts.find(item=>item.id===accountId),value=Number(amount.replace(",","."));const valid=Number.isFinite(value)&&value>0&&value<=available+0.000001&&Boolean(target);
   const submit=(event:FormEvent)=>{event.preventDefault();if(!valid){setError(value>available?`Можно компенсировать не больше ${formatMoney(available,account?.currency)}.`:"Укажите сумму и счёт зачисления.");return}onSubmit({type:"reimbursement",amount:value,baseAmount:value,accountId,date,title:title.trim()||undefined,comment:comment.trim()||undefined,linkedExpenseId:expense.id,categoryId:expense.categoryId});onClose()};
   const source=useMemo(()=>`${expense.title||expense.comment||category?.name||"Расход"} · ${formatMoney(expense.amount,account?.currency)} · ${new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long"}).format(new Date(`${expense.date}T12:00:00`))}`,[expense,category,account]);
