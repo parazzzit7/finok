@@ -26,11 +26,11 @@ export function FinokDateWheelPicker({open,value,onConfirm,onCancel,title="Вы�
 export function FinokDateField({value,onChange,label="Дата",title,minDate,maxDate,disabled=false,className=""}:{value:string;onChange:(value:string)=>void;label?:string;title?:string;minDate?:string;maxDate?:string;disabled?:boolean;className?:string}){const [open,setOpen]=useState(false);return <><button type="button" className={`finok-date-field ${className}`} disabled={disabled} onClick={()=>setOpen(true)} aria-label={label}><CalendarDays size={17}/><span>{formatDateOnlyLabel(value)}</span></button><FinokDateWheelPicker open={open} value={value} title={title??label} minDate={minDate} maxDate={maxDate} onCancel={()=>setOpen(false)} onConfirm={next=>{onChange(next);setOpen(false)}}/></>}
 
 function Wheel({label,options,value,onChange,onActivate,onFeedback}:{label:string;options:Option[];value:number;onChange:(value:number)=>void;onActivate:()=>void;onFeedback:(value:number)=>void}){
-  const ref=useRef<HTMLDivElement>(null),current=useRef(value),timer=useRef<number|null>(null),momentum=useRef<number|null>(null),drag=useRef<{pointerId:number;y:number;time:number;velocity:number}|null>(null);
+  const ref=useRef<HTMLDivElement>(null),current=useRef(value),initialized=useRef(false),timer=useRef<number|null>(null),momentum=useRef<number|null>(null),drag=useRef<{pointerId:number;y:number;time:number;velocity:number}|null>(null);
   const index=Math.max(0,options.findIndex(item=>item.value===value));
   const scroll=(next:number,behavior:ScrollBehavior="auto")=>ref.current?.scrollTo({top:next*ROW,behavior});
   const stopMomentum=()=>{if(momentum.current!==null)cancelAnimationFrame(momentum.current);momentum.current=null};
-  useLayoutEffect(()=>{current.current=value;scroll(index)},[index,value]);
+  useLayoutEffect(()=>{if(!initialized.current){initialized.current=true;current.current=value;scroll(index);return}if(current.current!==value){current.current=value;scroll(index)}},[index,value]);
   useEffect(()=>()=>{if(timer.current!==null)clearTimeout(timer.current);stopMomentum()},[]);
   const select=(next:number)=>{const item=options[Math.max(0,Math.min(options.length-1,next))];if(!item||item.value===current.current)return;current.current=item.value;onChange(item.value);onFeedback(item.value)};
   const settle=()=>{const node=ref.current;if(!node)return;node.style.removeProperty("scroll-snap-type");scroll(Math.round(node.scrollTop/ROW),"smooth")};

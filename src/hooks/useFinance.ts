@@ -352,7 +352,7 @@ export function useFinance() {
   /** One editor write: metadata update plus at most one append-only terms version. */
   const saveAccountEditor = (id:string, nextInput:Omit<Account,"id">) => {
     const current=currentState.current.accounts.find(account=>account.id===id);if(!current)return{ok:false as const,error:"Счёт не найден"};
-    const today=new Date().toISOString().slice(0,10);const currentTerms=resolveAccountTermsAtDate(current.baseTerms,current.termsChanges,today);
+    const today=todayDateOnly();const currentTerms=resolveAccountTermsAtDate(current.baseTerms,current.termsChanges,today);
     const changedType=(current.baseKind??"other")!==(nextInput.baseKind??"other");
     const linked=currentState.current.transactions.some(tx=>tx.accountId===id||tx.destinationAccountId===id||tx.parts?.some(part=>part.accountId===id));
     if(changedType&&linked)return{ok:false as const,error:"Тип нельзя изменить: у счёта есть операции. История и ledger останутся без изменений."};
@@ -412,18 +412,18 @@ export function useFinance() {
     const kind=account.baseKind??"other",clean=nonEmptyAccountTermsPatch(patch,kind),cleanClear=normalizeAccountTermsClear(clear,kind);
     const error=validateAccountTermsPatch(kind,account.baseTerms??{},clean,cleanClear);if(error)return{ok:false as const,error};
     for(const linkedId of [clean.paymentAccountId,clean.interestPayoutAccountId])if(linkedId&&!currentState.current.accounts.some(item=>item.id===linkedId))return{ok:false as const,error:"Выберите существующий связанный счёт"};
-    const today=new Date().toISOString().slice(0,10),created:AccountTermsChange={id:crypto.randomUUID(),accountId,effectiveFrom,createdAt:new Date().toISOString(),patch:clean,...(cleanClear.length?{clear:cleanClear}:{}),source:"user",status:effectiveFrom>today?"scheduled":"active",...(note?.trim()?{note:note.trim()}: {})};
+    const today=todayDateOnly(),created:AccountTermsChange={id:crypto.randomUUID(),accountId,effectiveFrom,createdAt:new Date().toISOString(),patch:clean,...(cleanClear.length?{clear:cleanClear}:{}),source:"user",status:effectiveFrom>today?"scheduled":"active",...(note?.trim()?{note:note.trim()}: {})};
     setState(s=>{const before=s.accounts.find(item=>item.id===accountId),next=before?{...before,termsChanges:[...(before.termsChanges??[]),created]}:undefined;return next?addAudit({...s,accounts:s.accounts.map(item=>item.id===accountId?next:item)},"accountTermsChange",created.id,"create",undefined,created,"Изменение условий счёта"):s});
     return{ok:true as const,change:created};
   };
-  const cancelFutureAccountTermsChange=(accountId:string,changeId:string,today=new Date().toISOString().slice(0,10))=>{
+  const cancelFutureAccountTermsChange=(accountId:string,changeId:string,today=todayDateOnly())=>{
     const change=currentState.current.accounts.find(item=>item.id===accountId)?.termsChanges?.find(item=>item.id===changeId);
     if(!change||change.status==="cancelled"||change.effectiveFrom<=today)return{ok:false as const,error:"Отменить можно только будущее изменение"};
     setState(s=>{const before=s.accounts.find(item=>item.id===accountId),next=before?{...before,termsChanges:(before.termsChanges??[]).map(item=>item.id===changeId?{...item,status:"cancelled" as const,updatedAt:new Date().toISOString()}:item)}:undefined;return next?addAudit({...s,accounts:s.accounts.map(item=>item.id===accountId?next:item)},"accountTermsChange",changeId,"cancel",before,next,"Отмена будущего изменения условий"):s});
     return{ok:true as const};
   };
   const updateFutureAccountTermsChange=(accountId:string,changeId:string,patch:AccountTermsPatch,effectiveFrom:string,clear:Array<keyof AccountTerms>=[],note?:string)=>{
-    const account=currentState.current.accounts.find(item=>item.id===accountId);const existing=account?.termsChanges?.find(item=>item.id===changeId),today=new Date().toISOString().slice(0,10);
+    const account=currentState.current.accounts.find(item=>item.id===accountId);const existing=account?.termsChanges?.find(item=>item.id===changeId),today=todayDateOnly();
     if(!account||!existing||existing.status==="cancelled"||existing.effectiveFrom<=today)return{ok:false as const,error:"Изменить можно только будущее изменение"};
     if(!isCalendarDate(effectiveFrom)||effectiveFrom<=today)return{ok:false as const,error:"Для запланированного изменения укажите будущую дату"};
     const kind=account.baseKind??"other",clean=nonEmptyAccountTermsPatch(patch,kind),cleanClear=normalizeAccountTermsClear(clear,kind);
@@ -566,12 +566,12 @@ export function useFinance() {
     const error = validateProductTermsPatch(product, clean);
     if (error) return { ok: false as const, error };
     if (clean.accountId && !currentState.current.accounts.some(account => account.id === clean.accountId && account.currency === (clean.currency ?? product.currency))) return { ok: false as const, error: "Выберите существующий счёт в валюте продукта" };
-    const created: ProductTermsChange = { id: crypto.randomUUID(), productId, effectiveFrom, createdAt: new Date().toISOString(), patch: clean, source: "user",status:effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active" };
+    const created: ProductTermsChange = { id: crypto.randomUUID(), productId, effectiveFrom, createdAt: new Date().toISOString(), patch: clean, source: "user",status:effectiveFrom>todayDateOnly()?"scheduled":"active" };
     setState(s => { const before=s.products.find(item=>item.id===productId); const next=before?{...before,termsChanges:[...(before.termsChanges??[]),created]}:undefined; return next?addAudit({...s,products:s.products.map(item=>item.id===productId?next:item)},"product",productId,"update",before,next,"Изменение условий продукта"):s; });
     return { ok: true as const, change: created };
   };
 
-  const cancelFutureProductTermsChange = (productId: string, changeId: string, today = new Date().toISOString().slice(0, 10)) => {
+  const cancelFutureProductTermsChange = (productId: string, changeId: string, today = todayDateOnly()) => {
     const product = currentState.current.products.find(item=>item.id===productId); const change=product?.termsChanges?.find(item=>item.id===changeId);
     if (!product || !change || change.effectiveFrom <= today || change.cancelledAt) return { ok: false as const, error: "Можно отменить только будущее изменение" };
     setState(s=>{const before=s.products.find(item=>item.id===productId);const next=before?{...before,termsChanges:(before.termsChanges??[]).map(item=>item.id===changeId?{...item,status:"cancelled" as const,cancelledAt:new Date().toISOString(),updatedAt:new Date().toISOString()}:item)}:undefined;return next?addAudit({...s,products:s.products.map(item=>item.id===productId?next:item)},"product",productId,"update",before,next,"Отмена будущего изменения условий"):s});
@@ -651,13 +651,13 @@ export function useFinance() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `finok-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `finok-${todayDateOnly()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const exportBackup = () => {
-    const backup=createBackup(state);const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=`finok-backup-${new Date().toISOString().slice(0,10)}.json`;link.click();URL.revokeObjectURL(url);
+    const backup=createBackup(state);const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=`finok-backup-${todayDateOnly()}.json`;link.click();URL.revokeObjectURL(url);
   };
 
   const importBackup = (backup: FinanceBackup, mode: BackupMode) => {
@@ -897,7 +897,7 @@ function normalizeState(state: Partial<FinanceState>): FinanceState {
     transactions: (state.transactions ?? []).map(tx => {const normalized=normalizeTransaction(tx,accounts);return normalized.eventId&&(!eventIds.has(normalized.eventId)||(normalized.type!=="income"&&normalized.type!=="expense"))?{...normalized,eventId:undefined}:normalized}),
     budgets: state.budgets ?? [],
     forecasts: state.forecasts ?? [],
-    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [], termsChanges:(product.termsChanges??[]).map(change=>({...change,status:change.status??(change.cancelledAt?"cancelled":change.effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active")})), recordStatus: product.recordStatus ?? (product.archived ? "archived" : "active") })),
+    products: (state.products ?? []).map(product => ({ ...product, capitalization: product.capitalization ?? "capitalized", events: product.events ?? [], termsChanges:(product.termsChanges??[]).map(change=>({...change,status:change.status??(change.cancelledAt?"cancelled":change.effectiveFrom>todayDateOnly()?"scheduled":"active")})), recordStatus: product.recordStatus ?? (product.archived ? "archived" : "active") })),
     portfolio: (state.portfolio ?? []).map(normalizeInvestmentAsset),
     goals: state.goals ?? [],
     hiddenDashboardWidgets: state.hiddenDashboardWidgets ?? [],
@@ -1039,7 +1039,7 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
     saleBaseAmount: asset.saleBaseAmount,
     saleAccountId: asset.saleAccountId,
     currency: asset.currency ?? "RUB",
-    purchaseDate: asset.purchaseDate ?? asset.date ?? new Date().toISOString().slice(0, 10),
+    purchaseDate: asset.purchaseDate ?? asset.date ?? todayDateOnly(),
     saleDate: asset.saleDate,
     status: asset.status ?? "open",
     comment: asset.comment,
@@ -1051,7 +1051,7 @@ function normalizeInvestmentAsset(asset: Partial<InvestmentAsset> & {
 }
 
 function cancellationInfo(reason: string) {
-  const now=new Date();return { id: crypto.randomUUID(), cancelledAt: now.toISOString(), effectiveDate: now.toISOString().slice(0,10), reason: reason.trim() || "Отмена пользователем" };
+  const now=new Date();return { id: crypto.randomUUID(), cancelledAt: now.toISOString(), effectiveDate: todayDateOnly(now), reason: reason.trim() || "Отмена пользователем" };
 }
 
 function addAudit(state: FinanceState, entityType: string, entityId: string, action: AuditAction, previousValue?: unknown, nextValue?: unknown, details?: string): FinanceState {

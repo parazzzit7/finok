@@ -5,10 +5,11 @@ import { formatCompactNumber, formatMoney } from "@/lib/money";
 import { convertCurrency } from "@/lib/currency";
 import { calculateProductValue, isActiveProduct, outstandingPrincipal, projectDepositValue } from "@/lib/productMath";
 import { resolveProductTermsAtDate } from "@/lib/productTerms";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 export function LoanRepaymentChart({loans,baseCurrency,rates,aggregate=false}:{loans:FinancialProduct[];baseCurrency?:string;rates?:ExchangeRate[];aggregate?:boolean}){
   if(!loans.length)return null;
-  const today=new Date().toISOString().slice(0,10),currency=baseCurrency??resolveProductTermsAtDate(loans[0],loans[0].termsChanges,today).currency;
+  const today=todayDateOnly(),currency=baseCurrency??resolveProductTermsAtDate(loans[0],loans[0].termsChanges,today).currency;
   const scheduled=loans.filter(isActiveProduct).flatMap(loan=>loanSchedule(loan,today).map(item=>({ ...item, loan })));
   const missingCurrencies=new Set<string>();
   const combined=new Map<string,{date:string;principal:number;interest:number}>();
@@ -35,7 +36,7 @@ export function ActualDepositChart({deposits}:{deposits:FinancialProduct[]}){if(
  */
 export function AggregateDepositGrowthChart({deposits,baseCurrency,rates}:{deposits:FinancialProduct[];baseCurrency:string;rates:ExchangeRate[]}){
   const active=deposits.filter(isActiveProduct);if(!active.length)return null;
-  const today=new Date().toISOString().slice(0,10),ends=active.map(item=>resolveProductTermsAtDate(item,item.termsChanges,today).endDate??addMonths(today,12)),last=ends.sort().at(-1)??addMonths(today,12),months=Math.max(1,monthDistance(today,last)),step=Math.max(1,Math.ceil(months/24)),offsets=Array.from({length:Math.floor(months/step)+1},(_,index)=>index*step),missingCurrencies=new Set<string>(),data:Array<{date:string;own:number;interest:number;total:number}>=[];
+  const today=todayDateOnly(),ends=active.map(item=>resolveProductTermsAtDate(item,item.termsChanges,today).endDate??addMonths(today,12)),last=ends.sort().at(-1)??addMonths(today,12),months=Math.max(1,monthDistance(today,last)),step=Math.max(1,Math.ceil(months/24)),offsets=Array.from({length:Math.floor(months/step)+1},(_,index)=>index*step),missingCurrencies=new Set<string>(),data:Array<{date:string;own:number;interest:number;total:number}>=[];
   if(offsets.at(-1)!==months)offsets.push(months);
   for(const month of offsets){const date=month===months?last:addMonths(today,month);let own=0,interest=0;for(const deposit of active){const terms=resolveProductTermsAtDate(deposit,deposit.termsChanges,today);if(date<terms.startDate)continue;const effectiveDate=terms.endDate&&date>terms.endDate?terms.endDate:date,projection=projectDepositValue(deposit,today,effectiveDate),convertedOwn=convertCurrency(projection.own,terms.currency,baseCurrency,date,rates),convertedInterest=convertCurrency(projection.interest,terms.currency,baseCurrency,date,rates);if(convertedOwn===undefined||convertedInterest===undefined){missingCurrencies.add(terms.currency);continue}own+=convertedOwn;interest+=convertedInterest}data.push({date,own,interest,total:own+interest})}
   const subtitle=`Все активные вклады${step>1?` · шаг ${step} мес.`:""}`;

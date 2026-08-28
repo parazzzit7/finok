@@ -5,11 +5,12 @@ import {ChevronRight, X} from "lucide-react";
 import {activeChangeDigest,generateChangeDigest,unreadActiveChangeDigest} from "@/lib/changeDigest";
 import type {ChangeDigestItem,ChangeDigestPreferences,FinanceState} from "@/lib/types";
 import {MobileSheet} from "@/components/MobileSheet";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 type Props={state:FinanceState;balances:Record<string,number>;sinceAt?:string;onMarkSeen:(ids:string[])=>void;onMarkViewed:(ids:string[])=>void;onPreferences:(patch:Partial<ChangeDigestPreferences>)=>void;onNavigate:(url:string)=>void;hideCard?:boolean;open?:boolean;onOpenChange?:(open:boolean)=>void};
 
 export function ChangeDigest({state,balances,sinceAt,onMarkSeen,onMarkViewed,onPreferences,onNavigate,hideCard=false,open:controlledOpen,onOpenChange}:Props){
-  const today=new Date().toISOString().slice(0,10),sevenDaysAgo=new Date(Date.now()-7*24*60*60*1000).toISOString();const generated=useMemo(()=>generateChangeDigest(state,{since:sevenDaysAgo,today,balances,preferences:state.changeDigestPreferences}),[state,sevenDaysAgo,today,balances]);const items=useMemo(()=>activeChangeDigest(generated,state.digestReadAt,new Date().toISOString()),[generated,state.digestReadAt]);const unread=useMemo(()=>unreadActiveChangeDigest(generated,state.digestReadAt,new Date().toISOString()),[generated,state.digestReadAt]);
+  const today=todayDateOnly(),sevenDaysAgo=new Date(Date.now()-7*24*60*60*1000).toISOString();const generated=useMemo(()=>generateChangeDigest(state,{since:sevenDaysAgo,today,balances,preferences:state.changeDigestPreferences}),[state,sevenDaysAgo,today,balances]);const items=useMemo(()=>activeChangeDigest(generated,state.digestReadAt,new Date().toISOString()),[generated,state.digestReadAt]);const unread=useMemo(()=>unreadActiveChangeDigest(generated,state.digestReadAt,new Date().toISOString()),[generated,state.digestReadAt]);
   const [localOpen,setLocalOpen]=useState(false),[snapshot,setSnapshot]=useState<ChangeDigestItem[]>([]),[filter,setFilter]=useState("all");
   const open=controlledOpen??localOpen;
   const setOpen=(value:boolean)=>{if(controlledOpen===undefined)setLocalOpen(value);onOpenChange?.(value)};

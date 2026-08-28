@@ -211,6 +211,27 @@ test("форма операции показывает smart actions тольк�
   await picker.getByRole("button",{name:"Готово",exact:true}).click();await expect(picker).toBeHidden();await expect(form.locator(".operation-date-trigger")).toContainText("28 февраля");
 });
 
+test("wheel различает слабый и сильный flick, останавливается касанием и не выходит за 2222",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-390","Физика wheel на базовом iPhone viewport");
+  await page.locator(".today-money").getByRole("button",{name:"＋ Добавить",exact:true}).click();
+  await page.locator(".operation-date-trigger").click();
+  const year=page.locator(".finok-date-wheel-sheet .date-wheel-column").nth(2);
+  const selected=async()=>Number(await year.getByRole("option",{selected:true}).textContent());
+  const reset=async(value:number)=>{await year.getByRole("option",{name:String(value),exact:true}).click();await page.waitForTimeout(450);expect(await selected()).toBe(value)};
+  const box=await year.boundingBox();expect(box).not.toBeNull();const x=(box?.x??0)+(box?.width??0)/2,y=(box?.y??0)+(box?.height??0)*.72;
+  await reset(2050);
+  await page.mouse.move(x,y);await page.mouse.down();await page.waitForTimeout(100);await page.mouse.move(x,y-10);await page.waitForTimeout(100);await page.mouse.up();await page.waitForTimeout(850);
+  const weak=await selected();
+  await reset(2050);
+  await page.mouse.move(x,y);await page.mouse.down();await page.waitForTimeout(12);await page.mouse.move(x,y-80);await page.waitForTimeout(12);await page.mouse.up();await page.waitForTimeout(850);
+  const strong=await selected();expect(strong-2050).toBeGreaterThan(weak-2050);
+  await reset(2050);
+  await page.mouse.move(x,y);await page.mouse.down();await page.waitForTimeout(12);await page.mouse.move(x,y-100);await page.mouse.up();await page.waitForTimeout(60);
+  await page.mouse.move(x,y);await page.mouse.down();const stoppedAt=await year.evaluate(node=>node.scrollTop);await page.waitForTimeout(160);expect(Math.abs((await year.evaluate(node=>node.scrollTop))-stoppedAt)).toBeLessThan(3);await page.mouse.up();await page.waitForTimeout(450);
+  expect(Math.abs((await year.evaluate(node=>node.scrollTop))/40-Math.round((await year.evaluate(node=>node.scrollTop))/40))).toBeLessThan(.05);
+  await reset(2221);await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y-140);await page.mouse.up();await page.waitForTimeout(850);expect(await selected()).toBeLessThanOrEqual(2222);
+});
+
 test("подтверждённая будущая операция остаётся в Планах до своей даты",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Планы на iPhone");
   const future={...seedState,transactions:[...(seedState.transactions??[]),{id:"future-confirmed-rent",type:"expense" as const,amount:15000,baseAmount:15000,accountId:"card",categoryId:"food",title:"Будущая аренда",date:"2099-09-01",recordStatus:"active" as const}]};
@@ -219,6 +240,16 @@ test("подтверждённая будущая операция остаёт�
   await expect(page.getByText("Будущая аренда",{exact:true})).toHaveCount(0);
   await page.getByRole("tab",{name:/Планы/}).click();
   await expect(page.getByText("Будущая аренда",{exact:true})).toBeVisible();await expect(page.locator(".transactions")).toContainText("План");
+});
+
+test("детали счёта держат действия в обычном flow, а операции не создают вложенный scroll",async({page},testInfo)=>{
+  test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Детали счёта на целевых iPhone viewport");
+  await go(page,"Деньги");await page.locator('[data-account-id="card"]').click();
+  const detail=page.locator(".account-detail-screen"),actions=detail.locator(".account-action-list"),recent=detail.locator(".account-recent-transactions"),danger=detail.locator(".account-danger-action");
+  await expect(actions.getByRole("button",{name:/Редактировать/})).toBeVisible();await expect(actions.getByRole("button",{name:/Сверить баланс/})).toBeVisible();
+  const flow=await page.evaluate(()=>{const screen=document.querySelector<HTMLElement>(".account-detail-screen")!,actions=document.querySelector<HTMLElement>(".account-action-list")!,recent=document.querySelector<HTMLElement>(".account-recent-transactions")!;return{screenOverflow:getComputedStyle(screen).overflowY,recentOverflow:getComputedStyle(recent).overflowY,actionsBottom:actions.getBoundingClientRect().bottom,recentTop:recent.getBoundingClientRect().top,horizontal:screen.scrollWidth-screen.clientWidth}});
+  expect(flow.screenOverflow).toMatch(/auto|scroll/);expect(flow.recentOverflow).toBe("visible");expect(flow.recentTop).toBeGreaterThanOrEqual(flow.actionsBottom);expect(flow.horizontal).toBeLessThanOrEqual(0);
+  await detail.evaluate(node=>node.scrollTo(0,node.scrollHeight));const dangerBox=await danger.boundingBox(),navBox=await page.locator(".mobile-nav").boundingBox();expect(dangerBox).not.toBeNull();expect(navBox).not.toBeNull();expect((dangerBox?.y??Infinity)+(dangerBox?.height??0)).toBeLessThanOrEqual((navBox?.y??0)+1);
 });
 
 test("новый счёт использует один scroll-body и сохраняется из доступного footer",async({page},testInfo)=>{

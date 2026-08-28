@@ -3,6 +3,7 @@
 import { Pause, Play, Trash2, Type } from "lucide-react";
 import { useState } from "react";
 import type { ChatMessage } from "@/lib/types";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 type Props = { messages: ChatMessage[]; pendingOperation: boolean; onDelete: (id: string) => void; onConfirm: () => void; onCancel: () => void };
 
@@ -33,5 +34,5 @@ function StructuredMessage({ lines }: { lines: string[] }) {
   return <div className="chat-structured-message"><strong>{title}</strong>{rest.map((line, index) => <span key={`${line}-${index}`} className={/^сумма:/i.test(line) ? "chat-structured-amount" : ""}>{line.replace(/^сумма:\s*/i, "")}</span>)}</div>;
 }
 
-function messageDay(value?: string) { const date = value ? new Date(value) : new Date(), today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate() - 1); const key = (item: Date) => item.toISOString().slice(0, 10); return key(date) === key(today) ? "Сегодня" : key(date) === key(yesterday) ? "Вчера" : new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" }).format(date); }
+function messageDay(value?: string) { const date = value ? new Date(value) : new Date(), today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate() - 1); return todayDateOnly(date) === todayDateOnly(today) ? "Сегодня" : todayDateOnly(date) === todayDateOnly(yesterday) ? "Вчера" : new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" }).format(date); }
 function formatDuration(seconds: number) { const safe = Math.max(0, Math.round(seconds)); return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`; }

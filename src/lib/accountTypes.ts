@@ -1,4 +1,5 @@
 import type { Account, AccountBaseKind, AccountPurpose, AccountSubtype, AccountTerms, AccountTermsChange, AccountType, AccountTypeDefinition } from "./types";
+import { todayDateOnly } from "./dateOnly";
 
 export type CanonicalAccountType = Exclude<AccountType,"debit"|"credit"|"savings"|"investment">;
 
@@ -108,7 +109,7 @@ export function migrateAccount(account:Account):Account {
   const accountTypeDefinitionId = OLD_DEFINITION_IDS[account.accountTypeDefinitionId ?? ""] ?? account.accountTypeDefinitionId ?? defaultDefinitionId(type,account.subtype);
   const rawAccount=account as Account & {annualInterestRate?:number;creditLimit?:number;paymentDate?:string;baseTerms?:AccountTerms;termsChanges?:AccountTermsChange[]};
   const baseTerms=canonicalCreditCardTerms(rawAccount.baseTerms??legacyAccountTerms(rawAccount),baseKind);
-  const termsChanges=(rawAccount.termsChanges??[]).map(change=>({...change,patch:canonicalCreditCardTerms(change.patch,baseKind),clear:baseKind==="credit_card"?change.clear?.filter(key=>!["annualRate","creditLimit","minimumPayment","paymentDate"].includes(key)):change.clear,status:change.status??((change as AccountTermsChange & {cancelledAt?:string}).cancelledAt?"cancelled":change.effectiveFrom>new Date().toISOString().slice(0,10)?"scheduled":"active")}));
+  const termsChanges=(rawAccount.termsChanges??[]).map(change=>({...change,patch:canonicalCreditCardTerms(change.patch,baseKind),clear:baseKind==="credit_card"?change.clear?.filter(key=>!["annualRate","creditLimit","minimumPayment","paymentDate"].includes(key)):change.clear,status:change.status??((change as AccountTermsChange & {cancelledAt?:string}).cancelledAt?"cancelled":change.effectiveFrom>todayDateOnly()?"scheduled":"active")}));
   return{...account,type,purpose,baseKind,accountTypeDefinitionId,baseTerms,termsChanges};
 }
 

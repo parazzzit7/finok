@@ -5,10 +5,11 @@ import { ExchangeId, InvestmentAsset, QuoteProviderPreference } from "@/lib/type
 import { EXCHANGES } from "@/lib/quotes";
 import {MobileSheet} from "@/components/MobileSheet";
 import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 const CURRENCIES=["RUB","USD","EUR","KZT","CNY"];
 export function PortfolioPriceForm({asset,onSubmit,onClose}:{asset:InvestmentAsset;onSubmit:(value:Partial<InvestmentAsset>)=>void;onClose:()=>void}){
-  const [price,setPrice]=useState(asset.currentPrice?String(asset.currentPrice):"");const [currency,setCurrency]=useState(asset.currentPriceCurrency??asset.currency);const [rate,setRate]=useState(asset.currentPriceExchangeRate?String(asset.currentPriceExchangeRate):currency==="RUB"?"1":"");const [date,setDate]=useState(asset.currentPriceUpdatedAt??new Date().toISOString().slice(0,10));
+  const [price,setPrice]=useState(asset.currentPrice?String(asset.currentPrice):"");const [currency,setCurrency]=useState(asset.currentPriceCurrency??asset.currency);const [rate,setRate]=useState(asset.currentPriceExchangeRate?String(asset.currentPriceExchangeRate):currency==="RUB"?"1":"");const [date,setDate]=useState(asset.currentPriceUpdatedAt??todayDateOnly);
   const [exchangeId,setExchangeId]=useState<ExchangeId|"">(asset.exchangeId??"");const [ticker,setTicker]=useState(asset.ticker??"");const [isin,setIsin]=useState(asset.isin??"");const [figi,setFigi]=useState(asset.figi??"");const [quoteProvider,setQuoteProvider]=useState<QuoteProviderPreference>(asset.quoteProvider??"auto");
   function submit(e:FormEvent){e.preventDefault();const currentPrice=Number(price.replace(",","."));const currentPriceExchangeRate=currency==="RUB"?1:Number(rate.replace(",","."));if(price&&(!currentPrice||currentPrice<=0||!currentPriceExchangeRate||currentPriceExchangeRate<=0))return;onSubmit({...(currentPrice>0?{currentPrice,currentPriceCurrency:currency,currentPriceExchangeRate,currentPriceUpdatedAt:date}:{}),exchangeId:exchangeId||undefined,ticker:ticker.trim().toUpperCase()||undefined,isin:isin.trim().toUpperCase()||undefined,figi:figi.trim()||undefined,quoteProvider,providerInstrumentId:undefined,quoteError:undefined});onClose()}
   const formId="portfolio-price-form";

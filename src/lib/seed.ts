@@ -2,9 +2,10 @@ import { FinanceState } from "./types";
 import { defaultDashboardSections } from "./dashboardSections";
 import { DEFAULT_CALENDAR_SETTINGS } from "./calendarSettings";
 import { DEFAULT_ACCOUNT_TYPE_DEFINITIONS } from "./accountTypes";
+import { todayDateOnly } from "./dateOnly";
 
-const month = new Date().toISOString().slice(0, 7);
-const today = new Date().toISOString().slice(0, 10);
+const today = todayDateOnly();
+const month = today.slice(0, 7);
 
 export const defaultCategories: FinanceState["categories"] = [
   { id: "salary", name: "Зарплата", type: "income", icon: "💼", color: "#00A884" },

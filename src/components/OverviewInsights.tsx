@@ -7,6 +7,7 @@ import { Account, Budget, Category, DashboardWidgetId, FinancialGoal, Investment
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
 import { groupTransactionsByAnalyticsCategory } from "@/lib/categoryHierarchy";
 import { FinokDateField } from "@/components/FinokDateWheelPicker";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 type Props = {
   accounts: Account[];
@@ -73,7 +74,7 @@ function CashFlowChart({ transactions }: { transactions: Transaction[] }) {
       const date = new Date();
       date.setDate(1);
       date.setMonth(date.getMonth() - (5 - offset));
-      const key = date.toISOString().slice(0, 7);
+      const key = todayDateOnly(date).slice(0, 7);
       const monthTransactions = transactions.filter(tx => tx.date.startsWith(key));
       const income = monthTransactions.filter(tx => tx.type === "income").reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
       const expense = monthTransactions.filter(tx => tx.type === "expense").reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
