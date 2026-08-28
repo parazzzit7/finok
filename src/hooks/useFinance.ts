@@ -29,6 +29,7 @@ import { DEFAULT_CHANGE_DIGEST_PREFERENCES } from "@/lib/changeDigest";
 import { accountTransactionIds, deactivateLinkedTransactions, productTransactionIds, restoreLinkedTransactions } from "@/lib/productLifecycle";
 import { isCreditCardCashWithdrawal, validateCreditCardOperation } from "@/lib/creditMath";
 import { isValidCategoryParent, normalizeCategoryHierarchy } from "@/lib/categoryHierarchy";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -224,7 +225,7 @@ export function useFinance() {
 
   const ledgerEntries = useMemo(() => buildLedgerEntries(state), [state.accounts,state.transactions,state.portfolio,state.products,state.adjustments]);
   const balances = useMemo(
-    () => {const today=new Date().toISOString().slice(0,10);return Object.fromEntries(state.accounts.map(a => [a.id, accountBalanceFromLedger(a.initialBalance,a.id,ledgerEntries,today)]))},
+    () => {const today=todayDateOnly();return Object.fromEntries(state.accounts.map(a => [a.id, accountBalanceFromLedger(a.initialBalance,a.id,ledgerEntries,today)]))},
     [state.accounts, ledgerEntries]
   );
   const accountBalanceAt=(accountId:string,date:string)=>{const account=state.accounts.find(item=>item.id===accountId);return account?accountBalanceFromLedger(account.initialBalance,accountId,ledgerEntries,date):0};

@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, ArrowLeftRight, CalendarClock, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Search, X, House, List, MoreHorizontal, Settings, Bell } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
-import { applyEventAccounting, formatCompactMoney, formatMoney, investmentPurchaseDebit, investmentSaleCredit, isActiveAnalyticsTransaction, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
+import { applyEventAccounting, formatCompactMoney, formatMoney, investmentPurchaseDebit, investmentSaleCredit, isActiveAnalyticsTransaction, isEffectiveOperation, isPlannedOperation, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
 import { TransactionEditor } from "@/components/TransactionEditor";
 import { Analytics } from "@/components/Analytics";
@@ -121,9 +121,9 @@ export default function Home() {
   const setTab=(next:PrimaryTab)=>{const scroller=contentRef.current;if(next!=="plan")setPlanFullEventsOpen(false);if(next===tab){(scroller??window).scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});return}tabScroll.current[tab]=scroller?.scrollTop??window.scrollY;setTabState(next);history.replaceState(history.state,"",`${location.pathname}${location.search}#${next}`)};
   useLayoutEffect(()=>{contentRef.current?.scrollTo({top:tabScroll.current[tab]??0,behavior:"auto"})},[tab]);
   useEffect(()=>{const hash=location.hash.slice(1);const aliases:Record<string,PrimaryTab>={overview:"today",accounts:"money",portfolio:"money",products:"money",archive:"money",transactions:"operations",chat:"more",settings:"more",forecast:"plan",today:"today",operations:"operations",plan:"plan",money:"money",more:"more"};const fromHash=aliases[hash];if(fromHash)setTabState(fromHash);if(hash==="chat")setMoreTarget("assistant");if(hash==="forecast")setPlanView("forecast");if(hash==="portfolio")setMoneyView("investments");if(hash==="products")setMoneyView("debts");if(hash==="archive")setMoneyView("archive")},[]);
-  const month = new Date().toISOString().slice(0, 7);
+  const month = todayDateOnly().slice(0, 7);
   const [budgetMonth, setBudgetMonth] = useState(month);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayDateOnly();
   const [overviewFrom, setOverviewFrom] = useState(`${month}-01`);
   const [overviewTo, setOverviewTo] = useState(today);
   const [overviewAccountId, setOverviewAccountId] = useState("all");
@@ -135,6 +135,7 @@ export default function Home() {
   const [transactionType, setTransactionType] = useState("all");
   const [transactionMinAmount, setTransactionMinAmount] = useState("");
   const [transactionMaxAmount, setTransactionMaxAmount] = useState("");
+  const [transactionsView,setTransactionsView]=useState<"actual"|"planned">("actual");
   const sellingAsset = sellingAssetId ? finance.state.portfolio.find(asset => asset.id === sellingAssetId) : undefined;
   const pricingAsset = pricingAssetId ? finance.state.portfolio.find(asset => asset.id === pricingAssetId) : undefined;
   const editingTransaction = editingTransactionId ? finance.state.transactions.find(tx => tx.id === editingTransactionId) : undefined;
@@ -143,7 +144,7 @@ export default function Home() {
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
   const analyticsAccounts = finance.state.showArchivedData ? finance.state.accounts : activeAccounts;
   const analyticsAccountIds = new Set(analyticsAccounts.map(account => account.id));
-  const operationTransactions = finance.state.transactions.filter(tx=>isActiveAnalyticsTransaction(tx)&&(finance.state.showArchivedData||transactionAccountIds(tx).every(id => analyticsAccountIds.has(id))));
+  const operationTransactions = finance.state.transactions.filter(tx=>isEffectiveOperation(tx,today)&&(finance.state.showArchivedData||transactionAccountIds(tx).every(id => analyticsAccountIds.has(id))));
   const productTransactionCancellations = new Map(
     finance.state.products
       .filter(product => product.recordStatus === "cancelled" && product.cancellation)
@@ -179,6 +180,7 @@ export default function Home() {
 
   const filteredTransactions = useMemo(
     () => finance.state.transactions.filter(tx => {
+      const matchesView=transactionsView==="actual"?isEffectiveOperation(tx,today):isPlannedOperation(tx,today);
       const minAmount = parseOptionalAmount(transactionMinAmount);
       const maxAmount = parseOptionalAmount(transactionMaxAmount);
       const matchesPeriod = (!transactionFrom || tx.date >= transactionFrom) && (!transactionTo || tx.date <= transactionTo);
@@ -192,8 +194,8 @@ export default function Home() {
       const categoryName = finance.state.categories.find(category => category.id === tx.categoryId)?.name ?? "";
       const matchesSearch = !search || [tx.title, tx.comment, accountNames, categoryName, transactionTypeLabel(tx.type)].some(value => value?.toLocaleLowerCase("ru-RU").includes(search));
 
-      return matchesPeriod && matchesAccount && matchesCategory && matchesType && matchesAmount && matchesSearch;
-    }),
+      return matchesView && matchesPeriod && matchesAccount && matchesCategory && matchesType && matchesAmount && matchesSearch;
+    }).sort((left,right)=>transactionsView==="planned"?left.date.localeCompare(right.date)||left.id.localeCompare(right.id):right.date.localeCompare(left.date)||right.id.localeCompare(left.id)),
     [
       finance.state.transactions,
       transactionFrom,
@@ -205,7 +207,9 @@ export default function Home() {
       transactionMaxAmount,
       transactionSearch,
       finance.state.accounts,
-      finance.state.categories
+      finance.state.categories,
+      transactionsView,
+      today
     ]
   );
 
@@ -341,7 +345,7 @@ export default function Home() {
 
             <FinancialPlanning state={{...finance.state,transactions:visibleTransactions}} balances={finance.balances} onAddScenario={finance.addScenario} onDeleteScenario={finance.deleteScenario}/>
 
-            <CurrencyAnalytics accounts={analyticsAccounts} transactions={visibleTransactions} categories={finance.state.categories} products={finance.state.products.filter(product=>product.recordStatus!=="cancelled")} portfolio={visiblePortfolio.filter(asset=>asset.recordStatus!=="cancelled")} ledgerEntries={finance.ledgerEntries.filter(entry=>analyticsAccountIds.has(entry.accountId))} balances={finance.balances} baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} reserveAccountIds={finance.state.reserveAccountIds} visible={new Set(visibleDashboardWidgets)} />
+            <CurrencyAnalytics accounts={analyticsAccounts} transactions={visibleTransactions} categories={finance.state.categories} products={finance.state.products.filter(product=>product.recordStatus!=="cancelled")} portfolio={visiblePortfolio.filter(asset=>asset.recordStatus!=="cancelled")} ledgerEntries={finance.ledgerEntries.filter(entry=>analyticsAccountIds.has(entry.accountId)&&entry.date<=today)} balances={finance.balances} baseCurrency={finance.state.baseCurrency} rates={finance.state.exchangeRates} reserveAccountIds={finance.state.reserveAccountIds} visible={new Set(visibleDashboardWidgets)} />
 
             {visibleDashboardWidgets.includes("budget") && <section className="panel overview-budgets">
               <div className="panel-title budget-title"><div><h2>Бюджет по категориям</h2><small>Лимиты можно менять для любого прошлого или будущего месяца</small></div><label>Период<input type="month" value={budgetMonth} onChange={e => { if (e.target.value) setBudgetMonth(e.target.value); }} /></label></div>
@@ -378,6 +382,10 @@ export default function Home() {
 
         {tab === "operations" && (
           <>
+            <div className="subtabs operation-view-tabs" role="tablist" aria-label="Представление операций">
+              <button type="button" role="tab" aria-selected={transactionsView==="actual"} className={transactionsView==="actual"?"active":""} onClick={()=>setTransactionsView("actual")}>Все операции</button>
+              <button type="button" role="tab" aria-selected={transactionsView==="planned"} className={transactionsView==="planned"?"active":""} onClick={()=>setTransactionsView("planned")}>Планы{finance.state.transactions.filter(tx=>isPlannedOperation(tx,today)).length>0&&<b>{finance.state.transactions.filter(tx=>isPlannedOperation(tx,today)).length}</b>}</button>
+            </div>
             <div className="transaction-tools">
               <label className="transaction-search"><Search size={18}/><input type="search" value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="Поиск по названию, счёту или категории" aria-label="Поиск операций"/>{transactionSearch&&<button type="button" aria-label="Очистить поиск" onClick={()=>setTransactionSearch("")}><X size={16}/></button>}</label>
               <button
@@ -454,6 +462,7 @@ export default function Home() {
             <Transactions
               finance={finance}
               transactions={filteredTransactions}
+              view={transactionsView}
               accountContextId={transactionAccountId}
               draftCount={draftAttentionCount}
               onOpenDrafts={() => setShowOperationDrafts(true)}
@@ -569,7 +578,7 @@ function Onboarding({finance,onManual}:{finance:ReturnType<typeof useFinance>;on
 }
 
 function TodayDashboard({finance,onOpenTransaction,onOpenOperations,onOpenPlan,onOpenMoney,onAddOperation}:{finance:ReturnType<typeof useFinance>;onOpenTransaction:(id:string)=>void;onOpenOperations:()=>void;onOpenPlan:()=>void;onOpenMoney:()=>void;onAddOperation:()=>void}){
-  const today=new Date().toISOString().slice(0,10);const month=today.slice(0,7);const [year,monthNumber]=month.split("-").map(Number);const monthEnd=`${month}-${String(new Date(year,monthNumber,0).getDate()).padStart(2,"0")}`;
+  const today=todayDateOnly();const month=today.slice(0,7);const [year,monthNumber]=month.split("-").map(Number);const monthEnd=`${month}-${String(new Date(year,monthNumber,0).getDate()).padStart(2,"0")}`;
   const activeAccounts=finance.state.accounts.filter(account=>!account.archived);const liquidAccounts=activeAccounts.filter(isLiquidAccount);
   const toBase=(amount:number,currency:string,date=today)=>convertCurrency(amount,currency,finance.state.baseCurrency,date,finance.state.exchangeRates)??0;
   const cash=liquidAccounts.reduce((sum,account)=>sum+toBase(finance.balances[account.id]??0,account.currency),0);
@@ -579,21 +588,21 @@ function TodayDashboard({finance,onOpenTransaction,onOpenOperations,onOpenPlan,o
   const debt=creditDebt+productDebt;
   // Compensation is a real incoming movement but it reduces its linked expense,
   // never the income total.  Reuse the shared analytical projection everywhere.
-  const currentTransactions=netExpenseTransactions(finance.state.transactions.filter(tx=>isActiveAnalyticsTransaction(tx)&&tx.date.startsWith(month)));
+  const currentTransactions=netExpenseTransactions(finance.state.transactions.filter(tx=>isEffectiveOperation(tx,today)&&tx.date.startsWith(month)));
   const amountInBase=(tx:Transaction)=>toBase(transactionBaseAmount(tx),"RUB",tx.date);
   const monthIncome=currentTransactions.filter(tx=>tx.type==="income").reduce((sum,tx)=>sum+amountInBase(tx),0);const monthExpense=currentTransactions.filter(tx=>tx.type==="expense").reduce((sum,tx)=>sum+amountInBase(tx),0);const monthResult=monthIncome-monthExpense;
   const previousDate=new Date(year,monthNumber-2,Math.min(Number(today.slice(8,10)),new Date(year,monthNumber-1,0).getDate()));const previousFrom=`${previousDate.getFullYear()}-${String(previousDate.getMonth()+1).padStart(2,"0")}-01`;const previousTo=`${previousDate.getFullYear()}-${String(previousDate.getMonth()+1).padStart(2,"0")}-${String(previousDate.getDate()).padStart(2,"0")}`;
-  const previousTransactions=netExpenseTransactions(finance.state.transactions.filter(tx=>isActiveAnalyticsTransaction(tx)&&tx.date>=previousFrom&&tx.date<=previousTo));const previousExpense=previousTransactions.filter(tx=>tx.type==="expense").reduce((sum,tx)=>sum+amountInBase(tx),0);const canCompare=currentTransactions.filter(tx=>tx.type==="expense").length>=2&&previousTransactions.filter(tx=>tx.type==="expense").length>=2;
+  const previousTransactions=netExpenseTransactions(finance.state.transactions.filter(tx=>isEffectiveOperation(tx,today)&&tx.date>=previousFrom&&tx.date<=previousTo));const previousExpense=previousTransactions.filter(tx=>tx.type==="expense").reduce((sum,tx)=>sum+amountInBase(tx),0);const canCompare=currentTransactions.filter(tx=>tx.type==="expense").length>=2&&previousTransactions.filter(tx=>tx.type==="expense").length>=2;
   const occurrences=forecastOccurrences(finance.state.forecasts,today,monthEnd).filter(item=>!item.forecast.occurrenceActions?.some(action=>action.occurrenceDate===item.date&&(action.action==="completed"||action.action==="skipped")));
   const expectedIncome=occurrences.filter(item=>item.forecast.type==="income").reduce((sum,item)=>{const account=activeAccounts.find(account=>account.id===item.forecast.accountId);return sum+toBase(item.forecast.amount,account?.currency??finance.state.baseCurrency,item.date)},0);const expectedExpense=occurrences.filter(item=>item.forecast.type==="expense").reduce((sum,item)=>{const account=activeAccounts.find(account=>account.id===item.forecast.accountId);return sum+toBase(item.forecast.amount,account?.currency??finance.state.baseCurrency,item.date)},0);const expectedEnd=cash+expectedIncome-expectedExpense;
   const budgets=finance.state.budgets.filter(item=>item.month===month).map(budget=>{const spent=currentTransactions.filter(tx=>tx.type==="expense"&&tx.categoryId===budget.categoryId).reduce((sum,tx)=>sum+transactionBaseAmount(tx),0);return{budget,spent,ratio:budget.limit>0?spent/budget.limit:0}}).sort((a,b)=>b.ratio-a.ratio);const topBudget=budgets[0];
-  const uncategorized=finance.state.transactions.filter(tx=>isActiveAnalyticsTransaction(tx)&&(tx.type==="expense"||tx.type==="income")&&!tx.categoryId).length;
+  const uncategorized=finance.state.transactions.filter(tx=>isEffectiveOperation(tx,today)&&(tx.type==="expense"||tx.type==="income")&&!tx.categoryId).length;
   const attention:Array<{id:string;title:string;text:string;action:string;onClick:()=>void}>=[];
   if(occurrences.length&&expectedEnd<0)attention.push({id:"negative",title:"К концу месяца может не хватить денег",text:`Ожидаемый остаток: ${formatMoney(expectedEnd,finance.state.baseCurrency)}`,action:"Посмотреть план",onClick:onOpenPlan});
   if(topBudget&&topBudget.ratio>1){const category=finance.state.categories.find(item=>item.id===topBudget.budget.categoryId);attention.push({id:"budget",title:`Бюджет «${category?.name??"Категория"}» превышен`,text:`Потрачено ${formatMoney(topBudget.spent)} из ${formatMoney(topBudget.budget.limit)}`,action:"Открыть бюджет",onClick:onOpenPlan})}
   const pendingSoon=occurrences.find(item=>item.date<=addDays(today,7));if(pendingSoon)attention.push({id:"pending",title:pendingSoon.date===today?"Сегодня ожидается платёж":"Скоро ожидается платёж",text:`${pendingSoon.forecast.comment??"Плановое событие"} · ${formatMoney(pendingSoon.forecast.amount,activeAccounts.find(account=>account.id===pendingSoon.forecast.accountId)?.currency)}`,action:"Проверить",onClick:onOpenPlan});
   if(uncategorized)attention.push({id:"category",title:`Без категории: ${uncategorized}`,text:"Уточните категории, чтобы аналитика была точнее.",action:"Показать операции",onClick:onOpenOperations});
-  const recent=[...finance.state.transactions].filter(isActiveAnalyticsTransaction).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+  const recent=[...finance.state.transactions].filter(tx=>isEffectiveOperation(tx,today)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
   if(!activeAccounts.length)return <div className="today-dashboard"><section className="today-empty"><span>👋</span><h2>Добавьте первый счёт</h2><p>После этого FinOK покажет, сколько денег доступно и что изменилось за месяц.</p><button className="primary" onClick={onOpenMoney}>Перейти к счетам</button></section></div>;
   return <div className="today-dashboard">
     <section className="today-money"><div className="today-money-head"><span>Деньги на счетах</span><button type="button" className="today-money-add" onClick={onAddOperation}>＋ Добавить</button>{occurrences.length>0&&<small>Ожидаемо к концу месяца {formatMoney(expectedEnd,finance.state.baseCurrency)}</small>}</div><strong>{formatMoney(cash,finance.state.baseCurrency)}</strong><div className="today-money-breakdown"><span><small>Вклады</small><b>{formatMoney(deposits,finance.state.baseCurrency)}</b></span><span><small>Обязательства</small><b className={debt>0?"expense":""}>{formatMoney(debt,finance.state.baseCurrency)}</b></span><span><small>Чистое состояние</small><b>{formatMoney(cash+deposits-debt,finance.state.baseCurrency)}</b></span></div></section>
@@ -797,8 +806,7 @@ function Accounts({
 function AccountDetail({account,balance,transactions,reconciliations,auditEvents,recentOperationsLimit,onQuickTransaction,onOpenTransaction,onBack,onReconcile,onEdit,onArchive,onDelete}:{account:Account;balance:number;transactions:Transaction[];reconciliations:AccountReconciliation[];auditEvents:AuditEvent[];recentOperationsLimit:number;onQuickTransaction:(type:"income"|"expense"|"transfer")=>void;onOpenTransaction:(id:string)=>void;onBack:()=>void;onReconcile:()=>void;onEdit:()=>void;onArchive:(value:boolean)=>void;onDelete:()=>void}){
   const accountType=ACCOUNT_TYPES.find(type=>type.value===account.type);
   const edgeSwipe=useEdgeSwipeBack(onBack);
-  const recent=[...transactions].sort((left,right)=>right.date.localeCompare(left.date)||right.id.localeCompare(left.id)).slice(0,recentOperationsLimit);
-  const today=new Date().toISOString().slice(0,10),terms=resolveAccountTermsAtDate(account.baseTerms,account.termsChanges,today),card=account.baseKind==="credit_card"?creditCardSnapshot(balance,terms,today):undefined,grace=card?getGracePeriodState(account,transactions,today,balance):undefined,withdrawal=card?terms.withdrawalLimitRules?.map(rule=>({rule,usage:withdrawalUsage(transactions,[],account.id,rule,today)})):undefined;
+  const today=todayDateOnly(),recent=transactions.filter(transaction=>isEffectiveOperation(transaction,today)).sort((left,right)=>right.date.localeCompare(left.date)||right.id.localeCompare(left.id)).slice(0,recentOperationsLimit),terms=resolveAccountTermsAtDate(account.baseTerms,account.termsChanges,today),card=account.baseKind==="credit_card"?creditCardSnapshot(balance,terms,today):undefined,grace=card?getGracePeriodState(account,transactions,today,balance):undefined,withdrawal=card?terms.withdrawalLimitRules?.map(rule=>({rule,usage:withdrawalUsage(transactions,[],account.id,rule,today)})):undefined;
   return <div className="account-detail-screen edge-swipe-surface" {...edgeSwipe}>
     <header className="account-detail-header"><button onClick={onBack}><ArrowLeft size={20}/>Назад</button><div><h2>{account.icon} {account.name}</h2><small>{accountType?.label??"Счёт"} · {account.currency}</small></div><label className="account-archive-toggle"><span>{account.archived?"В архиве":"Архив"}</span><input type="checkbox" checked={Boolean(account.archived)} onChange={event=>onArchive(event.target.checked)}/><i aria-hidden="true"/></label></header>
     <section className="account-detail-balance">{card?<><span>Задолженность</span><strong>{formatMoney(card.debt,account.currency)}</strong><small>Доступно {formatMoney(card.availableCredit,account.currency)} из {formatMoney(card.creditLimit,account.currency)}</small></>:<><span>Текущий баланс</span><strong>{formatMoney(balance,account.currency)}</strong><small>Начальный баланс {formatMoney(account.initialBalance,account.currency)}</small></>}</section>
@@ -835,7 +843,7 @@ function Forecasts({ finance, onAdd, fixedTab,fullEventsOpen,onFullEventsChange 
   const showAllEvents=fullEventsOpen??localShowAllEvents;
   const setShowAllEvents=onFullEventsChange??setLocalShowAllEvents;
   const forecastDays = clampForecastDays(daysInput);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayDateOnly();
   const horizon = addDays(today, forecastDays);
   const occurrences = useMemo(
     () => forecastOccurrences(finance.state.forecasts, today, horizon, {applyOccurrenceActions:true}).sort((a, b) => a.date.localeCompare(b.date)),
@@ -850,7 +858,7 @@ function Forecasts({ finance, onAdd, fixedTab,fullEventsOpen,onFullEventsChange 
   const currentForecastBalance=finance.state.accounts.filter(account=>!account.archived).reduce((sum,account)=>sum+(convertCurrency(finance.balances[account.id]??0,account.currency,finance.state.baseCurrency,today,finance.state.exchangeRates)??0),0);
   const endingForecastBalance=currentForecastBalance+forecastIncome-forecastExpense;
   const subscriptions=finance.state.forecasts.filter(item=>item.isSubscription&&item.type==="expense");
-  const monthlyIncome=finance.state.transactions.filter(item=>item.type==="income"&&isActiveAnalyticsTransaction(item)&&item.date>=addMonths(today,-3)).reduce((sum,item)=>sum+(item.baseAmount??item.amount),0)/3;
+  const monthlyIncome=finance.state.transactions.filter(item=>item.type==="income"&&isEffectiveOperation(item,today)&&item.date>=addMonths(today,-3)).reduce((sum,item)=>sum+(item.baseAmount??item.amount),0)/3;
   const subscriptionMonthlyBase=subscriptions.filter(item=>item.subscriptionStatus==="active").reduce((sum,item)=>{const account=finance.state.accounts.find(account=>account.id===item.accountId);const monthly=forecastMonthlyAmount(item);return sum+(forecastAmountInCurrency({...item,amount:monthly},finance.state.baseCurrency,today,finance.state.exchangeRates,account,finance.state.baseCurrency)??0)},0);
   const suggestions=subscriptionSuggestions(finance.state.transactions,finance.state.forecasts,today);
   const selectedSubscription=selectedSubscriptionId?subscriptions.find(item=>item.id===selectedSubscriptionId):undefined;
@@ -2497,6 +2505,7 @@ function Transactions({
   compact = false,
   transactions: providedTransactions,
   accountContextId = "all",
+  view = "actual",
   onOpen,
   draftCount = 0,
   onOpenDrafts
@@ -2505,6 +2514,7 @@ function Transactions({
   compact?: boolean;
   transactions?: Transaction[];
   accountContextId?: string;
+  view?: "actual"|"planned";
   onOpen?: (id: string, accountId?: string) => void;
   draftCount?: number;
   onOpenDrafts?: () => void;
@@ -2517,7 +2527,7 @@ function Transactions({
   return (
     <section className="panel transactions-panel">
       <div className="panel-title">
-        <h2>{compact ? "Последние операции" : "Все операции"}</h2>
+        <h2>{compact ? "Последние операции" : view==="planned" ? "Планы" : "Все операции"}</h2>
         <div className="transactions-title-actions">{!compact&&onOpenDrafts&&<button type="button" className="drafts-link" onClick={onOpenDrafts}>Черновик{draftCount>0&&<b>{draftCount}</b>}</button>}<span>{transactions.length}</span></div>
       </div>
       <div className="transactions">
@@ -2546,7 +2556,7 @@ function Transactions({
                 <span className="transaction-icon">↔️</span>
                 <div className="transaction-main">
                   <strong>{tx.title || (isCurrencyExchange ? "Обмен валюты" : "Перевод между счетами")}</strong>
-                  <small>{tx.date}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
+                  <small>{tx.date}{view==="planned"?" · План": ""}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
                   {tx.recordStatus==="cancelled"&&<small className="cancelled-label">Отменена {tx.cancellation?.effectiveDate} · {tx.cancellation?.reason}</small>}
                   {tx.recordStatus==="refunded"&&<small className="refunded-label">Возврат {tx.refund?.effectiveDate} · {tx.refund?.reason}</small>}
                   {tx.recordStatus==="archived"&&<small className="archived-label">В архиве</small>}
@@ -2568,7 +2578,7 @@ function Transactions({
               <span className="transaction-icon" style={category?.color?{background:`${category.color}20`,color:category.color}:undefined}>{tx.type === "transfer" ? "↔️" : tx.type==="reimbursement"?"↩️":category?.icon ?? "💰"}</span>
               <div className="transaction-main">
                 <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : tx.type==="reimbursement"?"Возмещение расхода":category?.name ?? "Без категории")}</strong>
-                <small>{tx.date}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
+                <small>{tx.date}{view==="planned"?" · План": ""}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
                 {tx.type==="reimbursement"&&<small className="reimbursement-label">Уменьшает связанный расход</small>}
                 {tx.recordStatus==="cancelled"&&<small className="cancelled-label">Отменена {tx.cancellation?.effectiveDate} · {tx.cancellation?.reason}</small>}
                 {tx.recordStatus==="refunded"&&<small className="refunded-label">Возврат {tx.refund?.effectiveDate} · {tx.refund?.reason}</small>}

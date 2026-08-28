@@ -23,6 +23,10 @@ export function formatDateOnly({year,month,day}:DateOnlyParts) { return `${Strin
 
 export function todayDateOnly(date=new Date()):string { return formatDateOnly({year:date.getFullYear(),month:date.getMonth()+1,day:date.getDate()}); }
 
+/** Calendar-date comparison only; never let a UTC timestamp move an operation into today early. */
+export function isDateOnlyOnOrBefore(value:string,on=todayDateOnly()) { return Boolean(parseDateOnly(value)&&parseDateOnly(on)&&value<=on); }
+export function isDateOnlyAfter(value:string,on=todayDateOnly()) { return Boolean(parseDateOnly(value)&&parseDateOnly(on)&&value>on); }
+
 export function clampDateOnly(value:DateOnlyParts,minDate?:string,maxDate?:string):DateOnlyParts {
   const current=formatDateOnly(value),min=parseDateOnly(minDate),max=parseDateOnly(maxDate);
   if(min&&current<formatDateOnly(min))return min;

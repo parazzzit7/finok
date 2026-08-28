@@ -186,7 +186,7 @@ test("активное поле и footer остаются внутри visual v
 
 test("форма операции из Сегодня сохраняет ширину и доступный footer",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильная форма операции");
-  await page.locator(".today-recent").getByRole("button",{name:"Добавить",exact:true}).click();
+  await page.locator(".today-money").getByRole("button",{name:"＋ Добавить",exact:true}).click();
   const sheet=page.locator(".operation-sheet"),footer=sheet.locator(".sheet-footer");
   await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
   const widths=await sheet.evaluate(node=>({sheet:[node.scrollWidth,node.clientWidth],document:[document.documentElement.scrollWidth,document.documentElement.clientWidth]}));
@@ -196,7 +196,7 @@ test("форма операции из Сегодня сохраняет шир�
 
 test("форма операции показывает smart actions только для расхода и выбирает корректную дату wheel-пикером",async({page},testInfo)=>{
   test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Расход и wheel-пикер на целевых viewport");
-  await page.locator(".today-recent").getByRole("button",{name:"Добавить",exact:true}).click();
+  await page.locator(".today-money").getByRole("button",{name:"＋ Добавить",exact:true}).click();
   const form=page.locator(".operation-sheet");
   await expect(form.getByRole("button",{name:"Чек",exact:true})).toBeVisible();await expect(form.getByRole("button",{name:"Описать",exact:true})).toBeVisible();
   await form.getByRole("button",{name:"Доход",exact:true}).click();await expect(form.getByRole("button",{name:"Чек",exact:true})).toHaveCount(0);await expect(form.getByRole("button",{name:"Описать",exact:true})).toHaveCount(0);
@@ -209,6 +209,16 @@ test("форма операции показывает smart actions тольк�
   await columns.nth(0).getByRole("option",{name:"31",exact:true}).click();await columns.nth(2).getByRole("option",{name:"2025",exact:true}).click();await columns.nth(1).getByRole("option",{name:"февраля",exact:true}).click();
   await expect(columns.nth(0).getByRole("option",{name:"28",exact:true})).toHaveAttribute("aria-selected","true");
   await picker.getByRole("button",{name:"Готово",exact:true}).click();await expect(picker).toBeHidden();await expect(form.locator(".operation-date-trigger")).toContainText("28 февраля");
+});
+
+test("подтверждённая будущая операция остаётся в Планах до своей даты",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Планы на iPhone");
+  const future={...seedState,transactions:[...(seedState.transactions??[]),{id:"future-confirmed-rent",type:"expense" as const,amount:15000,baseAmount:15000,accountId:"card",categoryId:"food",title:"Будущая аренда",date:"2099-09-01",recordStatus:"active" as const}]};
+  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},future);
+  await page.reload();await go(page,"Операции");
+  await expect(page.getByText("Будущая аренда",{exact:true})).toHaveCount(0);
+  await page.getByRole("tab",{name:/Планы/}).click();
+  await expect(page.getByText("Будущая аренда",{exact:true})).toBeVisible();await expect(page.locator(".transactions")).toContainText("План");
 });
 
 test("новый счёт использует один scroll-body и сохраняется из доступного footer",async({page},testInfo)=>{

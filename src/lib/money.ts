@@ -1,5 +1,6 @@
 import { Account, EventAccountingMode, UserFinancialEvent, InvestmentAsset, Transaction } from "./types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "./ledger";
+import {isDateOnlyAfter,isDateOnlyOnOrBefore,todayDateOnly} from "./dateOnly";
 
 export const normalizeMoneyZero = (value: number) => Math.abs(value) < 1e-9 ? 0 : value;
 
@@ -25,6 +26,10 @@ export const transactionBaseAmount = (tx: Transaction) => tx.baseAmount ?? tx.am
 
 /** Archived operations stay in the ledger/history but are excluded from analytics. */
 export const isActiveAnalyticsTransaction=(tx:Transaction)=>tx.recordStatus!="cancelled"&&tx.recordStatus!=="refunded"&&tx.recordStatus!=="archived"&&tx.recordStatus!=="deleted";
+
+/** A confirmed future transaction remains one entity, but is a plan until its calendar date arrives. */
+export const isEffectiveOperation=(tx:Transaction,on=todayDateOnly())=>isActiveAnalyticsTransaction(tx)&&isDateOnlyOnOrBefore(tx.date,on);
+export const isPlannedOperation=(tx:Transaction,on=todayDateOnly())=>isActiveAnalyticsTransaction(tx)&&isDateOnlyAfter(tx.date,on);
 
 export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&isActiveAnalyticsTransaction(tx)).reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}
 
