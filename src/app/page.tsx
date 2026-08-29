@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, ArrowLeftRight, CalendarClock, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Search, X, House, List, MoreHorizontal, Settings, Bell } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { applyEventAccounting, formatCompactMoney, formatMoney, investmentPurchaseDebit, investmentSaleCredit, isActiveAnalyticsTransaction, isEffectiveOperation, isPlannedOperation, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
@@ -69,6 +69,8 @@ import {FinancialScenarioCard} from "@/components/FinancialScenarioCard";
 import { ChatTimeline } from "@/components/ChatTimeline";
 import {PushNotificationControl} from "@/components/PushNotificationControl";
 import {todayDateOnly} from "@/lib/dateOnly";
+import {visibleOperationDrafts} from "@/lib/operationDrafts";
+import {getCombinedAccountHistory} from "@/lib/accountHistory";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 type PrimaryTab="today"|"operations"|"plan"|"money"|"more";
@@ -113,7 +115,7 @@ export default function Home() {
   const [overviewSectionId,setOverviewSectionId]=useState("main");
   const [todayAnalyticsOpen,setTodayAnalyticsOpen]=useState(false);
   const [showTransactionFilters, setShowTransactionFilters] = useState(false);
-  const [showOperationDrafts, setShowOperationDrafts] = useState(false);
+  const [operationsView,setOperationsView]=useState<"actual"|"drafts">("actual");
   const [transactionSearch, setTransactionSearch] = useState("");
   const [tab, setTabState] = useState<PrimaryTab>("today");
   const contentRef=useRef<HTMLElement>(null);
@@ -212,6 +214,17 @@ export default function Home() {
       today
     ]
   );
+  const filteredOperationDrafts=useMemo(()=>visibleOperationDrafts(finance.state.operationDrafts??[]).filter(draft=>{
+    const minAmount=parseOptionalAmount(transactionMinAmount),maxAmount=parseOptionalAmount(transactionMaxAmount),amount=draft.amount??0;
+    const matchesPeriod=(!transactionFrom||Boolean(draft.date&&draft.date>=transactionFrom))&&(!transactionTo||Boolean(draft.date&&draft.date<=transactionTo));
+    const matchesAccount=transactionAccountId==="all"||draft.sourceAccountId===transactionAccountId||draft.destinationAccountId===transactionAccountId;
+    const matchesCategory=transactionCategoryId==="all"||draft.categoryId===transactionCategoryId;
+    const matchesType=transactionType==="all"||draft.operationType===transactionType;
+    const matchesAmount=(minAmount===undefined||amount>=minAmount)&&(maxAmount===undefined||amount<=maxAmount);
+    const search=transactionSearch.trim().toLocaleLowerCase("ru-RU"),accountNames=[draft.sourceAccountId,draft.destinationAccountId].map(id=>finance.state.accounts.find(account=>account.id===id)?.name??"").join(" "),categoryName=finance.state.categories.find(category=>category.id===draft.categoryId)?.name??"";
+    const matchesSearch=!search||[draft.description,accountNames,categoryName,draft.operationType].some(value=>value?.toLocaleLowerCase("ru-RU").includes(search));
+    return matchesPeriod&&matchesAccount&&matchesCategory&&matchesType&&matchesAmount&&matchesSearch;
+  }),[finance.state.operationDrafts,finance.state.accounts,finance.state.categories,transactionFrom,transactionTo,transactionAccountId,transactionCategoryId,transactionType,transactionMinAmount,transactionMaxAmount,transactionSearch]);
 
   const income = overviewTransactions
     .filter(t => t.type === "income")
@@ -383,8 +396,8 @@ export default function Home() {
         {tab === "operations" && (
           <>
             <div className="subtabs operation-view-tabs" role="tablist" aria-label="Представление операций">
-              <button type="button" role="tab" aria-selected={transactionsView==="actual"} className={transactionsView==="actual"?"active":""} onClick={()=>setTransactionsView("actual")}>Все операции</button>
-              <button type="button" role="tab" aria-selected={transactionsView==="planned"} className={transactionsView==="planned"?"active":""} onClick={()=>setTransactionsView("planned")}>Планы{finance.state.transactions.filter(tx=>isPlannedOperation(tx,today)).length>0&&<b>{finance.state.transactions.filter(tx=>isPlannedOperation(tx,today)).length}</b>}</button>
+              <button type="button" role="tab" aria-selected={transactionsView==="actual"} className={transactionsView==="actual"?"active":""} onClick={()=>{setTransactionsView("actual");setOperationsView("actual")}}>Все операции</button>
+              <button type="button" role="tab" aria-selected={transactionsView==="planned"} className={transactionsView==="planned"?"active":""} onClick={()=>{setTransactionsView("planned");setOperationsView("actual")}}>Планы</button>
             </div>
             <div className="transaction-tools">
               <label className="transaction-search"><Search size={18}/><input type="search" value={transactionSearch} onChange={event=>setTransactionSearch(event.target.value)} placeholder="Поиск по названию, счёту или категории" aria-label="Поиск операций"/>{transactionSearch&&<button type="button" aria-label="Очистить поиск" onClick={()=>setTransactionSearch("")}><X size={16}/></button>}</label>
@@ -465,7 +478,9 @@ export default function Home() {
               view={transactionsView}
               accountContextId={transactionAccountId}
               draftCount={draftAttentionCount}
-              onOpenDrafts={() => setShowOperationDrafts(true)}
+              operationsView={operationsView}
+              onOperationsView={setOperationsView}
+              draftsContent={<OperationDrafts open={transactionsView==="actual"&&operationsView==="drafts"} embedded onClose={()=>setOperationsView("actual")} drafts={filteredOperationDrafts} accounts={finance.state.accounts} categories={finance.state.categories} transactions={finance.state.transactions} baseCurrency={finance.state.baseCurrency} reminderDays={finance.state.draftReminderDays??1} onUpdate={finance.updateOperationDraft} onDiscard={finance.discardOperationDraft} onConvert={finance.convertOperationDraft} onMerge={finance.mergeOperationDrafts} onReminder={finance.setDraftReminderDays}/>}
               onOpen={(id, accountId) => {
                 void accountId;
                 setEditingTransactionId(id);
@@ -481,8 +496,6 @@ export default function Home() {
         )}
 
       </section>
-
-      <OperationDrafts open={showOperationDrafts} onClose={()=>setShowOperationDrafts(false)} drafts={finance.state.operationDrafts??[]} accounts={finance.state.accounts} categories={finance.state.categories} transactions={finance.state.transactions} baseCurrency={finance.state.baseCurrency} reminderDays={finance.state.draftReminderDays??1} onUpdate={finance.updateOperationDraft} onDiscard={finance.discardOperationDraft} onConvert={finance.convertOperationDraft} onMerge={finance.mergeOperationDrafts} onReminder={finance.setDraftReminderDays}/>
 
       {canQuickAddOperation&&<button className="quick-add-accessory" onClick={openQuickExpense} aria-haspopup="dialog"><Plus size={19}/> Добавить</button>}
 
@@ -814,13 +827,12 @@ function AccountDetail({account,balance,transactions,reconciliations,auditEvents
     <div className="account-daily-actions"><button onClick={()=>onQuickTransaction("income")}>＋ Доход</button><button onClick={()=>onQuickTransaction("expense")}>− Расход</button><button onClick={()=>onQuickTransaction("transfer")}>⇄ Перевод</button></div>
     <section className="panel account-action-list"><button onClick={onEdit}><span><b>Редактировать данные и условия</b><small>Название, тип, валюта, иконка и действующие условия</small></span><ChevronRight size={18}/></button><button onClick={onReconcile}><span><b>Сверить баланс</b><small>Сравнить расчётный остаток с фактическим</small></span><ChevronRight size={18}/></button></section>
     {recentOperationsLimit>0&&<section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>{recentOperationsLimit===1?"Одно последнее движение":`Последние ${recentOperationsLimit} движений`}</small></div></div><div className="account-recent-transactions">{recent.map(transaction=><button type="button" key={transaction.id} onClick={()=>onOpenTransaction(transaction.id)}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><span><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}{transaction.recordStatus==="archived"?" · В архиве":""}</small></span><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></button>)}{!recent.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section>}
-    <AuditHistory events={auditEvents}/>
-    <AccountTermsHistory account={account}/>
+    <CombinedAccountHistory account={account} auditEvents={auditEvents}/>
     <ReconciliationHistory account={account} reconciliations={reconciliations}/>
     <div className="account-danger-action"><span><b>Удаление счёта</b><small>Доступно только если нет связанных данных</small></span><button className="danger" onClick={onDelete}>Удалить</button></div>
   </div>
 }
-function AccountTermsHistory({account}:{account:Account}){const today=todayDateOnly(),changes=[...(account.termsChanges??[])].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom)||b.createdAt.localeCompare(a.createdAt));if(!changes.length)return <div className="reconciliation-history"><b>История условий</b><small>Изменений условий пока нет.</small></div>;return <details className="reconciliation-history"><summary>История условий ({changes.length})</summary><div className="audit-list">{changes.map(change=>{const status=accountTermsDisplayStatus(change,today),without=(account.termsChanges??[]).filter(item=>item.id!==change.id),before=resolveAccountTermsAtDate(account.baseTerms,without,change.effectiveFrom),after=resolveAccountTermsAtDate(account.baseTerms,[...without,change],change.effectiveFrom);return <div className="reconciliation-row" key={change.id}><span className={`reconciliation-status ${status}`}>{status==="scheduled"?"Запланировано":status==="cancelled"?"Отменено":"Действует"}</span><div><strong>С {formatDate(change.effectiveFrom)}</strong><small>Создано {new Date(change.createdAt).toLocaleString("ru-RU")} · {change.source}</small>{accountTermsChangeSummary(before,after).map(item=><small key={item.key}>{item.label}: {item.before} → {item.after}</small>)}{change.note&&<small>{change.note}</small>}</div></div>})}</div></details>}
+function CombinedAccountHistory({account,auditEvents}:{account:Account;auditEvents:AuditEvent[]}){const today=todayDateOnly(),items=getCombinedAccountHistory(account,auditEvents);return <details className="audit-history account-combined-history"><summary>История условий и изменений ({items.length})</summary>{items.length?<div className="audit-list">{items.map(item=>{if(item.kind==="account"){const event=item.event;return <div className="audit-row" key={item.id}><span className={`audit-action ${event.action}`}>{auditActionLabel(event.action)}</span><div><strong>{event.action==="update"?"Изменены данные":auditEventTitle(event)}</strong><small>{new Date(event.createdAt).toLocaleString("ru-RU")}</small>{event.details&&<small>{event.details}</small>}{auditChangeSummary(event)&&<small>{auditChangeSummary(event)}</small>}</div></div>}const change=item.change,status=accountTermsDisplayStatus(change,today),without=(account.termsChanges??[]).filter(candidate=>candidate.id!==change.id),before=resolveAccountTermsAtDate(account.baseTerms,without,change.effectiveFrom),after=resolveAccountTermsAtDate(account.baseTerms,[...without,change],change.effectiveFrom);return <div className="audit-row" key={item.id}><span className={`reconciliation-status ${status}`}>{status==="scheduled"?"Запланировано":status==="cancelled"?"Отменено":"Действует"}</span><div><strong>Изменены условия</strong><small>{new Date(item.occurredAt).toLocaleString("ru-RU")} · действуют с {formatDate(change.effectiveFrom)}</small>{accountTermsChangeSummary(before,after).map(summary=><small key={summary.key}>{summary.label}: {summary.before} → {summary.after}</small>)}{change.note&&<small>{change.note}</small>}</div></div>})}</div>:<div className="empty">Изменений пока нет.</div>}</details>}
 function transactionTypeLabel(type:TransactionType){return type==="income"?"Доход":type==="expense"?"Расход":type==="reimbursement"?"Возмещение расхода":type==="transfer"?"Перевод":"Инвестиция"}
 
 function ReconciliationForm({account,balanceAt,onSubmit,onClose}:{account:Account;balanceAt:(date:string)=>number;onSubmit:(value:{date:string;actualBalance:number;comment?:string;confirmed:boolean;createAdjustment:boolean})=>void;onClose:()=>void}){
@@ -2510,7 +2522,9 @@ function Transactions({
   view = "actual",
   onOpen,
   draftCount = 0,
-  onOpenDrafts
+  operationsView = "actual",
+  onOperationsView,
+  draftsContent
 }: {
   finance: ReturnType<typeof useFinance>;
   compact?: boolean;
@@ -2519,20 +2533,23 @@ function Transactions({
   view?: "actual"|"planned";
   onOpen?: (id: string, accountId?: string) => void;
   draftCount?: number;
-  onOpenDrafts?: () => void;
+  operationsView?: "actual"|"drafts";
+  onOperationsView?: (view:"actual"|"drafts")=>void;
+  draftsContent?:ReactNode;
 }) {
   // Archive is still part of the user-facing ledger. Its effect is excluded by
   // analytics selectors, not by silently hiding the historical record.
   const sourceTransactions = providedTransactions ?? finance.state.transactions;
   const transactions = compact ? sourceTransactions.slice(0, 6) : sourceTransactions;
+  const showOperationsSwitch=!compact&&view==="actual"&&Boolean(onOperationsView),showDrafts=showOperationsSwitch&&operationsView==="drafts";
 
   return (
     <section className="panel transactions-panel">
-      <div className="panel-title">
-        <h2>{compact ? "Последние операции" : view==="planned" ? "Планы" : "Все операции"}</h2>
-        <div className="transactions-title-actions">{!compact&&onOpenDrafts&&<button type="button" className="drafts-link" onClick={onOpenDrafts}>Черновик{draftCount>0&&<b>{draftCount}</b>}</button>}<span>{transactions.length}</span></div>
+      <div className={showOperationsSwitch?"panel-title transaction-list-heading":"panel-title"}>
+        {showOperationsSwitch?<div className="transaction-list-switch" role="tablist" aria-label="Фактические операции и черновики"><button type="button" role="tab" aria-selected={!showDrafts} className={!showDrafts?"active":""} onClick={()=>onOperationsView?.("actual")}>Все операции</button><button type="button" role="tab" aria-selected={showDrafts} className={showDrafts?"active":""} onClick={()=>onOperationsView?.("drafts")}>Черновик{draftCount>0&&<><span aria-hidden="true"> </span><b>{draftCount}</b></>}</button></div>:<h2>{compact ? "Последние операции" : view==="planned" ? "Планы" : "Все операции"}</h2>}
+        {!showOperationsSwitch&&<span>{transactions.length}</span>}
       </div>
-      <div className="transactions">
+      {showDrafts?draftsContent:<div className="transactions">
         {transactions.map(tx => {
           const category = finance.state.categories.find(c => c.id === tx.categoryId);
           const account = finance.state.accounts.find(a => a.id === tx.accountId);
@@ -2593,7 +2610,7 @@ function Transactions({
           );
         })}
         {!transactions.length && <div className="empty">Операций пока нет.</div>}
-      </div>
+      </div>}
     </section>
   );
 }
