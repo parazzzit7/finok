@@ -1,6 +1,7 @@
 "use client";
 
 import {FormEventHandler, HTMLAttributes, ReactNode, RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore} from "react";
+import {createPortal} from "react-dom";
 import {X} from "lucide-react";
 
 let lockCount=0;
@@ -94,7 +95,8 @@ export function MobileSheet({open,title,description,children,footer,headerAction
   // sheet; this keeps a long detail view from becoming a drag-to-close surface.
   const {onPointerDown:_surfacePointerDown,onPointerMove:_surfacePointerMove,onPointerUp:_surfacePointerUp,onPointerCancel:_surfacePointerCancel,...safeSurfaceProps}=surfaceProps??{};
   const content=<><SheetHeader title={title} description={description} titleId={titleId} descriptionId={descriptionId} dismissible={dismissible} onClose={onClose} closeLabel={closeLabel} headerAction={headerAction} dragHandlers={draggable?dragHandlers:undefined}/><SheetBody ref={bodyRef}>{children}</SheetBody>{footer&&<SheetFooter>{footer}</SheetFooter>}</>;
-  return <div ref={layerRef} data-scroll-lock-overlay className={`mobile-sheet-layer bottom-sheet-layer ${active?"is-open":"is-closing"}`} onPointerDown={event=>{if(event.target===event.currentTarget&&dismissible)onClose()}}><section {...safeSurfaceProps} ref={sheetRef} tabIndex={-1} className={`mobile-sheet bottom-sheet ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description?descriptionId:undefined} onTransitionEnd={()=>{if(!active&&!exitedRef.current){exitedRef.current=true;setRendered(false);onExited?.()}}}>{onSubmit?<form id={formId} className="mobile-sheet-layout" onSubmit={onSubmit}>{content}</form>:<div className="mobile-sheet-layout">{content}</div>}</section></div>;
+  const layer=<div ref={layerRef} data-scroll-lock-overlay className={`mobile-sheet-layer bottom-sheet-layer ${active?"is-open":"is-closing"}`} onPointerDown={event=>{if(event.target===event.currentTarget&&dismissible)onClose()}}><section {...safeSurfaceProps} ref={sheetRef} tabIndex={-1} className={`mobile-sheet bottom-sheet ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description?descriptionId:undefined} onTransitionEnd={()=>{if(!active&&!exitedRef.current){exitedRef.current=true;setRendered(false);onExited?.()}}}>{onSubmit?<form id={formId} className="mobile-sheet-layout" onSubmit={onSubmit}>{content}</form>:<div className="mobile-sheet-layout">{content}</div>}</section></div>;
+  return typeof document==="undefined"?null:createPortal(layer,document.body);
 }
 
 export function SheetHeader({title,description,titleId,descriptionId,dismissible=true,onClose,closeLabel="Закрыть",headerAction,dragHandlers}:{title:string;description?:string;titleId?:string;descriptionId?:string;dismissible?:boolean;onClose:()=>void;closeLabel?:string;headerAction?:ReactNode;dragHandlers?:React.HTMLAttributes<HTMLButtonElement>}){return <header className={`sheet-header bottom-sheet-head ${dragHandlers?"has-sheet-handle":""}`}>{dragHandlers&&<button type="button" className="sheet-handle bottom-sheet-handle" aria-label="Потянуть вниз, чтобы закрыть" {...dragHandlers}><span/></button>}<div><h2 id={titleId}>{title}</h2>{description&&<small id={descriptionId}>{description}</small>}</div>{headerAction&&<div className="sheet-header-actions">{headerAction}</div>}{dismissible&&<button type="button" aria-label={closeLabel} onClick={onClose}><X size={20}/></button>}</header>}
