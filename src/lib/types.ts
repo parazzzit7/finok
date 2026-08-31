@@ -169,7 +169,7 @@ export type InterestCapitalization = "capitalized" | "simple";
 export type PortfolioAssetType = "stock" | "bond" | "crypto" | "currency" | "metal";
 export type InvestmentAssetStatus = "open" | "sold";
 export type FinancialRecordStatus = "active" | "cancelled" | "archived" | "deleted" | "refunded";
-export type ChatMessage = { id:string;author:"user"|"system";text:string;status?:"success"|"error";createdAt?:string;kind?:"text"|"voice"|"scenario"|"operation"|"system";voice?:{durationSeconds:number;transcript?:string;audioUrl?:string} };
+export type ChatMessage = { id:string;author:"user"|"system";text:string;status?:"success"|"error";createdAt?:string;kind?:"text"|"voice"|"image"|"scenario"|"operation"|"system";voice?:{durationSeconds:number;transcript?:string;audioUrl?:string};attachment?:{id:string;name:string;mimeType:string} };
 export type CancellationInfo = { id: string; cancelledAt: string; effectiveDate: string; reason: string };
 export type RefundInfo = { id:string; refundedAt:string; effectiveDate:string; amount:number; reason:string };
 export type DashboardWidgetId = "categories" | "cashflow" | "expenseKinds" | "investments" | "goals" | "budget" | "savingsRate" | "budgetForecast" | "budgetPace" | "calendar" | "weekday" | "categoryStats" | "expenseChange" | "fixedRatio" | "anomalies" | "netWorth" | "currencyAllocation" | "capitalStructure" | "runway" | "currencyEffect";
@@ -436,6 +436,9 @@ export type Transaction = {
   sourceRecordIndex?: number;
   legacyCounterparty?: string;
   importBatchId?: string;
+  /** Stable fingerprint shared by operations created from one confirmed receipt. */
+  receiptFingerprint?: string;
+  receiptGroupId?: string;
   /** Set explicitly by the user/importer; never inferred from arbitrary expenses. */
   cashWithdrawal?: boolean;
   plannedPaymentId?: string;

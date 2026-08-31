@@ -54,6 +54,8 @@ export type PendingOperationFields = {
   feeCurrency?: string;
   comment?: string;
   linkedExpenseId?:string;
+  receiptFingerprint?: string;
+  receiptGroupId?: string;
 };
 
 export type PendingOperation = {

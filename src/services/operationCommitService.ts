@@ -70,6 +70,8 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
         destinationAccountId: fields.destinationAccountId,
         categoryId: fields.categoryId,
         linkedExpenseId:fields.linkedExpenseId,
+        receiptFingerprint: fields.receiptFingerprint,
+        receiptGroupId: fields.receiptGroupId,
         title: fields.comment,
         date: fields.operationDate,
         comment: fields.comment,

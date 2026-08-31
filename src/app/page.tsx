@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, ArrowLeftRight, CalendarClock, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Search, X, House, List, MoreHorizontal, Settings, Bell } from "lucide-react";
+import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, ArrowLeftRight, CalendarClock, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Paperclip, Search, X, House, List, MoreHorizontal, Settings, Bell } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
 import { applyEventAccounting, formatCompactMoney, formatMoney, investmentPurchaseDebit, investmentSaleCredit, isActiveAnalyticsTransaction, isEffectiveOperation, isPlannedOperation, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
@@ -45,7 +45,9 @@ import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
 import { commitPendingOperation } from "@/services/operationCommitService";
 import { parseWithAi } from "@/services/aiChatService";
 import { chooseChatRoute, type ChatRoute } from "@/services/chatRouting";
-import { parseReceipt } from "@/services/receiptService";
+import { parseReceiptDraft } from "@/services/receiptService";
+import { type ReceiptDraft } from "@/lib/receiptDraft";
+import { loadChatImagePreview, removeChatImagePreview, saveChatImagePreview } from "@/lib/chatImageStore";
 import { ChatEntityCommand, commandSummary, parseEntityCommand } from "@/services/chatEntityCommands";
 import { EventManager } from "@/components/EventManager";
 import { canonicalAccountType, creditAccountBalancePresentation, definitionForAccount, isCreditAccount, isLiquidAccount } from "@/lib/accountTypes";
@@ -1570,6 +1572,8 @@ type ChatDraft =
     };
 
 const CHAT_STORAGE_KEY = "finok-chat-history-v1";
+type SelectedChatImage = { file: File; previewUrl: string; source: "photo" | "file" };
+type PendingReceiptReview = { draft: ReceiptDraft; accountId?: string; duplicate: boolean; duplicateConfirmed?: boolean };
 function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: ReturnType<typeof useFinance>;initialAction?:"text"|"receipt";onCreateLoanFromScenario?:(scenario:FinancialScenario)=>void }) {
   const [message, setMessage] = useState("");
   const messages = finance.state.chatMessages ?? [];
@@ -1584,11 +1588,16 @@ function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: Ret
   const [isRecording,setIsRecording]=useState(false);
   const [isTranscribing,setIsTranscribing]=useState(false);
   const [isReadingReceipt,setIsReadingReceipt]=useState(false);
+  const [attachmentMenuOpen,setAttachmentMenuOpen]=useState(false);
+  const [selectedImage,setSelectedImage]=useState<SelectedChatImage>();
+  const [attachmentUrls,setAttachmentUrls]=useState<Record<string,string|undefined>>({});
+  const [pendingReceipt,setPendingReceipt]=useState<PendingReceiptReview>();
   const [pendingVoice,setPendingVoice]=useState<ChatMessage["voice"]>();
   const recorderRef=useRef<MediaRecorder|null>(null);
   const recorderStartedAtRef=useRef(0);
   const audioChunksRef=useRef<Blob[]>([]);
-  const receiptInputRef=useRef<HTMLInputElement|null>(null);
+  const photoInputRef=useRef<HTMLInputElement|null>(null);
+  const fileInputRef=useRef<HTMLInputElement|null>(null);
   const messageInputRef=useRef<HTMLInputElement|null>(null);
   const messagesRef=useRef<HTMLDivElement|null>(null);
   const chatMode="auto" as const;
@@ -1617,14 +1626,17 @@ function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: Ret
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(()=>{if(initialAction==="text")messageInputRef.current?.focus();if(initialAction==="receipt")receiptInputRef.current?.click()},[initialAction]);
+  useEffect(()=>{if(initialAction==="text")messageInputRef.current?.focus();if(initialAction==="receipt")photoInputRef.current?.click()},[initialAction]);
+  useEffect(()=>()=>{if(selectedImage)URL.revokeObjectURL(selectedImage.previewUrl)},[selectedImage]);
+  useEffect(()=>{let active=true;const imageMessages=messages.filter(item=>item.attachment);void Promise.all(imageMessages.map(async item=>{const id=item.attachment!.id;try{return [id,await loadChatImagePreview(id)] as const}catch{return [id,undefined] as const}})).then(entries=>{if(active)setAttachmentUrls(current=>({...current,...Object.fromEntries(entries)}))});return()=>{active=false}},[messages]);
   useEffect(()=>{if(!activeScenario){const saved=[...(finance.state.financialScenarios??[])].filter(item=>item.status==="saved").sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];if(saved)setActiveScenario(saved)}},[finance.state.financialScenarios,activeScenario]);
   useEffect(()=>{const node=messagesRef.current;if(!node)return;node.scrollTo({top:node.scrollHeight,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})},[messages.length,pendingBatch.length,pendingOperation?.updatedAt,pendingScenario?.updatedAt,activeScenario?.updatedAt]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     const text = message.trim();
-    if (!text || isUnderstanding) return;
+    if ((!text && !selectedImage) || isUnderstanding || isReadingReceipt) return;
+    if (selectedImage) { await handleReceipt(selectedImage.file, text, selectedImage.previewUrl); return; }
 
     const userMessage: ChatMessage = { id: crypto.randomUUID(), author: "user", text, createdAt:new Date().toISOString(),kind:pendingVoice?"voice":"text",voice:pendingVoice };
     setPendingVoice(undefined);
@@ -1736,21 +1748,44 @@ function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: Ret
     }catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Разрешите доступ к микрофону в настройках Safari и попробуйте снова."}])}
   }
 
-  async function handleReceipt(file?:File){
+  function selectReceiptImage(file:File|undefined,source:"photo"|"file"){
     if(!file)return;
-    setIsReadingReceipt(true);
-    const userMessage:ChatMessage={id:crypto.randomUUID(),author:"user",text:"📷 Чек на распознавание",createdAt:new Date().toISOString()};
+    if(!file.type.startsWith("image/")){setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Можно прикрепить только изображение JPEG, PNG или HEIC."}]);return}
+    if(file.size>25*1024*1024){setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Изображение слишком большое. Выберите файл до 25 МБ."}]);return}
+    setSelectedImage({file,previewUrl:URL.createObjectURL(file),source});setAttachmentMenuOpen(false);
+  }
+
+  async function handleReceipt(file:File,text:string,previewUrl:string){
+    setIsReadingReceipt(true);setMessage("");setPendingVoice(undefined);
+    const attachmentId=crypto.randomUUID();
+    const userMessage:ChatMessage={id:crypto.randomUUID(),author:"user",text:text||"Чек на распознавание",createdAt:new Date().toISOString(),kind:"image",attachment:{id:attachmentId,name:file.name||"receipt.jpg",mimeType:file.type||"image/jpeg"}};
     try{
+      try{await saveChatImagePreview(attachmentId,file);const storedUrl=await loadChatImagePreview(attachmentId);if(storedUrl)setAttachmentUrls(current=>({...current,[attachmentId]:storedUrl}))}catch{/* The receipt still works if local thumbnail storage is unavailable. */}
+      setSelectedImage(undefined);
       const tier=finance.state.aiSettings?.plan==="plus"?"premium":"economy";
-      const result=await parseReceipt(file,chatContext(),tier);setPendingDraftSource("receipt");
-      handleParsedOperation(resolveAiNames(result.operation,chatContext()),userMessage,tier);
+      const result=await parseReceiptDraft(file,chatContext(),tier,text);setPendingDraftSource("receipt");
+      const duplicate=finance.state.transactions.some(transaction=>transaction.receiptFingerprint===result.draft.fingerprint);
+      const defaultAccountId=finance.state.chatDefaults?.accountId;
+      const defaultAccount=finance.state.accounts.find(account=>account.id===defaultAccountId&&!account.archived);
+      setPendingReceipt({draft:result.draft,accountId:defaultAccount?.id,duplicate});
+      const groups=result.draft.groups.map(group=>`${group.categoryName} — ${formatMoney(group.amount,result.draft.currency)}`).join("\n");
+      setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:result.draft.isReconciled?"success":"error",text:`Нашёл ${result.draft.groups.reduce((sum,group)=>sum+group.items.length,0)} позиций и разделил чек на ${result.draft.groups.length} ${result.draft.groups.length===1?"операцию":"операции"}.\n${groups}\n${result.draft.receiptTotal!==undefined?`Итого: ${formatMoney(result.draft.receiptTotal,result.draft.currency)}`:"Итог чека не найден"}`}]);
     }catch(error){
-      setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:error instanceof Error?error.message:"Не удалось распознать чек. Введите операцию текстом."}]);
+      setSelectedImage(undefined);
+      setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"error",text:error instanceof Error?error.message:"Не удалось уверенно распознать этот чек. Попробуйте сфотографировать его целиком при хорошем освещении."}]);
     }finally{
       setIsReadingReceipt(false);
-      if(receiptInputRef.current)receiptInputRef.current.value="";
+      if(photoInputRef.current)photoInputRef.current.value="";
+      if(fileInputRef.current)fileInputRef.current.value="";
     }
   }
+
+  function updateReceiptReview(update:(current:PendingReceiptReview)=>PendingReceiptReview){setPendingReceipt(current=>current?update(current):current)}
+  function receiptReconciled(draft:ReceiptDraft,groups:ReceiptDraft["groups"]){return draft.receiptTotal!==undefined&&Math.abs(groups.reduce((sum,group)=>sum+group.amount,0)-draft.receiptTotal)<.02}
+  function updateReceiptGroup(groupId:string,patch:Partial<ReceiptDraft["groups"][number]>) { updateReceiptReview(current=>{const groups=current.draft.groups.map(group=>group.id===groupId?{...group,...patch}:group);const merged=groups.reduce<ReceiptDraft["groups"]>((result,group)=>{const match=group.categoryId&&result.find(item=>item.categoryId===group.categoryId);if(match){match.amount+=group.amount;match.items.push(...group.items);match.confidence=Math.min(match.confidence,group.confidence)}else result.push(group);return result},[]);return {...current,draft:{...current.draft,groups:merged,isReconciled:receiptReconciled(current.draft,merged)}}}) }
+  function removeReceiptGroup(groupId:string){updateReceiptReview(current=>({...current,draft:{...current.draft,groups:current.draft.groups.filter(group=>group.id!==groupId),isReconciled:false,warnings:[...current.draft.warnings,"После удаления группы проверьте итог чека перед созданием."]}}))}
+  function moveReceiptItem(groupId:string,itemIndex:number,categoryId:string){updateReceiptReview(current=>{const source=current.draft.groups.find(group=>group.id===groupId);const category=finance.state.categories.find(item=>item.id===categoryId&&!item.archived&&item.type==="expense");const item=source?.items[itemIndex];if(!source||!item||!category)return current;const groups=current.draft.groups.flatMap(group=>group.id===groupId?group.items.length===1?[]:[{...group,amount:group.amount-item.paidAmount,items:group.items.filter((_,index)=>index!==itemIndex)}]:[group]);const existing=groups.find(group=>group.categoryId===categoryId);if(existing){existing.amount+=item.paidAmount;existing.items.push(item)}else groups.push({id:`manual:${crypto.randomUUID()}`,categoryId,categoryName:category.name,amount:item.paidAmount,items:[item],confidence:item.confidence});return {...current,draft:{...current.draft,groups,isReconciled:receiptReconciled(current.draft,groups)}}})}
+  function receiptOperations(review:PendingReceiptReview){return review.draft.groups.map((group,index)=>mergePendingOperation(null,{action:"start_new_operation",intent:"expense",extractedFields:{amount:group.amount,currency:review.draft.currency,operationDate:review.draft.operationDate,categoryName:group.categoryName,comment:[review.draft.merchant,...group.items.map(item=>item.name)].filter(Boolean).join(": ")},correctedFields:{accountId:review.accountId,categoryId:group.categoryId,receiptFingerprint:review.draft.fingerprint,receiptGroupId:`${review.draft.fingerprint}:${index}`},explicitlyMentionedFields:["amount","currency","operationDate","categoryName"],confidence:{amount:1,currency:1,operationDate:1,categoryName:group.confidence}}))}
 
   function updateActiveScenario(input:Partial<ScenarioInput>){
     if(!activeScenario)return;
@@ -1768,15 +1803,17 @@ function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: Ret
 
   return (
     <section className="panel chat-panel">
-      <div className="chat-toolbar"><span>{messages.length ? `Сообщений: ${messages.length}` : "Готов помочь"}</span><details className="chat-overflow"><summary aria-label="Действия чата"><MoreHorizontal size={20}/></summary><button type="button" disabled={!messages.length} onClick={()=>{if(!window.confirm("Удалить всю историю чата на всех синхронизированных устройствах?"))return;finance.clearChatMessages();setPendingOperation(null);setPendingBatch([])}}><Trash2 size={16}/>Очистить чат</button></details></div>
+      <div className="chat-toolbar"><span>{messages.length ? `Сообщений: ${messages.length}` : "Готов помочь"}</span><details className="chat-overflow"><summary aria-label="Действия чата"><MoreHorizontal size={20}/></summary><button type="button" disabled={!messages.length} onClick={()=>{if(!window.confirm("Удалить всю историю чата на всех синхронизированных устройствах?"))return;messages.forEach(item=>{if(item.attachment)void removeChatImagePreview(item.attachment.id)});setAttachmentUrls(current=>{Object.values(current).forEach(url=>{if(url)URL.revokeObjectURL(url)});return {}});finance.clearChatMessages();setPendingOperation(null);setPendingBatch([]);setPendingReceipt(undefined)}}><Trash2 size={16}/>Очистить чат</button></details></div>
       <div className="chat-safety-note">Кэш распознаёт операции и сценарии. Расчёт «что будет, если» не меняет реальные данные.</div>
       <div className="chat-messages" ref={messagesRef} role="log" aria-live="polite" aria-relevant="additions text">
         {!messages.length&&<div className="chat-empty-state"><span>История пока пуста. Опишите операцию текстом, голосом или добавьте чек.</span></div>}
-        <ChatTimeline messages={messages} pendingOperation={Boolean(pendingOperation)} onDelete={finance.deleteChatMessage} onConfirm={()=>respondFromBubble("подтверждаю")} onCancel={()=>respondFromBubble("отмена")}/>
+        <ChatTimeline messages={messages} pendingOperation={Boolean(pendingOperation)} attachmentUrls={attachmentUrls} onDelete={id=>{const attachment=messages.find(item=>item.id===id)?.attachment;if(attachment){void removeChatImagePreview(attachment.id);setAttachmentUrls(current=>{const next={...current};const url=next[attachment.id];delete next[attachment.id];if(url)URL.revokeObjectURL(url);return next})}finance.deleteChatMessage(id)}} onConfirm={()=>respondFromBubble("подтверждаю")} onCancel={()=>respondFromBubble("отмена")}/>
         {activeScenario&&<div className="chat-scenario-message"><span>Сценарий</span><FinancialScenarioCard scenario={activeScenario} onSave={()=>{const saved=finance.saveFinancialScenario(activeScenario);setActiveScenario(saved)}} onUpdate={updateActiveScenario} onRecalculate={recalculateActiveScenario} onCreateProduct={canCreateScenarioLoan?()=>onCreateLoanFromScenario?.(activeScenario):undefined}/></div>}
       </div>
       {pendingOperation&&pendingOperation.status==="collecting_fields"&&<div className="chat-draft-action"><span>Можно продолжить здесь или вернуться к операции позже.</span><button type="button" className="small-button" onClick={()=>{finance.saveOperationDraft(draftFromPendingOperation(pendingOperation,pendingDraftSource,pendingOperation.fields.comment));setPendingOperation(null);setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"success",text:"Черновик сохранён в разделе «Операции → Черновик» и не влияет на баланс."}])}}>Сохранить как черновик</button></div>}
+      {pendingReceipt&&<section className="chat-receipt-review" aria-label="Черновик чека"><div className="panel-title"><div><h2>{pendingReceipt.draft.merchant??"Чек"}</h2><small>Проверьте группы до создания операций</small></div><button type="button" className="small-button" onClick={()=>setPendingReceipt(undefined)}>Отмена</button></div><div className="receipt-review-fields"><label>Дата<input type="date" value={pendingReceipt.draft.operationDate} onChange={event=>updateReceiptReview(current=>({...current,draft:{...current.draft,operationDate:event.target.value}}))}/></label><label>Валюта<select value={pendingReceipt.draft.currency} onChange={event=>updateReceiptReview(current=>({...current,accountId:undefined,draft:{...current.draft,currency:event.target.value}}))}>{SUPPORTED_CURRENCIES.map(currency=><option value={currency} key={currency}>{currency}</option>)}</select></label><label>Счёт<select value={pendingReceipt.accountId??""} onChange={event=>updateReceiptReview(current=>({...current,accountId:event.target.value||undefined}))}><option value="">Выберите счёт</option>{finance.state.accounts.filter(account=>!account.archived&&account.currency===pendingReceipt.draft.currency).map(account=><option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select></label></div>{pendingReceipt.draft.groups.map(group=><div className="receipt-review-group" key={group.id}><div className="receipt-review-group-fields"><label>Категория<select value={group.categoryId??""} onChange={event=>{const category=finance.state.categories.find(item=>item.id===event.target.value);updateReceiptGroup(group.id,{categoryId:category?.id,categoryName:category?.name??"Категория не определена"})}}><option value="">Не определена</option>{finance.state.categories.filter(category=>!category.archived&&category.type==="expense").map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label>Сумма<input inputMode="decimal" type="number" min="0" step="0.01" value={group.amount} onChange={event=>updateReceiptGroup(group.id,{amount:Math.max(0,Number(event.target.value)||0)})}/></label><button type="button" className="delete" onClick={()=>removeReceiptGroup(group.id)} aria-label="Удалить группу"><Trash2 size={17}/></button></div><ul>{group.items.map((item,index)=><li key={`${item.name}-${index}`}><span>{item.name}</span><b>{formatMoney(item.paidAmount,pendingReceipt.draft.currency)}</b><select aria-label={`Категория позиции ${item.name}`} value={group.categoryId??""} onChange={event=>moveReceiptItem(group.id,index,event.target.value)}><option value="">Разделить по категории</option>{finance.state.categories.filter(category=>!category.archived&&category.type==="expense").map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></li>)}</ul></div>)}{pendingReceipt.draft.receiptTotal!==undefined&&<div className={`receipt-review-total ${pendingReceipt.draft.isReconciled?"":"error"}`}><span>Итого чека</span><strong>{formatMoney(pendingReceipt.draft.receiptTotal,pendingReceipt.draft.currency)}</strong></div>}{pendingReceipt.draft.warnings.map(warning=><p className="receipt-review-warning" key={warning}>{warning}</p>)}{pendingReceipt.duplicate&&!pendingReceipt.duplicateConfirmed&&<p className="receipt-review-warning">Похоже, этот чек уже был добавлен. Подтвердите повторное добавление, только если это действительно другая покупка.</p>}<div className="form-actions"><button type="button" className="small-button" onClick={()=>setPendingReceipt(undefined)}>Отмена</button><button type="button" className="primary-button" disabled={!pendingReceipt.draft.isReconciled||!pendingReceipt.accountId||pendingReceipt.draft.groups.some(group=>!group.categoryId)} onClick={()=>{if(pendingReceipt.duplicate&&!pendingReceipt.duplicateConfirmed){updateReceiptReview(current=>({...current,duplicateConfirmed:true}));return}const results=receiptOperations(pendingReceipt).map(operation=>commitPendingOperation(operation,{addTransaction:finance.addTransaction,addInvestmentAsset:finance.addInvestmentAsset,sellInvestmentAsset:finance.sellInvestmentAsset}));const successful=results.filter(result=>result.ok).length;setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:successful===results.length?"success":"error",text:`Сохранено операций из чека: ${successful} из ${results.length}.`}]);if(successful===results.length)setPendingReceipt(undefined)}}>{pendingReceipt.duplicate&&!pendingReceipt.duplicateConfirmed?"Добавить ещё раз":"Добавить все"}</button></div></section>}
       {pendingBatch.length>0&&<div className="chat-batch"><div className="panel-title"><div><h2>Распознанные операции</h2><small>Нажмите на поле, чтобы исправить его до сохранения</small></div><span>{pendingBatch.length}</span></div>{pendingBatch.map((item,index)=>{const fields=item.operation.fields;const account=finance.state.accounts.find(value=>value.id===fields.accountId);const category=finance.state.categories.find(value=>value.id===fields.categoryId);const confidenceValues=Object.values(item.confidence);const confidence=confidenceValues.length?Math.round(confidenceValues.reduce((sum,value)=>sum+value,0)/confidenceValues.length*100):50;return <div className="chat-operation-preview" key={item.operation.id}><div><strong>{index+1}. {chatOperationLabel(item.operation)}</strong><small>Уверенность {confidence}%</small></div><button onClick={()=>editBatchField(index,"amount",fields.amount??fields.totalAmount,pendingBatch,setPendingBatch)}>Сумма: {fields.amount??fields.totalAmount??"?"}</button><button onClick={()=>editBatchField(index,"operationDate",fields.operationDate,pendingBatch,setPendingBatch)}>Дата: {fields.operationDate??"?"}</button><button onClick={()=>editBatchChoice(index,"accountId",finance.state.accounts,pendingBatch,setPendingBatch)}>Счёт: {account?.name??"?"}</button><button onClick={()=>editBatchChoice(index,"categoryId",finance.state.categories.filter(value=>!value.archived),pendingBatch,setPendingBatch,(source,id)=>finance.learnCategoryMapping(source,id,"chat"))}>Категория: {category?.name??"?"}</button><small>{item.operation.missingFields.length?`Не хватает: ${formatMissingFields(item.operation.missingFields)}`:"Готово к сохранению"}</small></div>})}<div className="form-actions"><button className="small-button" onClick={()=>setPendingBatch([])}>Отмена</button><button className="primary-button" onClick={()=>{const results=pendingBatch.map(item=>commitPendingOperation(item.operation,{addTransaction:finance.addTransaction,addInvestmentAsset:finance.addInvestmentAsset,sellInvestmentAsset:finance.sellInvestmentAsset}));const successful=results.filter(item=>item.ok).length;setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:successful===results.length?"success":"error",text:`Сохранено операций: ${successful} из ${results.length}.`}]);setPendingBatch([])}}>Создать фактические операции</button></div></div>}
+      {selectedImage&&<div className="chat-attachment-composer"><img src={selectedImage.previewUrl} alt="Предпросмотр вложения"/><span>{selectedImage.file.name||"Фото"}</span><button type="button" aria-label="Удалить вложение" onClick={()=>setSelectedImage(undefined)}><X size={17}/></button></div>}
       <form className="chat-input" onSubmit={submit}>
         <input ref={messageInputRef}
           value={message}
@@ -1784,14 +1821,13 @@ function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: Ret
           placeholder={isRecording?"Идёт запись…":isTranscribing?"Распознаю голос…":"Опишите операцию…"}
           disabled={isRecording||isTranscribing||isUnderstanding||isReadingReceipt}
         />
-        <input ref={receiptInputRef} className="visually-hidden" type="file" accept="image/*" capture="environment" onChange={event=>void handleReceipt(event.target.files?.[0])}/>
-        <button className="receipt-button" type="button" onClick={()=>receiptInputRef.current?.click()} disabled={isRecording||isTranscribing||isUnderstanding||isReadingReceipt} aria-label="Сфотографировать или выбрать чек">
-          {isReadingReceipt?<LoaderCircle className="spin" size={19}/>:<Camera size={19}/>}
-        </button>
+        <input ref={photoInputRef} className="visually-hidden" type="file" accept="image/*" onChange={event=>selectReceiptImage(event.target.files?.[0],"photo")}/>
+        <input ref={fileInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/heic,image/heif" onChange={event=>selectReceiptImage(event.target.files?.[0],"file")}/>
+        <div className="chat-attachment-menu"><button className="receipt-button" type="button" onClick={()=>setAttachmentMenuOpen(open=>!open)} disabled={isRecording||isTranscribing||isUnderstanding||isReadingReceipt} aria-label="Прикрепить фото или файл">{isReadingReceipt?<LoaderCircle className="spin" size={19}/>:<Paperclip size={19}/>}</button>{attachmentMenuOpen&&<div role="menu"><button type="button" role="menuitem" onClick={()=>photoInputRef.current?.click()}>Фото</button><button type="button" role="menuitem" onClick={()=>fileInputRef.current?.click()}>Файл</button></div>}</div>
         <button className={`voice-button ${isRecording?"recording":""}`} type="button" onClick={toggleRecording} disabled={isTranscribing||isUnderstanding} aria-label={isRecording?"Остановить запись":"Записать голос"}>
           {isTranscribing?<LoaderCircle className="spin" size={19}/>:isRecording?<Square size={17}/>:<Mic size={19}/>}
         </button>
-        <button className="primary" type="submit" disabled={!message.trim()||isRecording||isTranscribing||isUnderstanding||isReadingReceipt} aria-label="Отправить">
+        <button className="primary" type="submit" disabled={(!message.trim()&&!selectedImage)||isRecording||isTranscribing||isUnderstanding||isReadingReceipt} aria-label="Отправить">
           {isUnderstanding?<LoaderCircle className="spin" size={18}/>:<SendHorizontal size={18} />}
         </button>
       </form>
