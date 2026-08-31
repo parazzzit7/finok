@@ -1,6 +1,7 @@
 import { buildAiParseRequest, normalizeAiOperations } from "../lib/aiOperation";
 import { ChatContext, ChatParseResult } from "../types/operations";
 import { CategoryMatcher } from "./categoryMatcher";
+import { finokApiUrl } from "../lib/apiUrl";
 
 async function prepareReceiptImage(file: File): Promise<File> {
   if (typeof document === "undefined") return file;
@@ -28,7 +29,7 @@ export async function parseReceipt(file: File, context: ChatContext, tier: "econ
   const form = new FormData();
   form.append("image", image);
   form.append("context", JSON.stringify(buildAiParseRequest("Чек", context, tier)));
-  const response = await fetch("/api/ai/receipt", { method: "POST", body: form });
+  const response = await fetch(finokApiUrl("/api/ai/receipt"), { method: "POST", body: form });
   const data = await response.json() as { ok?: boolean; operations?: unknown[]; model?: string; error?: string };
   if (!response.ok || !data.ok) throw new Error(data.error || "Не удалось распознать чек");
   const operation = normalizeAiOperations({ operations: data.operations })[0];

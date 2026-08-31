@@ -30,6 +30,7 @@ import { accountTransactionIds, deactivateLinkedTransactions, productTransaction
 import { isCreditCardCashWithdrawal, validateCreditCardOperation } from "@/lib/creditMath";
 import { isValidCategoryParent, normalizeCategoryHierarchy } from "@/lib/categoryHierarchy";
 import {todayDateOnly} from "@/lib/dateOnly";
+import {finokApiUrl} from "@/lib/apiUrl";
 
 const STORAGE_KEY = "finok-state-v1";
 const UPDATED_AT_KEY = "finok-updated-at-v1";
@@ -47,7 +48,7 @@ const LAST_ACTIVE_KEY = "finok-last-active-at-v1";
 type SyncStatus = "connecting" | "synced" | "offline" | "local";
 type SyncDocument = { state: FinanceState; updatedAt: number };
 
-function syncHeaders(key: string) { return { "X-FinOK-Sync-Key": key }; }
+function syncHeaders(key: string) { return { "X-FinOK-Sync-Key": key, "X-FinOK-Widget-Local-Date": todayDateOnly() }; }
 
 export function useFinance() {
   const [state, setState] = useState<FinanceState>(emptyState);
@@ -88,7 +89,7 @@ export function useFinance() {
         return;
       }
       try {
-        const response = await fetch("/api/sync", { cache: "no-store", headers: syncHeaders(configuredSyncKey) });
+        const response = await fetch(finokApiUrl("/api/sync"), { cache: "no-store", headers: syncHeaders(configuredSyncKey) });
         if (!response.ok) throw new Error();
         const remote = await response.json() as SyncDocument | null;
         if (cancelled) return;
@@ -133,7 +134,7 @@ export function useFinance() {
       pendingUpload.current = true;
       localStorage.setItem(UPDATED_AT_KEY, String(timestamp));
       try {
-        const response = await fetch("/api/sync", {
+        const response = await fetch(finokApiUrl("/api/sync"), {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) },
           body: JSON.stringify({ state, updatedAt: timestamp })
@@ -153,11 +154,11 @@ export function useFinance() {
     if (!ready || !syncKey) return;
     const pull = async () => {
       try {
-        const response = await fetch("/api/sync", { cache: "no-store", headers: syncHeaders(syncKey) });
+        const response = await fetch(finokApiUrl("/api/sync"), { cache: "no-store", headers: syncHeaders(syncKey) });
         if (!response.ok) throw new Error();
         const remote = await response.json() as SyncDocument | null;
         if (pendingUpload.current) {
-          const upload = await fetch("/api/sync", {
+          const upload = await fetch(finokApiUrl("/api/sync"), {
             method: "PUT",
             headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) },
             body: JSON.stringify({ state: currentState.current, updatedAt: updatedAt.current })
@@ -206,7 +207,7 @@ export function useFinance() {
     if (!syncKey) { setSyncStatus("local"); return; }
     setSyncStatus("connecting");
     try {
-      const response = await fetch("/api/sync", { cache: "no-store", headers: syncHeaders(syncKey) });
+      const response = await fetch(finokApiUrl("/api/sync"), { cache: "no-store", headers: syncHeaders(syncKey) });
       if (!response.ok) throw new Error();
       const remote = await response.json() as SyncDocument | null;
       if (remote && remote.updatedAt > updatedAt.current) {
@@ -215,7 +216,7 @@ export function useFinance() {
         setState(normalizePersistedStateWithSafety(remote.state));
       } else {
         const timestamp = Date.now();
-        const upload = await fetch("/api/sync", { method: "PUT", headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) }, body: JSON.stringify({ state: currentState.current, updatedAt: timestamp }) });
+        const upload = await fetch(finokApiUrl("/api/sync"), { method: "PUT", headers: { "Content-Type": "application/json", ...syncHeaders(syncKey) }, body: JSON.stringify({ state: currentState.current, updatedAt: timestamp }) });
         if (!upload.ok) throw new Error();
         updatedAt.current = timestamp;
       }

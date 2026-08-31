@@ -71,6 +71,9 @@ import {PushNotificationControl} from "@/components/PushNotificationControl";
 import {todayDateOnly} from "@/lib/dateOnly";
 import {visibleOperationDrafts} from "@/lib/operationDrafts";
 import {getCombinedAccountHistory} from "@/lib/accountHistory";
+import {parseFinOKDeepLink} from "@/lib/finokDeepLinks";
+import {finokApiUrl} from "@/lib/apiUrl";
+import {useIOSDeepLinks,useIOSWidgetSync} from "@/hooks/useIOSWidgets";
 
 const ALL_DASHBOARD_WIDGETS: DashboardWidgetId[] = ["categories", "cashflow", "expenseKinds", "investments", "goals", "budget", "savingsRate", "budgetForecast", "budgetPace", "calendar", "weekday", "categoryStats", "expenseChange", "fixedRatio", "anomalies", "netWorth", "currencyAllocation", "capitalStructure", "runway", "currencyEffect"];
 type PrimaryTab="today"|"operations"|"plan"|"money"|"more";
@@ -86,6 +89,7 @@ export default function Home() {
   const marketQuotes=useMarketQuotes(finance.state.portfolio,finance.updateInvestmentPrice);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [moneyView,setMoneyView]=useState<"accounts"|"debts"|"deposits"|"investments"|"archive">("accounts");
+  const [nativeAccountId,setNativeAccountId]=useState<string|null>(null);
   const [planView,setPlanView]=useState<"subscriptions"|"goals"|"forecast">("forecast");
   const [planFullEventsOpen,setPlanFullEventsOpen]=useState(false);
   const [moreTarget,setMoreTarget]=useState<SettingsSection|null>(null);
@@ -138,6 +142,20 @@ export default function Home() {
   const [transactionMinAmount, setTransactionMinAmount] = useState("");
   const [transactionMaxAmount, setTransactionMaxAmount] = useState("");
   const [transactionsView,setTransactionsView]=useState<"actual"|"planned">("actual");
+  useIOSWidgetSync(finance.state,finance.ready,finance.syncKey);
+  useIOSDeepLinks(value=>{
+    const target=parseFinOKDeepLink(value);
+    if(!target)return;
+    if(target.kind==="operationsToday"){
+      const date=todayDateOnly();setTransactionsView("actual");setOperationsView("actual");setTransactionFrom(date);setTransactionTo(date);setTab("operations");
+    }else if(target.kind==="operation"){
+      setTransactionsView("actual");setOperationsView("actual");setEditingTransactionId(target.id);setTab("operations");
+    }else if(target.kind==="accounts"){
+      setMoneyView("accounts");setNativeAccountId(null);setTab("money");
+    }else{
+      setMoneyView("accounts");setNativeAccountId(target.id);setTab("money");
+    }
+  });
   const sellingAsset = sellingAssetId ? finance.state.portfolio.find(asset => asset.id === sellingAssetId) : undefined;
   const pricingAsset = pricingAssetId ? finance.state.portfolio.find(asset => asset.id === pricingAssetId) : undefined;
   const editingTransaction = editingTransactionId ? finance.state.transactions.find(tx => tx.id === editingTransactionId) : undefined;
@@ -383,6 +401,8 @@ export default function Home() {
             finance={finance}
             view={moneyView}
             onView={setMoneyView}
+            openAccountId={nativeAccountId}
+            onOpenAccountHandled={()=>setNativeAccountId(null)}
             onAdd={() => openAccountForm()}
             onQuickTransaction={(accountId,type)=>{setQuickTransaction({accountId,type});setShowTransactionForm(true)}}
             onAddProduct={type => setShowProductForm(type)}
@@ -625,7 +645,7 @@ function TodayDashboard({finance,onOpenTransaction,onOpenOperations,onOpenPlan,o
   </div>;
 }
 
-function MoneyWorkspace({finance,view,onView,...actions}:{finance:ReturnType<typeof useFinance>;view:"accounts"|"debts"|"deposits"|"investments"|"archive";onView:(value:"accounts"|"debts"|"deposits"|"investments"|"archive")=>void;onAdd:()=>void;onQuickTransaction:(accountId:string,type:"income"|"expense"|"transfer")=>void;onAddProduct:(type:FinancialProductType)=>void;onBuyAsset:()=>void;onSellAsset:(id:string)=>void;onPriceAsset:(id:string)=>void;marketQuotes:ReturnType<typeof useMarketQuotes>}){
+function MoneyWorkspace({finance,view,onView,...actions}:{finance:ReturnType<typeof useFinance>;view:"accounts"|"debts"|"deposits"|"investments"|"archive";onView:(value:"accounts"|"debts"|"deposits"|"investments"|"archive")=>void;openAccountId?:string|null;onOpenAccountHandled?:()=>void;onAdd:()=>void;onQuickTransaction:(accountId:string,type:"income"|"expense"|"transfer")=>void;onAddProduct:(type:FinancialProductType)=>void;onBuyAsset:()=>void;onSellAsset:(id:string)=>void;onPriceAsset:(id:string)=>void;marketQuotes:ReturnType<typeof useMarketQuotes>}){
   const tabs=[['accounts','Счета'],['debts','Долги'],['deposits','Вклады'],['investments','Инвестиции'],['archive','Архив']] as const;
   return <><div className="subtabs money-tabs" aria-label="Разделы денег">{tabs.map(([id,label])=><button className={view===id?"active":""} onClick={()=>onView(id)} key={id}>{label}</button>)}</div><Accounts finance={finance} mode={view} {...actions}/></>;
 }
@@ -723,6 +743,8 @@ function Accounts({
   onSellAsset
   ,onPriceAsset
   ,marketQuotes
+  ,openAccountId
+  ,onOpenAccountHandled
 }: {
   finance: ReturnType<typeof useFinance>;
   mode:"accounts"|"debts"|"deposits"|"investments"|"archive";
@@ -733,6 +755,8 @@ function Accounts({
   onSellAsset: (id: string) => void;
   onPriceAsset: (id: string) => void;
   marketQuotes:ReturnType<typeof useMarketQuotes>;
+  openAccountId?:string|null;
+  onOpenAccountHandled?:()=>void;
 }) {
   const [reconcileAccountId,setReconcileAccountId]=useState<string|null>(null);
   const [selectedAccountId,setSelectedAccountId]=useState<string|null>(null);
@@ -741,6 +765,7 @@ function Accounts({
   const [accountMenuId,setAccountMenuId]=useState<string|null>(null);
   const [pendingAccountArchiveDeleteId,setPendingAccountArchiveDeleteId]=useState<string|null>(null);
   const [pendingProductArchiveDeleteId,setPendingProductArchiveDeleteId]=useState<string|null>(null);
+  useEffect(()=>{if(!openAccountId)return;if(finance.state.accounts.some(account=>account.id===openAccountId)){setSelectedAccountId(openAccountId);onOpenAccountHandled?.()}},[finance.state.accounts,onOpenAccountHandled,openAccountId]);
   // Every Account stays in the Accounts presentation. Liquidity remains a financial
   // concept used only for the available-balance summary, not a tab filter.
   const activeAccounts = finance.state.accounts.filter(account => !account.archived);
@@ -1706,7 +1731,7 @@ function Chat({ finance,initialAction,onCreateLoanFromScenario }: { finance: Ret
       const preferred=["audio/mp4","audio/webm;codecs=opus","audio/webm"].find(type=>MediaRecorder.isTypeSupported(type));
       const recorder=new MediaRecorder(stream,preferred?{mimeType:preferred}:undefined);audioChunksRef.current=[];recorderRef.current=recorder;recorderStartedAtRef.current=Date.now();
       recorder.ondataavailable=event=>{if(event.data.size)audioChunksRef.current.push(event.data)};
-      recorder.onstop=async()=>{setIsRecording(false);stream.getTracks().forEach(track=>track.stop());const blob=new Blob(audioChunksRef.current,{type:recorder.mimeType||"audio/webm"});if(!blob.size)return;setIsTranscribing(true);try{const form=new FormData();form.append("audio",blob,recorder.mimeType.includes("mp4")?"voice.m4a":"voice.webm");const response=await fetch("/api/ai/transcribe",{method:"POST",body:form});const data=await response.json() as {ok?:boolean;text?:string;error?:string};if(!response.ok||!data.text)throw new Error(data.error);setPendingVoice({durationSeconds:Math.max(1,Math.round((Date.now()-recorderStartedAtRef.current)/1000)),transcript:data.text});setMessage(current=>[current,data.text].filter(Boolean).join(" "))}catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось распознать запись. Можно воспользоваться кнопкой микрофона на клавиатуре iPhone.",kind:"system"}])}finally{setIsTranscribing(false)}};
+      recorder.onstop=async()=>{setIsRecording(false);stream.getTracks().forEach(track=>track.stop());const blob=new Blob(audioChunksRef.current,{type:recorder.mimeType||"audio/webm"});if(!blob.size)return;setIsTranscribing(true);try{const form=new FormData();form.append("audio",blob,recorder.mimeType.includes("mp4")?"voice.m4a":"voice.webm");const response=await fetch(finokApiUrl("/api/ai/transcribe"),{method:"POST",body:form});const data=await response.json() as {ok?:boolean;text?:string;error?:string};if(!response.ok||!data.text)throw new Error(data.error);setPendingVoice({durationSeconds:Math.max(1,Math.round((Date.now()-recorderStartedAtRef.current)/1000)),transcript:data.text});setMessage(current=>[current,data.text].filter(Boolean).join(" "))}catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Не удалось распознать запись. Можно воспользоваться кнопкой микрофона на клавиатуре iPhone.",kind:"system"}])}finally{setIsTranscribing(false)}};
       recorder.start();setIsRecording(true);
     }catch{setMessages(items=>[...items,{id:crypto.randomUUID(),author:"system",status:"error",text:"Разрешите доступ к микрофону в настройках Safari и попробуйте снова."}])}
   }

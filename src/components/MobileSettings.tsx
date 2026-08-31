@@ -6,6 +6,7 @@ import type { Forecast } from "@/lib/types";
 import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferences, requestNotificationPermission, scheduleForecastNotifications } from "@/lib/mobileNotifications";
 import { bytesLabel, CacheKind, CACHE_LABELS, selectedCacheKeys } from "@/lib/cacheManager";
 import { USER_DATA_LABELS, UserDataKind } from "@/lib/dataCleanup";
+import {finokApiUrl} from "@/lib/apiUrl";
 
 const PREFS_KEY = "finok-notification-preferences-v1";
 
@@ -72,4 +73,4 @@ export function MobileSettings({ forecasts, syncStatus, syncKey, dataCounts, onC
 }
 
 async function inspectCache(){const sizes:Record<CacheKind,number>={quotes:0,temporary:0,suggestions:0,offline:0};for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i)??"";const bytes=new Blob([localStorage.getItem(key)??""]).size;if(key.startsWith("finok-suggestions"))sizes.suggestions+=bytes;else if(key.startsWith("finok-quote"))sizes.quotes+=bytes;else if(key.startsWith("finok-temp"))sizes.temporary+=bytes}if("caches" in window){for(const key of await caches.keys()){if(key.startsWith("finok-")){const cache=await caches.open(key);const requests=await cache.keys();sizes.offline+=requests.length*1024}}}return sizes}
-async function clearSelectedCache(kinds:CacheKind[]){const storage=Array.from({length:localStorage.length},(_,index)=>localStorage.key(index)??"");const cacheKeys="caches" in window?await caches.keys():[];const selected=selectedCacheKeys(kinds,storage,cacheKeys);selected.storage.forEach(key=>localStorage.removeItem(key));await Promise.all(selected.caches.map(key=>caches.delete(key)));if(kinds.includes("quotes"))await fetch("/api/quotes",{method:"DELETE"}).catch(()=>undefined)}
+async function clearSelectedCache(kinds:CacheKind[]){const storage=Array.from({length:localStorage.length},(_,index)=>localStorage.key(index)??"");const cacheKeys="caches" in window?await caches.keys():[];const selected=selectedCacheKeys(kinds,storage,cacheKeys);selected.storage.forEach(key=>localStorage.removeItem(key));await Promise.all(selected.caches.map(key=>caches.delete(key)));if(kinds.includes("quotes"))await fetch(finokApiUrl("/api/quotes"),{method:"DELETE"}).catch(()=>undefined)}

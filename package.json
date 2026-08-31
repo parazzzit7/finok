@@ -5,11 +5,12 @@
   "scripts": {
     "dev": "NEXT_PUBLIC_SYNC_ENABLED=true next dev",
     "build": "next build",
+    "build:ios": "NEXT_OUTPUT=export NEXT_PUBLIC_API_BASE_URL=https://money-ok-clone.vercel.app next build && cap sync ios",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test:e2e": "playwright test",
-    "test": "tsc --outDir .test-build --module commonjs --target ES2021 --lib ES2021,DOM --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false tests/*.test.ts src/services/*.ts src/types/operations.ts src/lib/types.ts src/lib/money.ts src/lib/currency.ts src/lib/ledger.ts src/lib/backup.ts src/lib/seed.ts src/lib/productMath.ts src/lib/investmentMath.ts src/repositories/operationsRepository.ts && node --test .test-build/tests/*.test.js",
+    "test": "tsc --outDir .test-build --module commonjs --target ES2021 --lib ES2021,DOM --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false tests/*.test.ts src/services/*.ts src/types/operations.ts src/lib/types.ts src/lib/money.ts src/lib/currency.ts src/lib/ledger.ts src/lib/backup.ts src/lib/seed.ts src/lib/productMath.ts src/lib/investmentMath.ts src/lib/iosWidgetSnapshot.ts src/lib/finokDeepLinks.ts src/repositories/operationsRepository.ts && node --test .test-build/tests/*.test.js",
     "ios:sync": "cap sync ios",
     "ios:open": "cap open ios"
   },

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { FinanceState } from "@/lib/types";
+import { requestWidgetPushes, validLocalDate, widgetFingerprint } from "@/server/widgetRemote";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 type SyncDocument = { state: FinanceState; updatedAt: number };
 
 export async function GET(request: Request) {
@@ -23,12 +25,18 @@ export async function PUT(request: Request) {
   try {
     const document = await request.json() as SyncDocument;
     if (!document?.state || !Number.isFinite(document.updatedAt)) return NextResponse.json({ error: "Некорректные данные" }, { status: 400 });
+    const localDate = validLocalDate(request.headers.get("x-finok-widget-local-date"));
+    const existing = await fetch(`${config.url}/rest/v1/finok_sync?sync_id=eq.${config.syncId}&select=payload`, { headers: config.headers, cache: "no-store" });
+    const previous = existing.ok ? (await existing.json() as Array<{ payload: FinanceState }>)[0]?.payload : undefined;
     const response = await fetch(`${config.url}/rest/v1/finok_sync?on_conflict=sync_id`, {
       method: "POST",
       headers: { ...config.headers, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates" },
       body: JSON.stringify({ sync_id: config.syncId, payload: document.state, updated_at: document.updatedAt })
     });
     if (!response.ok) return cloudError(response);
+    if (!previous || widgetFingerprint(previous, localDate) !== widgetFingerprint(document.state, localDate)) {
+      await requestWidgetPushes(config, config.syncId).catch(() => undefined);
+    }
     return NextResponse.json({ ok: true, updatedAt: document.updatedAt }, noStore());
   } catch {
     return NextResponse.json({ error: "Не удалось сохранить данные" }, { status: 500 });
@@ -43,6 +51,7 @@ function configuration(request: Request) {
   if (!url || !key) return { error: NextResponse.json({ error: "Облачная синхронизация ещё не настроена" }, { status: 503 }) };
   return {
     url: url.replace(/\/$/, ""),
+    key,
     syncId: createHash("sha256").update(syncKey).digest("hex"),
     headers: { apikey: key, Authorization: `Bearer ${key}` }
   };
