@@ -26,6 +26,7 @@ import { DEFAULT_NOTIFICATION_PREFERENCES } from "@/lib/financialNotifications";
 import { resolveReviewItems } from "@/lib/reviewQueue";
 import { convertDraftInState, createOperationDraft, normalizeOperationDraft, patchOperationDraft, type OperationDraftInput } from "@/lib/operationDrafts";
 import { DEFAULT_CHANGE_DIGEST_PREFERENCES } from "@/lib/changeDigest";
+import {applyCategorizationRuleToNewTransaction,applyCategorizationRuleToTransactions,resolveCategorizationRule,type CategorizationTransaction} from "@/lib/categorizationRules";
 import { accountTransactionIds, deactivateLinkedTransactions, productTransactionIds, restoreLinkedTransactions } from "@/lib/productLifecycle";
 import { isCreditCardCashWithdrawal, validateCreditCardOperation } from "@/lib/creditMath";
 import { isValidCategoryParent, normalizeCategoryHierarchy } from "@/lib/categoryHierarchy";
@@ -238,6 +239,11 @@ export function useFinance() {
     setState(s => {if(tx.type==="reimbursement"){const expense=s.transactions.find(item=>item.id===tx.linkedExpenseId&&item.type==="expense");if(!expense||transactionBaseAmount({...tx,id})>remainingExpenseAmount(expense,s.transactions)+0.000001)return s;}const categorized=applyCategorizationRules(tx,s);const created=normalizeTransaction({ ...categorized, id }, s.accounts);return addAudit({ ...s, transactions: [created, ...s.transactions] },"transaction",id,"create",undefined,created,categorized.categoryId&&!tx.categoryId?"Категория назначена правилом":undefined); });
     markPwaValueAchieved();
     return {ok:true as const,id};
+  };
+
+  const suggestCategorizationRule=(transaction:CategorizationTransaction)=>{
+    const current=currentState.current;
+    return resolveCategorizationRule(current.categorizationRules??[],transaction,current.accounts).rule;
   };
 
   const saveOperationDraft=(input:OperationDraftInput|OperationDraft)=>{
@@ -456,8 +462,9 @@ export function useFinance() {
   const moveCategory=(id:string,direction:-1|1)=>setState(s=>{const category=s.categories.find(item=>item.id===id);if(!category)return s;const ordered=s.categories.filter(item=>!item.archived&&item.type===category.type).sort((a,b)=>(a.order??0)-(b.order??0)||a.name.localeCompare(b.name,"ru"));const index=ordered.findIndex(item=>item.id===id),target=index+direction;if(index<0||target<0||target>=ordered.length)return s;[ordered[index],ordered[target]]=[ordered[target],ordered[index]];const orderById=new Map(ordered.map((item,order)=>[item.id,order]));return{...s,categories:s.categories.map(item=>orderById.has(item.id)?{...item,order:orderById.get(item.id)!}:item)}});
   const reorderCategories=(type:Category["type"],orderedIds:string[])=>setState(s=>{const active=s.categories.filter(item=>!item.archived&&item.type===type),ids=new Set(orderedIds);if(active.length!==orderedIds.length||active.some(item=>!ids.has(item.id)))return s;const orderById=new Map(orderedIds.map((id,index)=>[id,index]));return addAudit({...s,categories:s.categories.map(item=>orderById.has(item.id)?{...item,order:orderById.get(item.id)!}:item)},"category","order","update",undefined,orderedIds,"Изменена последовательность категорий")});
 
-  const upsertCategorizationRule=(rule:Omit<CategorizationRule,"id">|CategorizationRule)=>setState(s=>{const id="id" in rule?rule.id:crypto.randomUUID();const previous=(s.categorizationRules??[]).find(item=>item.id===id);const next={...rule,id};return addAudit({...s,categorizationRules:previous?(s.categorizationRules??[]).map(item=>item.id===id?next:item):[...(s.categorizationRules??[]),next]},"categorizationRule",id,previous?"update":"create",previous,next)});
+  const upsertCategorizationRule=(rule:Omit<CategorizationRule,"id">|CategorizationRule)=>{const id="id" in rule?rule.id:crypto.randomUUID();setState(s=>{const previous=(s.categorizationRules??[]).find(item=>item.id===id);const next={...rule,id};return addAudit({...s,categorizationRules:previous?(s.categorizationRules??[]).map(item=>item.id===id?next:item):[...(s.categorizationRules??[]),next]},"categorizationRule",id,previous?"update":"create",previous,next)});return id};
   const deleteCategorizationRule=(id:string)=>setState(s=>({...s,categorizationRules:(s.categorizationRules??[]).filter(item=>item.id!==id)}));
+  const applyCategorizationRuleToHistory=(rule:CategorizationRule,mode:"uncategorized"|"all")=>{const current=currentState.current;const preview=applyCategorizationRuleToTransactions(rule,current.transactions,current.accounts,mode);if(!preview.affected)return 0;setState(s=>{const liveRule=(s.categorizationRules??[]).find(item=>item.id===rule.id)??rule;const applied=applyCategorizationRuleToTransactions(liveRule,s.transactions,s.accounts,mode);return addAudit({...s,transactions:applied.transactions},"categorizationRule",liveRule.id,"update",undefined,{mode,affected:applied.affected,categoryId:liveRule.categoryId},`Применено к ${applied.affected} операциям`) });return preview.affected};
 
   const setCategoryExpenseKind = (id: string, expenseKind: "fixed" | "variable") =>
     setState(s => ({ ...s, categories: s.categories.map(category => category.id === id ? { ...category, expenseKind } : category) }));
@@ -742,6 +749,7 @@ export function useFinance() {
     accountBalanceAt,
     ledgerEntries,
     addTransaction,
+    suggestCategorizationRule,
     saveOperationDraft,
     updateOperationDraft,
     discardOperationDraft,
@@ -784,6 +792,7 @@ export function useFinance() {
     reorderCategories,
     upsertCategorizationRule,
     deleteCategorizationRule,
+    applyCategorizationRuleToHistory,
     setCategoryExpenseKind,
     addEvent,
     updateEvent,
@@ -1059,7 +1068,7 @@ function addAudit(state: FinanceState, entityType: string, entityId: string, act
   return { ...state, auditEvents: [{ id: crypto.randomUUID(), entityType, entityId, action, previousValue, nextValue, createdAt: new Date().toISOString(), details }, ...(state.auditEvents ?? [])] };
 }
 
-function applyCategorizationRules<T extends Omit<Transaction,"id">>(transaction:T,state:FinanceState):T {const account=state.accounts.find(item=>item.id===transaction.accountId);const haystack=`${transaction.title??""} ${transaction.comment??""}`.toLocaleLowerCase("ru-RU");const amount=transaction.amount;const rule=[...(state.categorizationRules??[])].filter(item=>item.enabled).sort((a,b)=>a.priority-b.priority).find(item=>(!item.text||haystack.includes(item.text.toLocaleLowerCase("ru-RU")))&&(!item.recipient||haystack.includes(item.recipient.toLocaleLowerCase("ru-RU")))&&(item.minAmount===undefined||amount>=item.minAmount)&&(item.maxAmount===undefined||amount<=item.maxAmount)&&(!item.accountId||item.accountId===transaction.accountId)&&(!item.currency||item.currency===(transaction.parts?.[0]?.currency??account?.currency))&&(!item.transactionType||item.transactionType===transaction.type));return rule?{...transaction,categoryId:rule.categoryId}:transaction}
+function applyCategorizationRules<T extends Omit<Transaction,"id">>(transaction:T,state:FinanceState):T {return applyCategorizationRuleToNewTransaction(transaction,state.categorizationRules??[],state.accounts)}
 
 function accountTypeFromIcon(icon: string): AccountType {
   if (icon === "💵") return "cash";

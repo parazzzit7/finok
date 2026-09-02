@@ -1,4 +1,4 @@
-import { Account, Category, InvestmentAsset, PortfolioAssetType, Transaction } from "../lib/types";
+import { Account, Category, CategorySource, InvestmentAsset, PortfolioAssetType, Transaction } from "../lib/types";
 
 export type OperationIntent =
   | "expense"
@@ -55,6 +55,8 @@ export type PendingOperationFields = {
   comment?: string;
   linkedExpenseId?:string;
   receiptFingerprint?: string;
+  receiptFingerprintV2?: string;
+  receiptSourceHash?: string;
   receiptGroupId?: string;
 };
 
@@ -68,6 +70,8 @@ export type PendingOperation = {
   createdAt: string;
   updatedAt: string;
   idempotencyKey: string;
+  /** A rule may suggest a category, but an explicit user choice must always win. */
+  categorySource?: CategorySource;
 };
 
 export type ChatParseResult = {

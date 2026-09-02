@@ -1,15 +1,18 @@
 import type { FinanceState } from "@/lib/types";
 
-const DATABASE = "finok-device-v1";
-const STORE = "state";
-const STATE_KEY = "finance-state";
+export const deviceStorageContract = {
+  database: "finok-device-v1",
+  version: 1,
+  store: "state",
+  stateKey: "finance-state"
+} as const;
 
 export async function loadDeviceState(): Promise<FinanceState | null> {
   if (typeof indexedDB === "undefined") return null;
   try {
     const db = await openDatabase();
     return await new Promise((resolve, reject) => {
-      const request = db.transaction(STORE, "readonly").objectStore(STORE).get(STATE_KEY);
+      const request = db.transaction(deviceStorageContract.store, "readonly").objectStore(deviceStorageContract.store).get(deviceStorageContract.stateKey);
       request.onsuccess = () => resolve((request.result as FinanceState | undefined) ?? null);
       request.onerror = () => reject(request.error);
     });
@@ -23,8 +26,8 @@ export async function saveDeviceState(state: FinanceState): Promise<boolean> {
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(STORE, "readwrite");
-      transaction.objectStore(STORE).put(state, STATE_KEY);
+      const transaction = db.transaction(deviceStorageContract.store, "readwrite");
+      transaction.objectStore(deviceStorageContract.store).put(state, deviceStorageContract.stateKey);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error);
@@ -37,10 +40,10 @@ export async function saveDeviceState(state: FinanceState): Promise<boolean> {
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
+  const request = indexedDB.open(deviceStorageContract.database, deviceStorageContract.version);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(deviceStorageContract.store)) db.createObjectStore(deviceStorageContract.store);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);

@@ -71,6 +71,8 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
         categoryId: fields.categoryId,
         linkedExpenseId:fields.linkedExpenseId,
         receiptFingerprint: fields.receiptFingerprint,
+        receiptFingerprintV2: fields.receiptFingerprintV2,
+        receiptSourceHash: fields.receiptSourceHash,
         receiptGroupId: fields.receiptGroupId,
         title: fields.comment,
         date: fields.operationDate,

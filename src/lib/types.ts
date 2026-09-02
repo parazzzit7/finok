@@ -1,4 +1,6 @@
 export type TransactionType = "income" | "expense" | "reimbursement" | "transfer" | "investment";
+/** Provenance of a draft category. It is optional for legacy persisted state. */
+export type CategorySource = "manual" | "rule" | "parser" | "receipt";
 export type AccountType =
   | "cash"
   | "debit_card"
@@ -253,7 +255,25 @@ export type Category = {
   importBatchId?: string;
 };
 
-export type CategorizationRule = { id:string; name:string; priority:number; enabled:boolean; categoryId:string; text?:string; recipient?:string; minAmount?:number; maxAmount?:number; accountId?:string; currency?:string; transactionType?:"income"|"expense"|"transfer" };
+export type CategorizationRule = {
+  id:string;
+  name:string;
+  /** Kept for saved legacy rules and deterministic user-selected conflict resolution. */
+  priority:number;
+  enabled:boolean;
+  categoryId:string;
+  text?:string;
+  recipient?:string;
+  minAmount?:number;
+  maxAmount?:number;
+  accountId?:string;
+  currency?:string;
+  transactionType?:"income"|"expense"|"transfer";
+  operator?:"contains"|"equals"|"startsWith"|"endsWith"|"notContains";
+  /** Additional human-readable title/recipient conditions. Legacy rules behave as "all". */
+  textConditions?: Array<{text:string;operator?:"contains"|"equals"|"startsWith"|"endsWith"|"notContains"}>;
+  matchMode?:"all"|"any";
+};
 export type UserFinancialEvent = { id:string; name:string; date:string; description?:string; categoryId?:string; status:"active"|"archived"; createdAt:string };
 export type FinancialEvent = { id:string; sourceType:"credit_payment"|"installment_payment"|"grace_period_end"|"deposit_maturity"|"interest_payout"|"rate_change"|"withdrawal_limit_reset"|"account_condition"|"manual"; sourceId:string; date:string; amount?:Money; title:string; description?:string; status:"upcoming"|"due"|"completed"|"overdue"|"cancelled"; deduplicationKey:string; generated:boolean };
 export type ReviewOption = { id:string; label:string };
@@ -438,6 +458,10 @@ export type Transaction = {
   importBatchId?: string;
   /** Stable fingerprint shared by operations created from one confirmed receipt. */
   receiptFingerprint?: string;
+  /** Versioned, OCR-text-independent identity for semantic receipt duplicate checks. */
+  receiptFingerprintV2?: string;
+  /** SHA-256 of the uploaded source bytes; never contains the receipt itself. */
+  receiptSourceHash?: string;
   receiptGroupId?: string;
   /** Set explicitly by the user/importer; never inferred from arbitrary expenses. */
   cashWithdrawal?: boolean;

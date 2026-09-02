@@ -39,7 +39,10 @@ export function mergePendingOperation(
     operationType,
     fields,
     updatedAt: now,
-    status: parsed.action === "cancel_operation" ? "cancelled" : base.status
+    status: parsed.action === "cancel_operation" ? "cancelled" : base.status,
+    categorySource: parsed.explicitlyMentionedFields.includes("categoryId") || parsed.explicitlyMentionedFields.includes("categoryName")
+      ? "manual"
+      : corrected.categoryId ? "parser" : base.categorySource
   };
 
   if (merged.status === "cancelled" || merged.status === "completed") return merged;

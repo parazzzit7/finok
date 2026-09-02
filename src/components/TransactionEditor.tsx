@@ -11,9 +11,9 @@ import {remainingExpenseAmount,reimbursedExpenseAmount} from "@/lib/money";
 
 type EditorView="main"|"account"|"destination"|"category"|"amount"|"date"|"comment"|"details"|"scope";
 type RecurringEditor={onSave:(next:Omit<Transaction,"id"|"revisions">,scope:"one"|"following")=>void;confirmedFollowingCount?:number};
-type Props={transaction:Transaction;accounts:Account[];categories:Category[];auditEvents:AuditEvent[];onSave:(next:Omit<Transaction,"id"|"revisions">)=>void;onArchive:()=>void;onRestore?:()=>void;onDelete:()=>void;onClose:()=>void;recurring?:RecurringEditor;transactions?:Transaction[];onCreateCompensation?:(next:Omit<Transaction,"id">)=>void};
+type Props={transaction:Transaction;accounts:Account[];categories:Category[];auditEvents:AuditEvent[];onSave:(next:Omit<Transaction,"id"|"revisions">)=>void;onArchive:()=>void;onRestore?:()=>void;onDelete:()=>void;onClose:()=>void;recurring?:RecurringEditor;transactions?:Transaction[];onCreateCompensation?:(next:Omit<Transaction,"id">)=>void;onCreateCategorizationRule?:()=>void};
 
-export function TransactionEditor({transaction,accounts,categories,auditEvents,onSave,onArchive,onRestore,onDelete,onClose,recurring,transactions=[],onCreateCompensation}:Props){
+export function TransactionEditor({transaction,accounts,categories,auditEvents,onSave,onArchive,onRestore,onDelete,onClose,recurring,transactions=[],onCreateCompensation,onCreateCategorizationRule}:Props){
   const [draft,setDraft]=useState<Transaction>(()=>structuredClone(transaction));
   const [view,setView]=useState<EditorView>("main");
   const [amountInput,setAmountInput]=useState("");
@@ -48,6 +48,7 @@ export function TransactionEditor({transaction,accounts,categories,auditEvents,o
       <PropertyRow label="Дата" value={formatOperationDate(draft.date)} onClick={editable?()=>setView("date"):undefined}/>
       <PropertyRow label="Комментарий" value={draft.comment||"Добавить"} muted={!draft.comment} onClick={editable?()=>setView("comment"):undefined}/>
       {draft.type==="transfer"&&<PropertyRow label="Валюта" value={primaryPart?.currency??primaryAccount?.currency??"RUB"}/>}
+      {(transaction.type==="expense"||transaction.type==="income")&&onCreateCategorizationRule&&<button type="button" className="small-button" onClick={onCreateCategorizationRule}>Создать правило автокатегоризации</button>}
       {archived&&<p className="transaction-editor-notice">В архиве: операция сохранена в ленте, но исключена из аналитики.</p>}
       {transaction.type==="expense"&&compensated>0&&<p className="transaction-editor-notice">Компенсировано: {formatMoney(compensated,primaryAccount?.currency)} из {formatMoney(transaction.amount,primaryAccount?.currency)} · Чистый расход: {formatMoney(remaining,primaryAccount?.currency)}</p>}
       {!editable&&!archived&&<p className="transaction-editor-notice">Эта операция уже закрыта и доступна только для просмотра.</p>}
