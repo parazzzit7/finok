@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {expectClickable,expectFieldVisible,expectNoPageOverflow,expectOverlayReleased,expectSheetLayout} from "./mobileAssertions";
+import {installFinokDeviceState,readFinokDeviceState} from "./finokDeviceState";
 import {seedState} from "../src/lib/seed";
 
 const mobileProjects=new Set(["iphone-375","iphone-390","iphone-393","iphone-430","iphone-landscape"]);
@@ -27,12 +28,7 @@ async function installTransactionDetailsFixture(page:Page){
     {id:"details-import",type:"expense" as const,amount:90,baseAmount:90,accountId:"cash",title:"Импорт без категории",date:"2026-08-07",importSource:"moneyok",externalImportId:"moneyok:record:42",sourceRecordIndex:41,importBatchId:"details-batch"},
     {id:"details-reimbursement",type:"reimbursement" as const,amount:250,baseAmount:250,accountId:"card",title:"Возмещение",date:"2026-08-08",linkedExpenseId:"details-expense"}
   ],importBatches:[{id:"details-batch",fileName:"money-ok-export.csv",fileHash:"fixture",createdAt:"2026-08-07T10:00:00.000Z",status:"completed" as const,counts:{transactions:1},duplicateCount:0,errorCount:0,backupKey:"fixture",source:"moneyok" as const}],auditEvents:[{id:"details-created",entityType:"transaction",entityId:"details-income",action:"create" as const,createdAt:"2026-08-02T10:00:00.000Z"}]};
-  await page.evaluate(async state=>{
-    localStorage.clear();
-    await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});
-    localStorage.setItem("finok-state-v1",JSON.stringify(state));
-  },fixture);
-  await page.reload();
+  await installFinokDeviceState(page,fixture);
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
 }
 
@@ -115,14 +111,14 @@ test("длинные разделы Настройки используют scro
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильные полноэкранные разделы");
   await go(page,"Настройки");
   const content=page.locator(".content"),nav=page.locator(".sidebar");
-  for(const section of ["Мои данные","Счета","Внешний вид"] as const){
+  for(const section of ["Мои данные","Счета","Настройки аналитики"] as const){
     await page.locator(".settings-section-list").getByRole("button",{name:new RegExp(`^${section}`)}).click();
     const screen=page.locator(".settings-section-screen").filter({has:page.getByRole("heading",{name:section,exact:true})});
     await expect(screen).toBeVisible();
     const scrollOwners=await page.evaluate(()=>[...document.querySelectorAll<HTMLElement>(".app-shell *")].filter(item=>["auto","scroll"].includes(getComputedStyle(item).overflowY)).map(item=>item.className));
     expect(scrollOwners).toEqual(["content"]);
     for(const top of [0,1,0,1,0,1])await content.evaluate((node,to)=>node.scrollTo(0,to?node.scrollHeight:0),top);
-    const target=section==="Мои данные"?screen.locator(".legacy-import"):section==="Счета"?screen.locator(".settings-archive"):screen.getByText("Валютный эффект",{exact:true}).locator("xpath=ancestor::label");
+    const target=section==="Мои данные"?screen.locator(".legacy-import"):section==="Счета"?screen.locator(".settings-archive"):screen.getByText("Видимость аналитики",{exact:true});
     await expect(target).toBeVisible();
     const geometry=await Promise.all([content.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight})),target.boundingBox(),nav.boundingBox()]);
     expect(geometry[0].top).toBeGreaterThanOrEqual(geometry[0].max-1);expect(geometry[1]).not.toBeNull();expect(geometry[2]).not.toBeNull();expect((geometry[1]?.y??Infinity)+(geometry[1]?.height??0)).toBeLessThanOrEqual((geometry[2]?.y??-Infinity)-1);
@@ -141,8 +137,8 @@ test("длинные разделы Настройки используют scro
 test("редактор подписки сохраняет scroll и держит Save в visual viewport",async({page},testInfo)=>{
   test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые iPhone viewport");
   const fixture={...seedState,forecasts:[...seedState.forecasts,{id:"long-subscription",type:"expense" as const,repeat:"monthly" as const,amount:799,accountId:"card",categoryId:"food",startDate:"2026-09-01",comment:"Длинная подписка",isSubscription:true,subscriptionStatus:"active" as const}]};
-  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);
-  await page.reload();await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();await go(page,"План");await page.locator(".plan-tabs").getByRole("button",{name:"Подписки",exact:true}).click();await page.getByRole("button",{name:/Длинная подписка/}).click();
+  await installFinokDeviceState(page,fixture);
+  await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();await go(page,"План");await page.locator(".plan-tabs").getByRole("button",{name:"Подписки",exact:true}).click();await page.getByRole("button",{name:/Длинная подписка/}).click();
   const screen=page.locator(".subscription-detail-screen"),body=screen.locator(".subscription-detail-scroll"),footer=screen.locator(".subscription-save-bar"),save=footer.getByRole("button",{name:"Сохранить изменения"}),name=screen.getByLabel(/Название/);
   await expect(screen).toBeVisible();await expect(page.locator(".sidebar")).toHaveCSS("visibility","hidden");await name.fill("Подписка без скачков");
   const layout=await screen.evaluate(node=>{const scroll=node.querySelector<HTMLElement>(".subscription-detail-scroll")!,footer=node.querySelector<HTMLElement>(".subscription-save-bar")!;const verticalOwners=[node,...node.querySelectorAll<HTMLElement>("*")].filter(item=>["auto","scroll"].includes(getComputedStyle(item).overflowY)&&item.scrollHeight>item.clientHeight+1).map(item=>item.className);return{screenOverflow:getComputedStyle(node).overflowY,bodyOverflow:getComputedStyle(scroll).overflowY,bodyMax:scroll.scrollHeight-scroll.clientHeight,owners:verticalOwners,footerBottom:footer.getBoundingClientRect().bottom,screenBottom:node.getBoundingClientRect().bottom,horizontal:node.scrollWidth-node.clientWidth}});
@@ -229,7 +225,8 @@ test("форма операции показывает smart actions тольк�
   const picker=page.locator(".finok-date-wheel-sheet"),columns=picker.locator(".date-wheel-column");
   await expect(picker).toBeVisible();await expect(columns).toHaveCount(3);await expect(picker.locator('input[type="date"]')).toHaveCount(0);await expect(page.locator("body")).toHaveCSS("position","fixed");expect(await columns.nth(0).evaluate(node=>getComputedStyle(node).scrollSnapType)).toBe("y mandatory");
   const pickerBox=await picker.boundingBox();expect(pickerBox?.height).toBeLessThanOrEqual(440);
-  await columns.nth(0).getByRole("option",{name:"31",exact:true}).click();await columns.nth(2).getByRole("option",{name:"2025",exact:true}).click();await columns.nth(1).getByRole("option",{name:"февраля",exact:true}).click();
+  const selectWheel=async(column:number,label:string)=>{const option=columns.nth(column).getByRole("option",{name:label,exact:true});await option.click();await page.waitForTimeout(450);await expect(option).toHaveAttribute("aria-selected","true")};
+  await selectWheel(2,"2025");await selectWheel(1,"марта");await selectWheel(0,"31");await selectWheel(1,"февраля");
   await expect(columns.nth(0).getByRole("option",{name:"28",exact:true})).toHaveAttribute("aria-selected","true");
   await picker.getByRole("button",{name:"Готово",exact:true}).click();await expect(picker).toBeHidden();await expect(form.locator(".operation-date-trigger")).toContainText("28 февраля");
 });
@@ -258,8 +255,8 @@ test("wheel различает слабый и сильный flick, остан�
 test("подтверждённая будущая операция остаётся в Планах до своей даты",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Планы на iPhone");
   const future={...seedState,transactions:[...(seedState.transactions??[]),{id:"future-confirmed-rent",type:"expense" as const,amount:15000,baseAmount:15000,accountId:"card",categoryId:"food",title:"Будущая аренда",date:"2099-09-01",recordStatus:"active" as const}]};
-  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},future);
-  await page.reload();await go(page,"Операции");
+  await installFinokDeviceState(page,future);
+  await go(page,"Операции");
   await expect(page.getByText("Будущая аренда",{exact:true})).toHaveCount(0);
   await page.getByRole("tab",{name:/Планы/}).click();
   await expect(page.getByText("Будущая аренда",{exact:true})).toBeVisible();await expect(page.locator(".transactions")).toContainText("План");
@@ -269,7 +266,7 @@ test("детали счёта держат действия в обычном fl
   test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Детали счёта на целевых iPhone viewport");
   const credit={id:"layout-credit",name:"Кредитка layout",type:"credit_card" as const,baseKind:"credit_card" as const,currency:"RUB",initialBalance:-24000,icon:"💳",baseTerms:{creditCard:{creditLimit:100000,annualRate:14}},termsChanges:[{id:"layout-terms",accountId:"layout-credit",effectiveFrom:"2026-08-28",createdAt:"2026-08-28T08:00:00.000Z",patch:{creditCard:{creditLimit:120000,annualRate:16}},source:"user" as const,status:"active" as const}]};
   const fixture={...seedState,accountRecentOperationsLimit:10,accounts:[...seedState.accounts,credit],transactions:[...seedState.transactions,...Array.from({length:10},(_,index)=>({id:`layout-operation-${index}`,type:"expense" as const,amount:100+index,baseAmount:100+index,accountId:"layout-credit",categoryId:"food",title:`Операция ${index+1}`,date:`2026-08-${String(10+index).padStart(2,"0")}`}))],auditEvents:[...(seedState.auditEvents??[]),{id:"layout-metadata",entityType:"account",entityId:"layout-credit",action:"update" as const,previousValue:{name:"Кредитка"},nextValue:{name:"Кредитка layout"},createdAt:"2026-08-29T10:00:00.000Z"}]};
-  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);await page.reload();await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
+  await installFinokDeviceState(page,fixture);await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
   await go(page,"Деньги");await page.locator('[data-account-id="layout-credit"]').click();
   const detail=page.locator(".account-detail-screen"),actions=detail.locator(".account-action-list"),recent=detail.locator(".account-recent-transactions"),history=detail.locator(".account-combined-history"),danger=detail.locator(".account-danger-action");
   await expect(actions.getByRole("button",{name:/Редактировать данные и условия/})).toBeVisible();await expect(actions.getByRole("button",{name:/Сверить баланс/})).toBeVisible();await expect(recent.getByRole("button")).toHaveCount(10);
@@ -302,7 +299,7 @@ test("новый счёт использует один scroll-body и сохр�
   const widths=await sheet.evaluate(node=>({sheet:[node.scrollWidth,node.clientWidth],document:[document.documentElement.scrollWidth,document.documentElement.clientWidth]}));expect(widths.sheet[0]).toBeLessThanOrEqual(widths.sheet[1]);expect(widths.document[0]).toBeLessThanOrEqual(widths.document[1]);
   await page.evaluate(()=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,"height",{configurable:true,value:window.innerHeight});viewport.dispatchEvent(new Event("resize"))});
   await cta.click();await expect(sheet).toBeHidden();await expect(page.getByText("Мобильный счёт",{exact:true})).toBeVisible();
-  await expect.poll(()=>page.evaluate(async()=>{const request=indexedDB.open("finok-device-v1",1);const db=await new Promise<IDBDatabase>((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});const state=await new Promise<any>((resolve,reject)=>{const read=db.transaction("state","readonly").objectStore("state").get("finance-state");read.onsuccess=()=>resolve(read.result);read.onerror=()=>reject(read.error)});return state?.accounts?.some((account:{name:string})=>account.name==="Мобильный счёт")??false})).toBe(true);
+  await expect.poll(async()=>((await readFinokDeviceState(page))?.accounts.some(account=>account.name==="Мобильный счёт")??false)).toBe(true);
   await expect(opener).toBeFocused();
 });
 
@@ -338,16 +335,25 @@ test("вклад получает версию условий без переп�
   await page.getByLabel("Сумма").fill("100000");
   await page.getByLabel("Ставка, %").fill("10");
   await page.getByRole("button",{name:"Создать",exact:true}).click();
-  await expect(page.locator(".product-card").getByText("Тестовый вклад",{exact:true})).toBeVisible();
-  await page.getByRole("button",{name:"Редактировать данные",exact:true}).click();
+  const depositRow=page.locator(".loan-product-row",{hasText:"Тестовый вклад"});
+  await expect(depositRow).toBeVisible();
+  await depositRow.click();
+  await page.getByRole("button",{name:"Редактировать",exact:true}).click();
   const sheet=page.locator(".product-sheet").filter({has:page.getByRole("heading",{name:"Редактировать вклад",exact:true})});
   await expect(sheet).toBeVisible(); await expectNoPageOverflow(page);
   await page.getByLabel("Ставка, %").fill("14");
-  await page.getByLabel("Дата применения изменений").fill("2099-09-01");
+  await page.getByLabel("Дата применения изменений").click();
+  const datePicker=page.locator(".finok-date-wheel-sheet"),dateColumns=datePicker.locator(".date-wheel-column");
+  const selectEffectiveDate=async(column:number,label:string)=>{const option=dateColumns.nth(column).getByRole("option",{name:label,exact:true});await option.click();await page.waitForTimeout(450);await expect(option).toHaveAttribute("aria-selected","true")};
+  await selectEffectiveDate(2,"2099");await selectEffectiveDate(1,"сентября");await selectEffectiveDate(0,"1");await datePicker.getByRole("button",{name:"Готово",exact:true}).click();
   await page.getByRole("button",{name:"Сохранить изменения",exact:true}).click();
-  await expect(page.getByText(/Запланировано с/)).toBeVisible();
-  const widths=await page.evaluate(()=>{const sheet=document.querySelector<HTMLElement>(".product-sheet");return {document:[document.documentElement.scrollWidth,document.documentElement.clientWidth],sheet:sheet?[sheet.scrollWidth,sheet.clientWidth]:[0,0]}});
-  expect(widths.document[0]).toBeLessThanOrEqual(widths.document[1]); expect(widths.sheet[0]).toBeLessThanOrEqual(widths.sheet[1]);
+  await expect.poll(async()=>((await readFinokDeviceState(page))?.products.find(product=>product.name==="Тестовый вклад")?.termsChanges?.[0]?.effectiveFrom)).toBe("2099-09-01");
+  const futureTerms=page.getByRole("heading",{name:"Будущие изменения условий",exact:true});
+  await futureTerms.scrollIntoViewIfNeeded();
+  await expect(futureTerms).toBeVisible();
+  await expect(page.getByText(/С 01 сент\./)).toBeVisible();
+  const widths=await page.evaluate(()=>{const detail=document.querySelector<HTMLElement>(".deposit-detail-screen");return {document:[document.documentElement.scrollWidth,document.documentElement.clientWidth],detail:detail?[detail.scrollWidth,detail.clientWidth]:[0,0]}});
+  expect(widths.document[0]).toBeLessThanOrEqual(widths.document[1]); expect(widths.detail[0]).toBeLessThanOrEqual(widths.detail[1]);
 });
 
 test("компактный editor и Подробнее не переполняют iPhone",async({page},testInfo)=>{
@@ -357,7 +363,7 @@ test("компактный editor и Подробнее не переполня�
     await page.locator(".transaction").filter({has:page.getByText(title,{exact:true})}).click();
     const sheet=page.locator(".transaction-editor-sheet");await expect(sheet).toBeVisible();await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);
     const widths=await sheet.evaluate(node=>({scroll:node.scrollWidth,client:node.clientWidth}));expect(widths.scroll).toBe(widths.client);
-    await sheet.getByLabel("Подробнее").click();await sheet.getByRole("button",{name:"Подробнее",exact:true}).click();await expect(sheet.getByRole("heading",{name:"Детали операции"})).toBeVisible();await expect(sheet.getByText("История изменений",{exact:true})).toBeVisible();await sheet.getByRole("button",{name:/К редактированию/}).click();
+    await sheet.getByLabel("Подробнее").click();await sheet.getByRole("button",{name:"Подробнее",exact:true}).click();await expect(sheet.getByRole("heading",{name:"Подробнее",exact:true}).last()).toBeVisible();await expect(sheet.getByText("История изменений",{exact:true})).toBeVisible();await sheet.getByRole("button",{name:/К редактированию/}).click();
     if(title==="Зарплата"){
       await expect(sheet.getByRole("button",{name:/Категория/})).toHaveCount(1);
       if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/transaction-details-2026-08-10/income-iphone-393.png",fullPage:false});
@@ -419,14 +425,14 @@ test("кредитная карта получает versioned условия б
   test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Кредитные условия на целевых размерах");
   if(testInfo.project.name==="desktop-1440")await page.getByRole("navigation",{name:"Основная навигация"}).getByRole("button",{name:"Деньги",exact:true}).click();else await go(page,"Деньги");
   await page.locator(".accounts-compact-summary").getByRole("button",{name:/Счёт/}).click();let sheet=page.locator(".account-form-sheet");await sheet.getByRole("radio",{name:"Кредитная карта",exact:true}).click();await sheet.getByLabel(/Название/).fill("E2E кредитная карта");await sheet.getByLabel("Начальный баланс").fill("-1000");await sheet.getByLabel("Кредитный лимит").fill("50000");await expectSheetLayout(page,sheet);await expectNoPageOverflow(page);await sheet.locator(".sheet-footer").getByRole("button",{name:"Создать счёт"}).click();
-  await expect(page.getByText("E2E кредитная карта",{exact:true})).toBeVisible();await expect(page.getByText("Кредитная карта · RUB",{exact:true})).toBeVisible();await page.getByText("E2E кредитная карта",{exact:true}).click();await page.getByRole("button",{name:"Редактировать данные и условия",exact:true}).click();sheet=page.locator(".account-form-sheet");await sheet.getByLabel("Кредитный лимит").fill("60000");await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await expect(page.getByText("Доступно",{exact:true})).toBeVisible();await expectNoPageOverflow(page);if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/credit-products-stage3-2026-08-11/iphone-393-credit-card.png",fullPage:false});
+  await expect(page.getByText("E2E кредитная карта",{exact:true})).toBeVisible();await expect(page.getByText("Кредитная карта · RUB",{exact:true})).toBeVisible();await page.getByText("E2E кредитная карта",{exact:true}).click();await page.getByRole("button",{name:/Редактировать данные и условия/}).click();sheet=page.locator(".account-form-sheet");await sheet.getByLabel("Кредитный лимит").fill("60000");await sheet.locator(".sheet-footer").getByRole("button",{name:"Сохранить изменения"}).click();await expect(page.getByText("Доступно",{exact:true})).toBeVisible();await expectNoPageOverflow(page);if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/credit-products-stage3-2026-08-11/iphone-393-credit-card.png",fullPage:false});
 });
 
 test("долги показывают компактный список Loan-продуктов, а credit account остаётся в счетах",async({page},testInfo)=>{
   test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Целевые размеры долгов");
   const fixture={...seedState,accounts:[...seedState.accounts,{id:"credit-card",name:"Кредитка Сбер",type:"credit_card" as const,baseKind:"credit_card" as const,currency:"RUB",initialBalance:-24000,icon:"💳"}],products:[{id:"loan-detail",type:"loan" as const,name:"Кредит наличными",principal:500000,currency:"RUB",annualRate:15,interestFrequency:"monthly" as const,capitalization:"simple" as const,startDate:"2024-08-20",endDate:"2044-08-31",accountId:"card",events:[{id:"loan-payment",type:"loan_payment" as const,amount:210000,principalAmount:184708,interestAmount:25292,date:"2026-08-01",accountId:"card"}]}]};
-  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);
-  await page.reload();await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
+  await installFinokDeviceState(page,fixture);
+  await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
   if(testInfo.project.name==="desktop-1440")await page.getByRole("navigation",{name:"Основная навигация"}).getByRole("button",{name:"Деньги",exact:true}).click();else await go(page,"Деньги");
   const creditCard=page.locator("[data-account-id='credit-card']");await expect(creditCard).toContainText("Кредитка Сбер");await expect(creditCard).toContainText("Кредитная карта · RUB");
   await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();await expect(page.getByText("Кредитные счета",{exact:true})).toHaveCount(0);await expect(page.locator("[data-account-id='credit-card']")).toHaveCount(0);await expect(page.locator(".debt-summary")).toBeVisible();await expect(page.getByRole("heading",{name:"Общий график погашения",exact:true})).toBeVisible();
@@ -438,14 +444,14 @@ test("долги показывают компактный список Loan-п�
 test("вклады используют компактный список и открывают detail-view",async({page},testInfo)=>{
   test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые размеры вкладов");
   const fixture={...seedState,products:[{id:"deposit-detail",type:"deposit" as const,name:"Сбер Вклад",principal:50000,currency:"RUB",annualRate:12,interestFrequency:"monthly" as const,capitalization:"simple" as const,startDate:"2026-01-01",endDate:"2027-07-27",accountId:"card",events:[{id:"deposit-interest",type:"deposit_interest" as const,amount:2350,principalAmount:0,interestAmount:2350,date:"2026-08-01"}]}]};
-  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);await page.reload();await go(page,"Деньги");await page.locator(".money-tabs").getByRole("button",{name:"Вклады",exact:true}).click();
+  await installFinokDeviceState(page,fixture);await go(page,"Деньги");await page.locator(".money-tabs").getByRole("button",{name:"Вклады",exact:true}).click();
   await expect(page.locator(".product-card")).toHaveCount(0);await expect(page.getByText("Счета-вклады",{exact:true})).toHaveCount(0);await expect(page.getByText("Импортированные как счета",{exact:false})).toHaveCount(0);await expect(page.locator(".deposit-summary")).toBeVisible();await expect(page.locator(".deposit-summary")).toContainText("Вклады");await expect(page.locator(".deposit-summary")).toContainText("Общая сумма");await expect(page.locator(".deposit-summary")).toContainText("Начислено");await expect(page.getByRole("heading",{name:"Общий рост вкладов",exact:true})).toBeVisible();const row=page.locator(".loan-product-row",{hasText:"Сбер Вклад"});await expect(row).toBeVisible();await row.click();await expect(page.getByText("Сумма сейчас",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Пополнить",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Начислить проценты",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Редактировать",exact:true})).toBeVisible();await expectNoPageOverflow(page);
 });
 
 test("большие суммы долгов остаются в summary, а удалённый кредит уходит в архив",async({page},testInfo)=>{
   test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Целевые iPhone viewport");
   const fixture={...seedState,products:[{id:"loan-huge",type:"loan" as const,name:"Очень большой кредит",principal:99_999_999_999_999,currency:"RUB",annualRate:12,interestFrequency:"monthly" as const,capitalization:"simple" as const,startDate:"2026-01-01",endDate:"2046-01-01",accountId:"card",events:[]}]};
-  await page.evaluate(async state=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(state))},fixture);await page.reload();await go(page,"Деньги");await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();
+  await installFinokDeviceState(page,fixture);await go(page,"Деньги");await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();
   const summary=page.locator(".debt-summary"),value=summary.locator(".summary-value").first();await expect(value).toHaveAttribute("title",/99[  ]999[  ]999/);await expect(value).toContainText(/трлн/);await expectNoPageOverflow(page);await expect(page.getByRole("heading",{name:"Общий график погашения",exact:true})).toBeVisible();
-  const row=page.locator(".loan-product-row",{hasText:"Очень большой кредит"});await row.click();page.once("dialog",dialog=>dialog.accept("Тестовое удаление"));await page.locator(".account-management > summary").click();const deleteButton=page.getByRole("button",{name:"Удалить кредит",exact:true});await deleteButton.scrollIntoViewIfNeeded();await deleteButton.click();await expect(page.locator(".loan-product-row",{hasText:"Очень большой кредит"})).toHaveCount(0);await page.locator(".money-tabs").getByRole("button",{name:"Архив",exact:true}).click();const archived=page.locator(".archive-row",{hasText:"Очень большой кредит"});await expect(archived).toContainText("Удалён");await archived.getByRole("button",{name:"Восстановить",exact:true}).click();await expect(archived).toContainText("В архиве");await expect(archived).not.toContainText("Удалён");await archived.getByRole("button",{name:"Восстановить",exact:true}).click();await expect(archived).toHaveCount(0);await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();await expect(page.locator(".loan-product-row",{hasText:"Очень большой кредит"})).toBeVisible();await expectNoPageOverflow(page);
+  const row=page.locator(".loan-product-row",{hasText:"Очень большой кредит"});await row.click();page.once("dialog",dialog=>dialog.accept("Тестовое удаление"));await page.getByText("Дополнительные действия",{exact:true}).click();const deleteButton=page.getByRole("button",{name:/Удалить кредит/});await deleteButton.scrollIntoViewIfNeeded();await expect(deleteButton).toBeVisible();await deleteButton.click();await expect(page.locator(".loan-product-row",{hasText:"Очень большой кредит"})).toHaveCount(0);await page.locator(".money-tabs").getByRole("button",{name:"Архив",exact:true}).click();const archived=page.locator(".archive-row",{hasText:"Очень большой кредит"});await expect(archived).toContainText("Удалён");await archived.getByRole("button",{name:"Восстановить",exact:true}).click();await expect(archived).toContainText("В архиве");await expect(archived).not.toContainText("Удалён");await archived.getByRole("button",{name:"Восстановить",exact:true}).click();await expect(archived).toHaveCount(0);await page.locator(".money-tabs").getByRole("button",{name:"Долги",exact:true}).click();await expect(page.locator(".loan-product-row",{hasText:"Очень большой кредит"})).toBeVisible();await expectNoPageOverflow(page);
 });
