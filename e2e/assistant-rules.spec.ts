@@ -19,7 +19,7 @@ test("assistant rules preserve an unsent draft and create future-only categoriza
   await composer.fill("несохранённый текст");
   await page.getByRole("button",{name:"Правила помощника"}).click();
   await expect(page.getByRole("heading",{name:"Правила помощника",exact:true})).toBeVisible();
-  await page.getByRole("button",{name:/Создать правило/}).first().click();
+  await page.getByRole("button",{name:"Создать первое правило",exact:true}).click();
   await page.locator(".rule-editor input").first().fill("Перекрёсток");
   await page.locator(".rule-editor select").last().selectOption("food");
   await page.getByRole("button",{name:"Создать правило",exact:true}).click();
@@ -73,7 +73,7 @@ test("receipt without an OCR category uses a rule, then preserves a manual choic
   await installFinokDeviceState(page,state);
   await openAssistant(page);
   await page.getByRole("button",{name:"Правила помощника"}).click();
-  await page.getByRole("button",{name:/Создать правило/}).first().click();
+  await page.getByRole("button",{name:"Создать первое правило",exact:true}).click();
   await page.locator(".rule-editor input").first().fill("Перекрёсток");
   await page.locator(".rule-editor select").last().selectOption("food");
   await page.getByRole("button",{name:"Создать правило",exact:true}).click();
@@ -129,4 +129,35 @@ test("receipt duplicate warning survives OCR wording variation and a repeated so
   const semantic=await attachAndSend(Buffer.concat([original,Buffer.from("different-source-bytes")]));
   await expect(semantic).toContainText("Похоже, этот чек уже был добавлен");
   await expect.poll(async()=>((await readFinokDeviceState(page))?.transactions.filter(transaction=>transaction.receiptFingerprint).length)).toBe(1);
+});
+
+test("assistant rule editor keeps one mobile scroll owner through extra conditions",async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=="iphone-390","Targeted mobile flow");
+  const today=new Date().toISOString().slice(0,10);
+  const state={...seedState,dataMode:"user" as const,onboardingCompleted:true,chatMessages:[],categorizationRules:[],transactions:[
+    {id:"scroll-rule-1",type:"expense" as const,amount:1249,baseAmount:1249,accountId:"card",date:today,title:"Перекрёсток"},
+    {id:"scroll-rule-2",type:"expense" as const,amount:830,baseAmount:830,accountId:"card",date:today,title:"PEREKRESTOK"},
+    {id:"scroll-rule-3",type:"expense" as const,amount:2140,baseAmount:2140,accountId:"card",date:today,title:"Перекрёсток №123"}
+  ]};
+  await installFinokDeviceState(page,state);
+  await openAssistant(page);
+  await page.getByRole("button",{name:"Правила помощника"}).click();
+  await page.getByRole("button",{name:"Создать первое правило",exact:true}).click();
+  const screen=page.locator(".assistant-rules-screen");
+  const input=page.locator(".rule-editor input").first();
+  await input.focus();
+  await expect(input).toBeVisible();
+  await input.fill("Перекрёсток");
+  await page.locator(".rule-editor select").last().selectOption("food");
+  await expect(page.locator(".assistant-rule-preview")).toContainText("Под правило подходят 3 операции");
+  await page.getByRole("button",{name:"Добавить условие",exact:true}).click();
+  await page.getByRole("dialog",{name:"Добавить условие"}).getByRole("button",{name:"Название / получатель",exact:true}).click();
+  await expect(page.locator(".rule-match-mode")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Все условия",exact:true})).toBeVisible();
+  await screen.evaluate(node=>{node.scrollTop=node.scrollHeight});
+  await expect.poll(()=>screen.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByRole("button",{name:"Создать правило",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Удалить условие",exact:true}).click();
+  await expect(page.locator(".rule-match-mode")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
