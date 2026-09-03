@@ -3,7 +3,8 @@ import {seedState} from "../src/lib/seed";
 import {installFinokDeviceState,readFinokDeviceState} from "./finokDeviceState";
 
 async function openAssistant(page:Page){
-  await page.locator(".mobile-nav").getByRole("button",{name:"Настройки",exact:true}).click();
+  const settings=page.getByRole("button",{name:"Настройки",exact:true});
+  for(let index=0;index<await settings.count();index++)if(await settings.nth(index).isVisible()){await settings.nth(index).click();break;}
   await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();
   await expect(page.getByRole("heading",{name:"Помощник",exact:true})).toBeVisible();
 }
@@ -150,7 +151,21 @@ test("assistant rule editor keeps one mobile scroll owner through extra conditio
   await input.fill("Перекрёсток");
   await page.locator(".rule-editor select").last().selectOption("food");
   await expect(page.locator(".assistant-rule-preview")).toContainText("Под правило подходят 3 операции");
-  await page.getByRole("button",{name:"Добавить условие",exact:true}).click();
+  const addCondition=page.getByRole("button",{name:"Добавить условие",exact:true});
+  const formTop=await page.locator(".assistant-rule-form").evaluate(node=>node.getBoundingClientRect().top);
+  for(let cycle=0;cycle<5;cycle++){
+    await addCondition.click();
+    const chooser=page.getByRole("dialog",{name:"Добавить условие"});
+    await expect(chooser).toBeVisible();
+    const {height,viewportHeight}=await chooser.evaluate(node=>({height:node.getBoundingClientRect().height,viewportHeight:window.innerHeight}));
+    expect(height).toBeLessThan(viewportHeight*.55);
+    await chooser.getByRole("button",{name:"Закрыть выбор условий",exact:true}).click();
+    await expect(chooser).toBeHidden();
+    await page.waitForTimeout(280);
+    await expect.poll(()=>page.locator(".assistant-rule-form").evaluate(node=>node.getBoundingClientRect().top)).toBe(formTop);
+    await expect(page.locator(".bottom-sheet-layer")).toHaveCount(0);
+  }
+  await addCondition.click();
   await page.getByRole("dialog",{name:"Добавить условие"}).getByRole("button",{name:"Название / получатель",exact:true}).click();
   await expect(page.locator(".rule-match-mode")).toBeVisible();
   await expect(page.getByRole("button",{name:"Все условия",exact:true})).toBeVisible();
@@ -160,4 +175,32 @@ test("assistant rule editor keeps one mobile scroll owner through extra conditio
   await page.getByRole("button",{name:"Удалить условие",exact:true}).click();
   await expect(page.locator(".rule-match-mode")).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+});
+
+test("desktop condition picker is anchored, dismissible, and does not shift the editor",async({page},testInfo)=>{
+  test.skip(!testInfo.project.name.startsWith("desktop-"),"Desktop picker flow");
+  await installFinokDeviceState(page,{...seedState,dataMode:"user" as const,onboardingCompleted:true,chatMessages:[],categorizationRules:[]});
+  await openAssistant(page);
+  await page.getByRole("button",{name:"Правила помощника"}).click();
+  await page.getByRole("button",{name:"Создать первое правило",exact:true}).click();
+  const addCondition=page.getByRole("button",{name:"Добавить условие",exact:true});
+  const editor=page.locator(".assistant-rule-form");
+  const topBefore=await editor.evaluate(node=>node.getBoundingClientRect().top);
+  await addCondition.click();
+  const popover=page.locator(".rule-condition-popover");
+  await expect(popover).toBeVisible();
+  const geometry=await popover.evaluate((node)=>{const box=node.getBoundingClientRect(),anchor=document.querySelector(".rule-add-condition")!.getBoundingClientRect();return{width:box.width,top:box.top,anchorBottom:anchor.bottom,formTop:document.querySelector(".assistant-rule-form")!.getBoundingClientRect().top};});
+  expect(geometry.width).toBeGreaterThanOrEqual(280);
+  expect(geometry.width).toBeLessThanOrEqual(340);
+  expect(geometry.top).toBeGreaterThanOrEqual(0);
+  expect(geometry.formTop).toBe(topBefore);
+  await page.mouse.click(8,8);
+  await expect(popover).toHaveCount(0);
+  await addCondition.click();
+  await popover.getByRole("button",{name:"Счёт",exact:true}).click();
+  await expect(page.locator(".rule-extra-field").filter({hasText:"Счёт"})).toBeVisible();
+  await addCondition.click();
+  await expect(popover.getByRole("button",{name:"Счёт",exact:true})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
 });

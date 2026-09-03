@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { AlertTriangle, ArrowLeft, ChevronRight, ListChecks, Plus, Search, Trash2, X } from "lucide-react";
 import { MobileSheet } from "@/components/MobileSheet";
 import type { Account, CategorizationRule, Category, Transaction } from "@/lib/types";
@@ -32,6 +33,7 @@ type Draft = Omit<CategorizationRule, "id">;
 type SavedRule = { rule: CategorizationRule; created: boolean };
 type ExtraKind = "text" | "account" | "currency" | "type" | "amount";
 type AmountMode = "equals" | "minimum" | "maximum" | "range";
+type PickerPosition = { top: number; left: number };
 
 const empty = (): Draft => ({ name: "", priority: 100, enabled: true, categoryId: "", text: "", operator: "contains", matchMode: "all", textConditions: [] });
 const typeLabel = (type?: CategorizationRule["transactionType"]) => type === "expense" ? "Расход" : type === "income" ? "Доход" : type === "transfer" ? "Перевод" : "";
@@ -71,6 +73,58 @@ function operationCount(count: number) {
   return `${count} ${noun}`;
 }
 
+function useDesktopPointer() {
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 581px) and (hover: hover) and (pointer: fine)");
+    const update = () => setDesktop(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return desktop;
+}
+
+function ConditionPickerOptions({ options, onSelect }: { options: ExtraKind[]; onSelect: (kind: ExtraKind) => void }) {
+  return <div className="rule-condition-picker">{options.map((kind) => <button type="button" key={kind} onClick={() => onSelect(kind)}><span>{extraLabel[kind]}</span><ChevronRight size={18} /></button>)}</div>;
+}
+
+function DesktopConditionPopover({ open, anchorRef, options, onSelect, onClose }: { open: boolean; anchorRef: RefObject<HTMLButtonElement | null>; options: ExtraKind[]; onSelect: (kind: ExtraKind) => void; onClose: () => void }) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<PickerPosition>({ top: 8, left: 8 });
+  const place = useCallback(() => {
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const width = 320;
+    const height = 320;
+    const gap = 8;
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+    const opensBelow = window.innerHeight - rect.bottom >= height + gap || rect.top < height + gap;
+    setPosition({ left, top: opensBelow ? Math.min(rect.bottom + gap, window.innerHeight - height - 8) : Math.max(8, rect.top - height - gap) });
+  }, [anchorRef]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    const refresh = () => place();
+    window.addEventListener("resize", refresh);
+    return () => window.removeEventListener("resize", refresh);
+  }, [open, place]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!popoverRef.current?.contains(target) && !anchorRef.current?.contains(target)) onClose();
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [anchorRef, onClose, open]);
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(<div ref={popoverRef} className="rule-condition-popover" role="dialog" aria-label="Добавить условие" style={position}><header><b>Добавить условие</b><button type="button" aria-label="Закрыть выбор условий" onClick={onClose}><X size={18} /></button></header><ConditionPickerOptions options={options} onSelect={onSelect} /></div>, document.body);
+}
+
 export function AssistantRules(props: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "off" | "conflicts">("all");
@@ -107,6 +161,9 @@ function RuleEditor({ rule, seed, onBack, onSaved, ...props }: Props & { rule?: 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showAllPreview, setShowAllPreview] = useState(false);
   const [amountMode, setAmountMode] = useState<AmountMode>(() => amountModeFor(initialDraft()));
+  const addConditionRef = useRef<HTMLButtonElement>(null);
+  const pickerTimer = useRef<number | null>(null);
+  const isDesktop = useDesktopPointer();
   const category = props.categories.find((item) => item.id === draft.categoryId);
   const hasPreviewCondition = Boolean(draft.text?.trim());
   const previewRule = { ...draft, id: rule?.id ?? "preview" };
@@ -119,6 +176,13 @@ function RuleEditor({ rule, seed, onBack, onSaved, ...props }: Props & { rule?: 
   const addExtra = (kind: ExtraKind) => { if (kind === "text") setDraft((current) => ({ ...current, textConditions: [...(current.textConditions ?? []), { text: "", operator: "contains" }] })); if (!extras.includes(kind)) setExtras((current) => [...current, kind]); setPickerOpen(false); };
   const removeExtra = (kind: Exclude<ExtraKind, "text">) => { setExtras((current) => current.filter((item) => item !== kind)); if (kind === "account") setDraft((current) => ({ ...current, accountId: undefined })); if (kind === "currency") setDraft((current) => ({ ...current, currency: undefined })); if (kind === "type") setDraft((current) => ({ ...current, transactionType: undefined })); if (kind === "amount") setDraft((current) => ({ ...current, minAmount: undefined, maxAmount: undefined })); };
   const setAmountKind = (mode: AmountMode) => { setAmountMode(mode); setDraft((current) => ({ ...current, minAmount: undefined, maxAmount: undefined })); };
+  const availableExtras = (["text", "account", "currency", "type", "amount"] as ExtraKind[]).filter((kind) => kind === "text" || !extras.includes(kind));
+  const closePicker = () => { if (pickerTimer.current !== null) window.clearTimeout(pickerTimer.current); pickerTimer.current = null; setPickerOpen(false); };
+  const togglePicker = () => {
+    if (pickerOpen) return closePicker();
+    pickerTimer.current = window.setTimeout(() => { pickerTimer.current = null; setPickerOpen(true); }, 96);
+  };
+  useEffect(() => () => { if (pickerTimer.current !== null) window.clearTimeout(pickerTimer.current); }, []);
 
   return <section className="assistant-rules-screen rule-editor" aria-label={rule ? "Редактирование правила" : "Новое правило"}>
     <header className="assistant-rules-head"><button className="icon-button" aria-label="К правилам помощника" onClick={onBack}><ArrowLeft size={20} /></button><div><h1>{rule ? "Редактирование правила" : "Новое правило"}</h1></div></header>
@@ -129,7 +193,7 @@ function RuleEditor({ rule, seed, onBack, onSaved, ...props }: Props & { rule?: 
         {extras.includes("currency") && <label className="rule-field rule-extra-field"><span>Валюта</span><div className="rule-input-with-action"><input value={draft.currency ?? ""} onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase() || undefined })} placeholder="RUB" maxLength={3} /><button type="button" className="rule-remove-icon" aria-label="Удалить валюту" onClick={() => removeExtra("currency")}><X size={17} /></button></div></label>}
         {extras.includes("type") && <label className="rule-field rule-extra-field"><span>Тип операции</span><select value={draft.transactionType ?? ""} onChange={(event) => setDraft({ ...draft, transactionType: event.target.value as CategorizationRule["transactionType"] || undefined })}><option value="">Выберите тип</option><option value="expense">Расход</option><option value="income">Доход</option><option value="transfer">Перевод</option></select><button type="button" className="rule-remove-link" onClick={() => removeExtra("type")}>Удалить</button></label>}
         {extras.includes("amount") && <div className="rule-field rule-extra-field"><span>Сумма</span><select value={amountMode} onChange={(event) => setAmountKind(event.target.value as AmountMode)}><option value="equals">Равно</option><option value="minimum">Больше или равно</option><option value="maximum">Меньше или равно</option><option value="range">От … до …</option></select>{amountMode === "range" ? <div className="rule-inline-fields amount-range"><input inputMode="decimal" value={draft.minAmount ?? ""} onChange={(event) => setDraft({ ...draft, minAmount: event.target.value ? Number(event.target.value) : undefined })} placeholder="От" /><input inputMode="decimal" value={draft.maxAmount ?? ""} onChange={(event) => setDraft({ ...draft, maxAmount: event.target.value ? Number(event.target.value) : undefined })} placeholder="До" /></div> : <input inputMode="decimal" value={amountMode === "maximum" ? draft.maxAmount ?? "" : draft.minAmount ?? ""} onChange={(event) => { const value = event.target.value ? Number(event.target.value) : undefined; setDraft({ ...draft, minAmount: amountMode === "maximum" ? undefined : value, maxAmount: amountMode === "maximum" ? value : amountMode === "equals" ? value : undefined }); }} placeholder="5 000 ₽" />}<button type="button" className="rule-remove-link" onClick={() => removeExtra("amount")}>Удалить</button></div>}
-        <button type="button" className="rule-add-condition" onClick={() => setPickerOpen(true)}><Plus size={17} />Добавить условие</button>
+        <button ref={addConditionRef} type="button" className="rule-add-condition" onPointerDown={() => { const active = document.activeElement; if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) active.blur(); }} onClick={togglePicker}><Plus size={17} />Добавить условие</button>
       </section>
       <section className="assistant-rule-section rule-result-section"><span className="rule-section-label">То</span><label className="rule-field"><span>Категория</span><select value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}><option value="">Выберите категорию</option>{props.categories.filter((item) => !item.archived && item.type === "expense").map((item) => <option value={item.id} key={item.id}>{item.icon} {item.name}</option>)}</select></label></section>
       <section className="assistant-rule-preview"><span className="rule-section-label">Проверка</span><b>{!hasPreviewCondition ? "Введите условие, чтобы проверить правило" : matching.length ? `Под правило подходят ${operationCount(matching.length)}` : "Пока среди существующих операций совпадений нет."}</b>{hasPreviewCondition && previewItems.map((transaction) => <small key={transaction.id}><span>{transaction.title ?? transaction.comment ?? "Операция"}</span><strong>{transaction.type === "expense" ? "−" : "+"}{formatMoney(transaction.amount)}</strong></small>)}{matching.length > 3 && <button type="button" className="rule-show-matches" onClick={() => setShowAllPreview((value) => !value)}>{showAllPreview ? "Свернуть" : `Показать все ${matching.length}`}</button>}</section>
@@ -138,6 +202,7 @@ function RuleEditor({ rule, seed, onBack, onSaved, ...props }: Props & { rule?: 
       <footer className="rule-sticky-action"><button className="primary-button" disabled={!isValid}>{rule ? "Сохранить изменения" : "Создать правило"}</button></footer>
       {rule && <>{confirmDelete ? <div className="rule-delete-confirm"><b>Удалить правило?</b><small>Уже назначенные категории останутся без изменений.</small><button type="button" onClick={onBack}>Отмена</button><button type="button" className="danger" onClick={() => { props.onDelete(rule.id); onBack(); }}>Удалить</button></div> : <button type="button" className="delete-rule" onClick={() => setConfirmDelete(true)}><Trash2 size={16} />Удалить правило</button>}</>}
     </form>
-    <MobileSheet open={pickerOpen} title="Добавить условие" onClose={() => setPickerOpen(false)} className="rule-condition-sheet" initialFocus="sheet"><div className="rule-condition-picker">{(["text", "account", "currency", "type", "amount"] as ExtraKind[]).map((kind) => <button type="button" key={kind} disabled={kind !== "text" && extras.includes(kind)} onClick={() => addExtra(kind)}><span>{extraLabel[kind]}</span><ChevronRight size={18} /></button>)}</div></MobileSheet>
+    <DesktopConditionPopover open={pickerOpen && isDesktop} anchorRef={addConditionRef} options={availableExtras} onSelect={addExtra} onClose={closePicker} />
+    <MobileSheet open={pickerOpen && !isDesktop} title="Добавить условие" onClose={closePicker} className="rule-condition-sheet" closeLabel="Закрыть выбор условий" initialFocus="sheet" draggable={false}><ConditionPickerOptions options={availableExtras} onSelect={addExtra} /></MobileSheet>
   </section>;
 }
