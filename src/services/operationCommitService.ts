@@ -90,6 +90,18 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
 
 function buildMoneyParts(operation: PendingOperation) {
   const fields = operation.fields;
+  if (operation.operationType === "expense" && fields.paymentParts?.length) {
+    return fields.paymentParts.map(part => ({
+      id: crypto.randomUUID(),
+      operationGroupId: operation.id,
+      accountId: part.accountId!,
+      currency: fields.currency ?? part.currency ?? "RUB",
+      amount: part.amount,
+      exchangeRate: 1,
+      baseAmount: part.amount,
+      direction: "out" as const
+    }));
+  }
   const direction: OperationPart["direction"] = operation.operationType === "income"||operation.operationType==="reimbursement" ? "in" : "out";
   const parts: OperationPart[] = [{
     id: crypto.randomUUID(),

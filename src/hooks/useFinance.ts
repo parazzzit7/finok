@@ -982,7 +982,7 @@ function normalizeTransaction(tx: Transaction, accounts: Account[]): Transaction
         amount: tx.amount,
         exchangeRate: 1,
         baseAmount: tx.amount,
-        direction: tx.type === "income" ? "in" as const : "out" as const
+        direction: tx.type === "income" || tx.type === "reimbursement" ? "in" as const : "out" as const
       },
       ...(tx.type === "transfer" && tx.destinationAccountId
         ? [{

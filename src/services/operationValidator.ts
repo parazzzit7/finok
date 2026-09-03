@@ -22,13 +22,22 @@ export const MISSING_FIELD_LABELS: Record<string, string> = {
   categoryId: "категория",
   operationDate: "дата",
   assetSymbol: "актив"
-  ,linkedExpenseId:"исходный расход"
+  ,linkedExpenseId:"исходный расход",
+  paymentParts: "распределение оплаты"
 };
 
 export function validatePendingOperation(operation: PendingOperation) {
   const fields = normalizeDerivedFields(operation.fields);
   const required = REQUIRED_FIELDS[operation.operationType];
-  const missingFields = required.filter(field => isEmpty(fields[field]));
+  const hasPaymentParts = operation.operationType === "expense" && Boolean(fields.paymentParts?.length);
+  const missingFields = required.filter(field => field === "accountId" && hasPaymentParts ? false : isEmpty(fields[field]));
+
+  if (hasPaymentParts) {
+    const parts = fields.paymentParts ?? [];
+    const resolved = parts.every(part => Boolean(part.accountId) && Number.isFinite(part.amount) && part.amount > 0 && (!part.currency || !fields.currency || part.currency === fields.currency));
+    const allocated = parts.reduce((sum, part) => sum + part.amount, 0);
+    if (!resolved || fields.amount === undefined || Math.abs(allocated - fields.amount) > 0.005) missingFields.push("paymentParts");
+  }
 
   return {
     fields,

@@ -446,6 +446,13 @@ export type Transaction = {
   cancellation?: CancellationInfo;
   refund?: RefundInfo;
   linkedExpenseId?: string;
+  /**
+   * Compensation keeps the analytical equivalent separate from the actual
+   * money received by an account. `amount`/`parts` remain the source of truth
+   * for the physical ledger movement; this metadata makes a cross-currency
+   * reimbursement explainable after reload.
+   */
+  compensation?: CompensationDetails;
   eventId?: string;
   relatedAccountIds?: string[];
   isEventSummary?: boolean;
@@ -467,6 +474,17 @@ export type Transaction = {
   cashWithdrawal?: boolean;
   plannedPaymentId?: string;
   interestAccrualId?: string;
+};
+
+export type CompensationDetails = {
+  /** Amount reducing the linked expense, expressed in the app base currency. */
+  expenseEquivalent: number;
+  expenseCurrency: string;
+  /** Actual amount credited to the destination account. */
+  receivedAmount: number;
+  receivedCurrency: string;
+  /** Explicit quote: one `toCurrency` equals `rate` units of `fromCurrency`. */
+  rate?: { fromCurrency: string; toCurrency: string; value: number };
 };
 
 export type TransactionRevision = {
