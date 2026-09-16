@@ -1,5 +1,12 @@
 import { Account, Category, CategorySource, InvestmentAsset, PortfolioAssetType, Transaction } from "../lib/types";
 
+export type PendingPaymentPart = {
+  accountId?: string;
+  accountName: string;
+  amount: number;
+  currency?: string;
+};
+
 export type OperationIntent =
   | "expense"
   | "income"
@@ -58,6 +65,8 @@ export type PendingOperationFields = {
   receiptFingerprintV2?: string;
   receiptSourceHash?: string;
   receiptGroupId?: string;
+  /** Multiple physical account debits for one logical operation. */
+  paymentParts?: PendingPaymentPart[];
 };
 
 export type PendingOperation = {
@@ -100,6 +109,7 @@ export type ChatParseResult = {
     feeAmount?: number;
     feeCurrency?: string;
     comment?: string;
+    paymentParts?: PendingPaymentPart[];
   };
   correctedFields?: Record<string, unknown>;
   explicitlyMentionedFields: string[];

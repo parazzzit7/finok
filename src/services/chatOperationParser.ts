@@ -17,21 +17,63 @@ export function parseChatOperationMessage(text: string, pending: PendingOperatio
   const startsNew = /\b(новая операция|начать заново|другая операция)\b/.test(normalized);
   const intent = pending && !startsNew ? pending.intent : detectIntent(normalized);
   const fields = extractFields(normalized, intent, context);
+  const correction = Boolean(pending && !startsNew && isCorrectionText(normalized));
   const correctedFields = {
-    ...resolveExtractedIds(fields.extractedFields, context),
-    ...extractCorrections(normalized, context),
-    ...explicitDefaultOverrides(fields),
+    ...(correction ? extractCorrections(normalized, context, intent, fields) : resolveExtractedIds(fields.extractedFields, context)),
+    ...(fields.extractedFields.paymentParts?.length ? {
+      paymentParts: fields.extractedFields.paymentParts,
+      amount: fields.extractedFields.amount,
+      accountId: fields.extractedFields.paymentParts[0]?.accountId,
+      accountName: fields.extractedFields.paymentParts[0]?.accountName
+    } : {}),
+    ...(correction ? {} : explicitDefaultOverrides(fields)),
     ...defaultResolvedIds(fields.extractedFields, context)
   };
 
   return {
     action: startsNew || !pending ? "create_pending_operation" : "update_pending_operation",
     intent,
-    extractedFields: fields.extractedFields,
+    // A correction is a command, not the next operation's comment. Keeping its
+    // fields empty also prevents an old amount from winning over the correction.
+    extractedFields: correction ? {} : fields.extractedFields,
     correctedFields,
-    explicitlyMentionedFields: fields.explicitlyMentionedFields,
+    explicitlyMentionedFields: correction ? Object.keys(correctedFields) : fields.explicitlyMentionedFields,
     confidence: fields.confidence
   };
+}
+
+/** Parses independent local expenses without requiring a cloud request. */
+export function parseChatOperationBatchMessage(text: string, context: ChatContext): ChatParseResult[] {
+  const clauses = splitChatOperations(text);
+  if (clauses.length < 2) return [parseChatOperationMessage(text, null, context)];
+  const shared = parseChatOperationMessage(text, null, context);
+  const sharedDate = shared.explicitlyMentionedFields.includes("operationDate") ? shared.extractedFields.operationDate : undefined;
+  const sharedAccountId = typeof shared.correctedFields?.accountId === "string" ? shared.correctedFields.accountId : undefined;
+  const sharedAccountName = shared.extractedFields.accountName;
+  return clauses.map(clause => {
+    const parsed = parseChatOperationMessage(clause, null, context);
+    const hasExplicitDate = parsed.explicitlyMentionedFields.includes("operationDate");
+    const hasAccount = typeof parsed.correctedFields?.accountId === "string";
+    return {
+      ...parsed,
+      correctedFields: {
+        ...parsed.correctedFields,
+        ...(!hasExplicitDate && sharedDate ? { operationDate: sharedDate } : {}),
+        ...(!hasAccount && sharedAccountId ? { accountId: sharedAccountId, accountName: sharedAccountName } : {})
+      }
+    };
+  });
+}
+
+export function splitChatOperations(text: string) {
+  const amountStart = String.raw`(?:\d[\d\s]*(?:[,.]\d+)?|${NUMBER_WORD})`;
+  const numericConjunction = /\s+и\s+(?=\d)/i;
+  return text
+    .split(numericConjunction)
+    .flatMap(part => part
+    .split(new RegExp(String.raw`\s*;\s*|\s*,\s*(?=(?:затем\s+)?(?:получ|потрат|куп|прод|перев|заплат|оплат|внес|снял))|\s+(?:затем|потом|и\s+после\s+этого)\s+|\s+(?:и|а\s+также)\s+(?=${amountStart}\s+(?:руб|р\b|₽|на\b))`, "i"))
+    .map(item => item.trim())
+    .filter(Boolean));
 }
 
 function detectIntent(text: string): OperationIntent {
@@ -149,8 +191,18 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
       confidence.feeAmount = 0.9;
     }
   } else {
+    const paymentParts = intent === "expense" ? extractPaymentParts(text, context) : [];
     const amount = extractPlainAmount(text);
-    if (amount.amount !== undefined) {
+    const declaredTotal = extractDeclaredTotal(text);
+    const paymentTotal = paymentParts.reduce((sum, part) => sum + part.amount, 0);
+    if (paymentParts.length) {
+      extractedFields.paymentParts = paymentParts;
+      extractedFields.amount = declaredTotal.amount ?? (paymentParts.length > 1 ? paymentTotal : amount.amount);
+      extractedFields.accountName = paymentParts[0].accountName;
+      confidence.paymentParts = 0.9;
+      confidence.amount = declaredTotal.amount === undefined && paymentParts.length > 1 ? 0.95 : 0.9;
+      explicitlyMentionedFields.push("paymentParts", "amount", "accountName");
+    } else if (amount.amount !== undefined) {
       extractedFields.amount = amount.amount;
       explicitlyMentionedFields.push("amount");
       confidence.amount = 0.9;
@@ -174,24 +226,75 @@ function extractFields(text: string, intent: OperationIntent, context: ChatConte
   return { extractedFields, explicitlyMentionedFields: [...new Set(explicitlyMentionedFields)], confidence };
 }
 
+/**
+ * Extracts only clearly stated account payments. It deliberately does not use
+ * fuzzy merchant matching: a split is financial data and every part must name
+ * a real account. The standard account resolver is still used for the final
+ * identity, so aliases and case handling stay shared with the rest of chat.
+ */
+function extractPaymentParts(text: string, context: ChatContext) {
+  const normalized = normalizeText(text);
+  const found = new Map<string, { accountName: string; accountId: string; amount: number; currency?: string }>();
+  for (const account of context.accounts.filter(item => !item.archived)) {
+    const aliases = accountAliases(account).filter(alias => alias.length >= 3);
+    let index = -1;
+    for (const alias of aliases) {
+      // JavaScript `\\b` is ASCII-only, so use explicit whitespace bounds for
+      // Russian account aliases ("Альфы", "наличными").
+      const match = normalized.match(new RegExp(`(?:^|\\s)${escapeRegExp(alias)}[а-я]*(?=\\s|$)`, "i"));
+      if (match?.index !== undefined) { index = match.index + (match[0].startsWith(" ") ? 1 : 0); break; }
+    }
+    if (index < 0) continue;
+    const before = normalized.slice(Math.max(0, index - 42), index);
+    const after = normalized.slice(index, index + 42);
+    const beforeAmounts = [...before.matchAll(/(\d[\d\s]*(?:[,.]\d+)?)\s*(?:руб(?:ля|лей|ль)?|₽|р\b|rub|\$|usd|доллар(?:ов|а)?|€|eur)?\s*(?:с|со|на)?\s*$/g)];
+    const afterAmount = after.match(new RegExp(`^[а-я\\s]*(?:с|со|на)?\\s*(\\d[\\d\\s]*(?:[,.]\\d+)?)`));
+    const raw = beforeAmounts.at(-1)?.[1] ?? afterAmount?.[1];
+    const amount = raw ? parseNumberLike(raw) : undefined;
+    if (amount === undefined || amount <= 0) continue;
+    found.set(account.id, { accountName: account.name, accountId: account.id, amount, currency: account.currency });
+  }
+  return [...found.values()];
+}
+
+function accountAliases(account: ChatContext["accounts"][number]) {
+  const name = normalizeText(account.name);
+  const words = name.split(" ").filter(word => word.length >= 3 && !/^(карта|счет|счёт|кредитка|дебетовая|банковская)$/.test(word));
+  return [...new Set([name, ...words, ...words.map(word => word.replace(/[аеиоуыяь]$/, "")), account.type === "cash" ? "наличн" : ""])];
+}
+
+function escapeRegExp(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
 function defaultResolvedIds(fields:ChatParseResult["extractedFields"],context:ChatContext){const resolved:Record<string,unknown>={};if(!fields.accountName&&context.defaultAccountId&&context.accounts.some(item=>item.id===context.defaultAccountId&&!item.archived))resolved.accountId=context.defaultAccountId;return resolved}
 function formatLocalDate(date:Date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`}
 function explicitDefaultOverrides(fields:ReturnType<typeof extractFields>){const corrected:Record<string,unknown>={};if(fields.explicitlyMentionedFields.includes("operationDate"))corrected.operationDate=fields.extractedFields.operationDate;if(fields.explicitlyMentionedFields.includes("currency")){corrected.currency=fields.extractedFields.currency;corrected.paymentCurrency=fields.extractedFields.currency}return corrected}
 
-function extractCorrections(text: string, context: ChatContext) {
+function extractCorrections(text: string, context: ChatContext, intent: OperationIntent, fields: ReturnType<typeof extractFields>) {
   const correctedFields: Record<string, unknown> = {};
-  if (/(дата|число)/.test(text)) {
+  const amountValues = [...text.matchAll(new RegExp(NUMBER_TOKEN, "g"))].map(match => parseNumberLike(match[0])).filter((value): value is number => value !== undefined);
+  if (amountValues.length) correctedFields.amount = amountValues.at(-1);
+  if (fields.explicitlyMentionedFields.includes("operationDate")) {
     const date = resolveOperationDate(text, context.currentDate, true);
     if (date.status === "resolved") correctedFields.operationDate = date.date;
   }
-  if (/(счет|счёт|карта|наличные).*(не|а|на)/.test(text)) {
-    const account = resolveAccount(text, context.accounts);
+  const replacement = text.match(/\bа\s+(.+)$/)?.[1] ?? text;
+  if (/(счет|счёт|карта|наличные)/.test(text)) {
+    const account = resolveAccount(replacement, context.accounts);
     if (account.status === "resolved") {
       correctedFields.accountName = account.account.name;
       correctedFields.accountId = account.account.id;
     }
   }
+  const category = resolveCategory(replacement, context, intent);
+  if (category?.category) {
+    correctedFields.categoryName = category.category.name;
+    correctedFields.categoryId = category.category.id;
+  }
   return correctedFields;
+}
+
+function isCorrectionText(text: string) {
+  return /^(?:ой[,\s]+)?(?:не\s+.+?\s*,?\s*а\s+.+|нет\s*,?\s*(?:сумма\s+)?|исправ(?:ь|ить)\s+на\s+|ой\s+\d)/.test(text) || /^(?:нет\s+)?сумма\s+\d/.test(text);
 }
 
 function resolveExtractedIds(fields: ChatParseResult["extractedFields"], context: ChatContext) {
@@ -254,6 +357,11 @@ function extractTotalAmount(text: string) {
   const match = text.match(new RegExp(`(?:за|на)\\s+(\\d[\\d\\s]*(?:[,.]\\d+)?|[а-я]+)\\s*(руб(?:ля|лей|ль|\\.?)?|₽|р|rub|\\$|usd|доллар(?:ов|а)?|€|eur|евро)?(?:\\s|\\.|$)`));
   if (match) return { amount: parseNumberLike(match[1]), currency: normalizeCurrency(match[2]) };
   return extractPlainAmount(text);
+}
+
+function extractDeclaredTotal(text: string) {
+  const match = text.match(new RegExp(`(?:за|на)\\s+(\\d[\\d\\s]*(?:[,.]\\d+)?)\\s*(руб(?:ля|лей|ль|\\.?)?|₽|р|rub|\\$|usd|доллар(?:ов|а)?|€|eur|евро)?(?:\\s|\\.|,|$)`));
+  return { amount: match ? parseNumberLike(match[1]) : undefined, currency: normalizeCurrency(match?.[2]) };
 }
 
 function extractFee(text: string) {

@@ -33,6 +33,13 @@ export const isPlannedOperation=(tx:Transaction,on=todayDateOnly())=>isActiveAna
 
 export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&isActiveAnalyticsTransaction(tx)).reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}
 
+/** One source of truth for compensated expense presentation and analytics. */
+export function expenseCompensationSummary(expense: Transaction, transactions: Transaction[]) {
+  const gross = transactionBaseAmount(expense);
+  const compensated = reimbursedExpenseAmount(expense.id, transactions);
+  return { gross, compensated, net: Math.max(0, gross - compensated), isFullyCompensated: compensated >= gross - 0.000001 };
+}
+
 export function remainingExpenseAmount(expense:Transaction,transactions:Transaction[]){return Math.max(0,transactionBaseAmount(expense)-reimbursedExpenseAmount(expense.id,transactions))}
 
 export function netExpenseTransactions(transactions:Transaction[]){return transactions.map(tx=>{if(tx.type!=="expense")return tx;const original=transactionBaseAmount(tx);const remaining=remainingExpenseAmount(tx,transactions);if(remaining===original)return tx;const ratio=original>0?remaining/original:0;return{...tx,amount:tx.amount*ratio,baseAmount:remaining,parts:tx.parts?.map(part=>({...part,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio}))}})}

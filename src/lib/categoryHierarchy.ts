@@ -86,22 +86,31 @@ export function groupTransactionsByAnalyticsCategory(
   const byId = categoryById(categories);
   const groups = new Map<string, { value: number; transactions: Transaction[]; breakdown: Map<string, { value: number; transactions: Transaction[] }> }>();
   for (const transaction of transactions) {
-    if (transaction.type !== type || !transaction.categoryId) continue;
-    const actual = byId.get(transaction.categoryId);
-    if (!actual || actual.type !== type) continue;
-    const visibleId = visibleAnalyticsCategoryId(actual.id, categories) ?? actual.id;
-    const visible = byId.get(visibleId);
-    if (!visible) continue;
-    const amount = amountOf(transaction);
-    if (!Number.isFinite(amount)) continue;
-    const group = groups.get(visibleId) ?? { value: 0, transactions: [] as Transaction[], breakdown: new Map<string, { value: number; transactions: Transaction[] }>() };
-    group.value += amount;
-    group.transactions.push(transaction);
-    const item = group.breakdown.get(actual.id) ?? { value: 0, transactions: [] as Transaction[] };
-    item.value += amount;
-    item.transactions.push(transaction);
-    group.breakdown.set(actual.id, item);
-    groups.set(visibleId, group);
+    if (transaction.type !== type) continue;
+    const total = amountOf(transaction);
+    if (!Number.isFinite(total)) continue;
+    // Allocations are the canonical category split. They distribute the one
+    // ledger movement without turning it into several account debits.
+    const allocations = transaction.allocations?.length
+      ? transaction.allocations.map(allocation => ({ categoryId: allocation.categoryId, amount: allocation.baseAmount }))
+      : transaction.categoryId ? [{ categoryId: transaction.categoryId, amount: total }] : [];
+    const allocationTotal = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
+    for (const allocation of allocations) {
+      const actual = byId.get(allocation.categoryId);
+      if (!actual || actual.type !== type || !Number.isFinite(allocation.amount)) continue;
+      const visibleId = visibleAnalyticsCategoryId(actual.id, categories) ?? actual.id;
+      const visible = byId.get(visibleId);
+      if (!visible) continue;
+      const amount = transaction.allocations?.length && allocationTotal > 0 ? total * allocation.amount / allocationTotal : allocation.amount;
+      const group = groups.get(visibleId) ?? { value: 0, transactions: [] as Transaction[], breakdown: new Map<string, { value: number; transactions: Transaction[] }>() };
+      group.value += amount;
+      if (!group.transactions.includes(transaction)) group.transactions.push(transaction);
+      const item = group.breakdown.get(actual.id) ?? { value: 0, transactions: [] as Transaction[] };
+      item.value += amount;
+      if (!item.transactions.includes(transaction)) item.transactions.push(transaction);
+      group.breakdown.set(actual.id, item);
+      groups.set(visibleId, group);
+    }
   }
   return [...groups].map(([id, group]) => ({
     category: byId.get(id)!, value: group.value, transactions: group.transactions,
