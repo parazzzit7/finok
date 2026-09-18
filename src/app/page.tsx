@@ -2637,6 +2637,9 @@ function Transactions({
       {showDrafts?draftsContent:<div className="transactions">
         {transactions.map(tx => {
           const category = finance.state.categories.find(c => c.id === tx.categoryId);
+          const allocationCategories=(tx.allocations??[]).map(allocation=>finance.state.categories.find(item=>item.id===allocation.categoryId)).filter((item):item is Category=>Boolean(item));
+          const categoryLabel=allocationCategories.length>1?`${allocationCategories.length} категории`:category?.name??"Без категории";
+          const categoryIcon=allocationCategories.length>1?"✂️":category?.icon??"💰";
           const account = finance.state.accounts.find(a => a.id === tx.accountId);
           const destination = finance.state.accounts.find(a => a.id === tx.destinationAccountId);
           const sign = tx.type === "income" || tx.type === "reimbursement" ? "+" : tx.type === "expense" ? "−" : "→";
@@ -2680,9 +2683,9 @@ function Transactions({
 
           return (
             <div className={`transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":tx.recordStatus==="refunded"?" refunded-record":tx.recordStatus==="archived"?" archived-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
-              <span className="transaction-icon" style={category?.color?{background:`${category.color}20`,color:category.color}:undefined}>{tx.type === "transfer" ? "↔️" : tx.type==="reimbursement"?"↩️":category?.icon ?? "💰"}</span>
+              <span className="transaction-icon" style={category?.color?{background:`${category.color}20`,color:category.color}:undefined}>{tx.type === "transfer" ? "↔️" : tx.type==="reimbursement"?"↩️":categoryIcon}</span>
               <div className="transaction-main">
-                <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : tx.type==="reimbursement"?"Возмещение расхода":category?.name ?? "Без категории")}</strong>
+                <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : tx.type==="reimbursement"?"Возмещение расхода":categoryLabel)}</strong>
                 <small>{tx.date}{view==="planned"?" · План": ""}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
                 {tx.type==="expense"&&tx.parts&&tx.parts.filter(part=>part.direction==="out").length>1&&<small className="transaction-payment-summary">{formatPaymentSummary(tx,finance.state.accounts)}</small>}
                 {compensation?.compensated&&<small className="transaction-compensation-summary">{compensation.isFullyCompensated?"Полностью компенсировано":`Компенсировано ${formatMoney(compensation.compensated,displayCurrency)}`}</small>}
