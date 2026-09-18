@@ -67,6 +67,7 @@ import { OperationDrafts } from "@/components/OperationDrafts";
 import {ChangeDigest} from "@/components/ChangeDigest";
 import {generateChangeDigest,unreadActiveChangeDigest} from "@/lib/changeDigest";
 import {forecastMonthlyAmount,forecastOccurrences} from "@/lib/forecastOccurrences";
+import {forecastCashFlows} from "@/lib/forecastProjection";
 import {buildScenarioBaseline,createFinancialScenario,parseFinancialScenarioMessage,recalculateFinancialScenario} from "@/lib/financialScenarios";
 import {FinancialScenarioCard} from "@/components/FinancialScenarioCard";
 import { ChatTimeline } from "@/components/ChatTimeline";
@@ -891,12 +892,9 @@ function Forecasts({ finance, onAdd, fixedTab,fullEventsOpen,onFullEventsChange 
     () => forecastOccurrences(finance.state.forecasts, today, horizon, {applyOccurrenceActions:true}).sort((a, b) => a.date.localeCompare(b.date)),
     [finance.state.forecasts, today, horizon]
   );
-  const forecastIncome = occurrences
-    .filter(item => item.forecast.type === "income")
-    .reduce((sum, item) => {const account=finance.state.accounts.find(account=>account.id===item.forecast.accountId);return sum+(forecastAmountInCurrency(item.forecast,finance.state.baseCurrency,item.date,finance.state.exchangeRates,account,finance.state.baseCurrency)??0)}, 0);
-  const forecastExpense = occurrences
-    .filter(item => item.forecast.type === "expense")
-    .reduce((sum, item) => {const account=finance.state.accounts.find(account=>account.id===item.forecast.accountId);return sum+(forecastAmountInCurrency(item.forecast,finance.state.baseCurrency,item.date,finance.state.exchangeRates,account,finance.state.baseCurrency)??0)}, 0);
+  const cashFlows = useMemo(() => forecastCashFlows({forecasts:finance.state.forecasts,transactions:finance.state.transactions,accounts:finance.state.accounts.filter(account=>!account.archived),from:addDays(today,1),to:horizon,baseCurrency:finance.state.baseCurrency,rates:finance.state.exchangeRates}), [finance.state.accounts, finance.state.baseCurrency, finance.state.exchangeRates, finance.state.forecasts, finance.state.transactions, horizon, today]);
+  const forecastIncome = cashFlows.filter(item => item.type === "income").reduce((sum, item) => sum + item.baseAmount, 0);
+  const forecastExpense = cashFlows.filter(item => item.type === "expense").reduce((sum, item) => sum + item.baseAmount, 0);
   const currentForecastBalance=finance.state.accounts.filter(account=>!account.archived).reduce((sum,account)=>sum+(convertCurrency(finance.balances[account.id]??0,account.currency,finance.state.baseCurrency,today,finance.state.exchangeRates)??0),0);
   const endingForecastBalance=currentForecastBalance+forecastIncome-forecastExpense;
   const subscriptions=finance.state.forecasts.filter(item=>item.isSubscription&&item.type==="expense");
@@ -935,7 +933,7 @@ function Forecasts({ finance, onAdd, fixedTab,fullEventsOpen,onFullEventsChange 
         </article>
       </div>
 
-      <ForecastBalanceChart accounts={finance.state.accounts.filter(account => !account.archived)} balances={finance.balances} forecasts={occurrences} days={forecastDays} rates={finance.state.exchangeRates} baseCurrency={finance.state.baseCurrency} />
+      <ForecastBalanceChart accounts={finance.state.accounts.filter(account => !account.archived)} balances={finance.balances} forecasts={occurrences} transactions={finance.state.transactions} days={forecastDays} rates={finance.state.exchangeRates} baseCurrency={finance.state.baseCurrency} />
 
       <section className="panel forecast-events-panel">
           <div className="panel-title"><div><h2>Плановые события</h2><small>{forecastDays} дн.</small></div><button className="small-button" onClick={()=>setShowAllEvents(true)}>Показать все</button></div>
