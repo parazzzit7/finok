@@ -39,7 +39,7 @@ import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { forecastAmountInCurrency, forecastCurrency } from "@/lib/forecastCurrency";
 import { Account, AccountReconciliation, AuditEvent, CategorizationRule, Category, CategoryLearningRule, ChatMessage, DashboardWidgetId, FinancialProduct, FinancialProductType, FinancialScenario, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, ScenarioInput, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
-import { parseChatOperationMessage } from "@/services/chatOperationParser";
+import { parseChatOperationBatchMessage, parseChatOperationMessage } from "@/services/chatOperationParser";
 import { CategoryMatcher } from "@/services/categoryMatcher";
 import { draftFromPendingOperation, mergePendingOperation } from "@/services/pendingOperationService";
 import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
@@ -1667,6 +1667,8 @@ function Chat({ finance,initialAction,initialRuleDraft,onRuleDraftConsumed,onCre
     setPendingDraftSource("cash_chat");const context = chatContext();
     const localParsed = parseChatOperationMessage(text, pendingOperation, context);
     if(localParsed.action==="confirm_operation"||localParsed.action==="cancel_operation")return handleParsedOperation(localParsed,userMessage);
+    const localBatch = !pendingOperation ? parseChatOperationBatchMessage(text, context) : [localParsed];
+    if(localBatch.length>1){const batch=localBatch.map(result=>({operation:mergePendingOperation(null,result),confidence:result.confidence}));setMessage("");setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Локально распознано операций: ${batch.length}. Проверьте поля и подтвердите пакет.`}]);return}
     const automaticRoute=chooseChatRoute(text,localParsed,pendingOperation);
     const route:ChatRoute=chatMode==="auto"?automaticRoute:chatMode;
     setMessage("");
@@ -1678,8 +1680,8 @@ function Chat({ finance,initialAction,initialRuleDraft,onRuleDraftConsumed,onCre
       if(parsedOperations.length>1){const batch=parsedOperations.map(result=>({operation:mergePendingOperation(null,result),confidence:result.confidence}));setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`ИИ распознал связанных операций: ${batch.length}. Проверьте поля ниже и подтвердите пакет.`}]);return}
       handleParsedOperation(parsedOperations[0]??localParsed,userMessage,route);
     } catch {
-      const clauses=splitChatOperations(text);
-      if(clauses.length>1){const batch=clauses.map(clause=>{const result=parseChatOperationMessage(clause,null,context);return{operation:mergePendingOperation(null,result),confidence:result.confidence}});setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Облачный ИИ недоступен — локально распознано операций: ${batch.length}. Проверьте поля.`}]);return}
+      const fallbackBatch=parseChatOperationBatchMessage(text,context);
+      if(fallbackBatch.length>1){const batch=fallbackBatch.map(result=>({operation:mergePendingOperation(null,result),confidence:result.confidence}));setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Облачный ИИ недоступен — локально распознано операций: ${batch.length}. Проверьте поля.`}]);return}
       handleParsedOperation(localParsed,userMessage,"local");
     } finally {setIsUnderstanding(false)}
   }
@@ -1849,7 +1851,6 @@ function Chat({ finance,initialAction,initialRuleDraft,onRuleDraftConsumed,onCre
 function missingEntityForOperation(operation:PendingOperation):ChatEntityCommand|null{const fields=operation.fields;if(!fields.accountId&&fields.accountName)return{kind:"account",name:fields.accountName,currency:fields.currency??fields.paymentCurrency??"RUB",accountType:/налич/i.test(fields.accountName)?"cash":"debit_card"};if(!fields.categoryId&&fields.categoryName&&(operation.operationType==="income"||operation.operationType==="expense"))return{kind:"category",name:fields.categoryName,categoryType:operation.operationType};return null}
 function resolveRefundExpense(parsed:ReturnType<typeof parseChatOperationMessage>,transactions:Transaction[]){const amount=parsed.extractedFields.amount;const expense=transactions.filter(item=>item.type==="expense"&&item.recordStatus!=="cancelled"&&item.recordStatus!=="refunded").find(item=>!amount||Math.abs(item.amount-amount)<0.01);return expense?{...parsed,correctedFields:{...parsed.correctedFields,linkedExpenseId:expense.id,accountId:expense.accountId,categoryId:expense.categoryId}}:parsed}
 
-function splitChatOperations(text:string){return text.split(/\s*;\s*|\s*,\s*(?=(?:затем\s+)?(?:получ|потрат|куп|прод|перев|заплат|оплат|внес|снял))|\s+затем\s+|\s+потом\s+|\s+и после этого\s+/i).map(item=>item.trim()).filter(Boolean)}
 function resolveAiNames(result:ReturnType<typeof parseChatOperationMessage>,context:{accounts:Account[];categories:Category[];categoryLearning?:CategoryLearningRule[];currentDate:Date;defaultAccountId?:string;defaultCurrency?:string}){const normalized=(value?:string)=>value?.trim().toLocaleLowerCase("ru-RU");const fallbackAccount=context.accounts.find(item=>item.id===context.defaultAccountId&&!item.archived);const fields={...result.extractedFields,operationDate:result.extractedFields.operationDate??`${context.currentDate.getFullYear()}-${String(context.currentDate.getMonth()+1).padStart(2,"0")}-${String(context.currentDate.getDate()).padStart(2,"0")}`,currency:result.extractedFields.currency??context.defaultCurrency,accountName:result.extractedFields.accountName??fallbackAccount?.name};const account=context.accounts.find(item=>normalized(item.name)===normalized(fields.accountName));const destination=context.accounts.find(item=>normalized(item.name)===normalized(fields.destinationAccountName));const categoryType=["income","refund","dividend","coupon"].includes(String(result.intent))?"income":"expense";const categoryResult=fields.categoryName?new CategoryMatcher(context.categories,{learning:context.categoryLearning}).match({name:String(fields.categoryName),type:categoryType}):undefined;const category=categoryResult?.matchConfidence&&categoryResult.matchConfidence>=.68?categoryResult.match:undefined;return{...result,extractedFields:fields,confidence:{...result.confidence,...(categoryResult?{categoryName:categoryResult.matchConfidence}:{})},correctedFields:{...result.correctedFields,...(account?{accountId:account.id}:{}),...(destination?{destinationAccountId:destination.id}:{}),...(category?{categoryId:category.id}:{})}}}
 function chatOperationLabel(operation:PendingOperation){return operation.operationType==="income"?"Доход":operation.operationType==="expense"?"Расход":operation.operationType==="transfer"?"Перевод":operation.operationType==="investment_buy"?"Покупка актива":operation.operationType==="investment_sell"?"Продажа актива":"Финансовая операция"}
 type ChatBatchItem={operation:PendingOperation;confidence:Record<string,number>};
