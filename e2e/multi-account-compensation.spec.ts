@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seedState } from "../src/lib/seed";
 import type { FinanceState } from "../src/lib/types";
+import { todayDateOnly } from "../src/lib/dateOnly";
 import { installFinokDeviceState, readFinokDeviceState } from "./finokDeviceState";
 
 async function openAssistant(page: Page) {
@@ -32,6 +33,7 @@ function restaurantFixture(today: string): Pick<FinanceState, "accounts" | "cate
 
 test("assistant previews and commits one split expense with two account movements", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "iphone-390", "Targeted mobile accounting flow");
+  const today = todayDateOnly();
   await installFinokDeviceState(page, {
     ...seedState,
     dataMode: "user",
@@ -59,12 +61,12 @@ test("assistant previews and commits one split expense with two account movement
   const operation = saved?.transactions[0];
   expect(operation?.amount).toBe(800);
   expect(operation?.parts?.map(part => [part.accountId, part.amount, part.direction])).toEqual([["alpha", 500, "out"], ["cash", 300, "out"]]);
-  expect(operation?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(operation?.date).toBe(today);
 });
 
 test("history and card keep gross expense, scoped payments, and compensation details readable", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "iphone-390", "Targeted mobile accounting flow");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayDateOnly();
   await installFinokDeviceState(page, { ...seedState, dataMode: "user", onboardingCompleted: true, chatMessages: [], ...restaurantFixture(today) });
 
   await page.locator(".mobile-nav").getByRole("button", { name: "Операции", exact: true }).click();

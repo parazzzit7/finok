@@ -4,8 +4,9 @@ import { buildLedgerEntries, accountBalanceFromLedger } from "../src/lib/ledger"
 import { canonicalAccountType, isCreditAccount } from "../src/lib/accountTypes";
 import { formatMoney } from "../src/lib/money";
 import type { FinanceState } from "../src/lib/types";
+import {readFinokDeviceState} from "./finokDeviceState";
 
-async function readPersistedState(page:Page){return page.evaluate(async()=>new Promise<FinanceState|null>((resolve,reject)=>{const request=indexedDB.open("finok-device-v1",1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const transaction=db.transaction("state","readonly");const get=transaction.objectStore("state").get("finance-state");get.onsuccess=()=>resolve((get.result as FinanceState|undefined)??null);get.onerror=()=>reject(get.error)}}))}
+async function readPersistedState(page:Page){return readFinokDeviceState(page)}
 function normalizedMoney(value:string){return value.replace(/\s/g," ").trim()}
 
 test("Money OK автоматически использует специальный импорт и повтор не меняет данные",async({page},testInfo)=>{

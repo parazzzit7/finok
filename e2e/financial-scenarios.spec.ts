@@ -1,6 +1,7 @@
 import {expect, test, type Locator, type Page} from "@playwright/test";
 import {seedState} from "../src/lib/seed";
 import type {FinanceState} from "../src/lib/types";
+import {installFinokDeviceState,readFinokDeviceState,saveFinokDeviceState} from "./finokDeviceState";
 import {expectNoPageOverflow, expectSheetLayout} from "./mobileAssertions";
 
 const targetProjects=new Set(["iphone-390","iphone-393"]);
@@ -48,54 +49,19 @@ function scenarioFixture():FinanceState{
 }
 
 async function installState(page:Page,state:FinanceState){
-  await page.goto("/");
-  await expect(page.locator("main.loading")).toBeHidden();
-  await page.evaluate(async next=>{
-    localStorage.clear();
-    const database=await new Promise<IDBDatabase>((resolve,reject)=>{
-      const request=indexedDB.open("finok-device-v1",1);
-      request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("state"))request.result.createObjectStore("state")};
-      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-    });
-    await new Promise<void>((resolve,reject)=>{
-      const transaction=database.transaction("state","readwrite");
-      transaction.objectStore("state").put(next,"finance-state");
-      transaction.oncomplete=()=>resolve();transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error);
-    });
-    database.close();
-  },state);
-  await page.reload();
+  await installFinokDeviceState(page,state);
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
 }
 
 async function persistedState(page:Page):Promise<FinanceState>{
-  return page.evaluate(async()=>{
-    const database=await new Promise<IDBDatabase>((resolve,reject)=>{
-      const request=indexedDB.open("finok-device-v1",1);
-      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-    });
-    const state=await new Promise<FinanceState>((resolve,reject)=>{
-      const request=database.transaction("state","readonly").objectStore("state").get("finance-state");
-      request.onsuccess=()=>resolve(request.result as FinanceState);request.onerror=()=>reject(request.error);
-    });
-    database.close();return state;
-  });
+  const state=await readFinokDeviceState(page);
+  if(!state)throw new Error("FinOK device state is missing");
+  return state;
 }
 
 async function increasePersistedBalance(page:Page,accountId:string,delta:number){
-  await page.evaluate(async({accountId,delta})=>{
-    const database=await new Promise<IDBDatabase>((resolve,reject)=>{
-      const request=indexedDB.open("finok-device-v1",1);
-      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-    });
-    const transaction=database.transaction("state","readwrite"),store=transaction.objectStore("state");
-    const current=await new Promise<FinanceState>((resolve,reject)=>{
-      const request=store.get("finance-state");request.onsuccess=()=>resolve(request.result as FinanceState);request.onerror=()=>reject(request.error);
-    });
-    store.put({...current,accounts:current.accounts.map(account=>account.id===accountId?{...account,initialBalance:account.initialBalance+delta}:account)},"finance-state");
-    await new Promise<void>((resolve,reject)=>{transaction.oncomplete=()=>resolve();transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error)});
-    database.close();
-  },{accountId,delta});
+  const current=await persistedState(page);
+  await saveFinokDeviceState(page,{...current,accounts:current.accounts.map(account=>account.id===accountId?{...account,initialBalance:account.initialBalance+delta}:account)});
 }
 
 async function openAssistant(page:Page){
