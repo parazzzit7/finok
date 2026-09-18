@@ -68,6 +68,7 @@ import {ChangeDigest} from "@/components/ChangeDigest";
 import {generateChangeDigest,unreadActiveChangeDigest} from "@/lib/changeDigest";
 import {forecastMonthlyAmount,forecastOccurrences} from "@/lib/forecastOccurrences";
 import {forecastCashFlows} from "@/lib/forecastProjection";
+import {compactText} from "@/lib/compactText";
 import {buildScenarioBaseline,createFinancialScenario,parseFinancialScenarioMessage,recalculateFinancialScenario} from "@/lib/financialScenarios";
 import {FinancialScenarioCard} from "@/components/FinancialScenarioCard";
 import { ChatTimeline } from "@/components/ChatTimeline";
@@ -2669,8 +2670,8 @@ function Transactions({
                   {tx.recordStatus==="refunded"&&<small className="refunded-label">Возврат {tx.refund?.effectiveDate} · {tx.refund?.reason}</small>}
                   {tx.recordStatus==="archived"&&<small className="archived-label">В архиве</small>}
                   <div className="transfer-details">
-                    <span>Списано: {transferOutAccount?.icon} {transferOutAccount?.name} · {formatMoney(transferOut.amount, transferOut.currency)}</span>
-                    <span>Получено: {transferInAccount?.icon} {transferInAccount?.name} · {formatMoney(transferIn.amount, transferIn.currency)}</span>
+                    <span aria-label={`Списано: ${transferOutAccount?.name ?? "Счёт"} · ${formatMoney(transferOut.amount, transferOut.currency)}`}>Списано: {transferOutAccount?.icon} {compactText(transferOutAccount?.name ?? "Счёт", 24)} · {formatMoney(transferOut.amount, transferOut.currency)}</span>
+                    <span aria-label={`Получено: ${transferInAccount?.name ?? "Счёт"} · ${formatMoney(transferIn.amount, transferIn.currency)}`}>Получено: {transferInAccount?.icon} {compactText(transferInAccount?.name ?? "Счёт", 24)} · {formatMoney(transferIn.amount, transferIn.currency)}</span>
                     {isCurrencyExchange && rate && <span>Курс: 1 {transferIn.currency} = {formatTransferRate(rate)} {transferOut.currency}</span>}
                   </div>
                 </div>

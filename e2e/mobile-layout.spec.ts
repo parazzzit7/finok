@@ -64,6 +64,24 @@ test("нижняя навигация остаётся hit-target после п�
   if(testInfo.project.name==="iphone-393")await page.screenshot({path:"artifacts/mobile-ux/audit/after-nav-scroll-393.png",fullPage:false});
 });
 
+test("длинные имена счетов остаются компактными в списке и переводе",async({page},testInfo)=>{
+  test.skip(!mobileProjects.has(testInfo.project.name),"Компактные mobile surfaces");
+  const sourceName="Основная зарплатная карта для ежедневных расходов и обязательных платежей с очень длинным служебным названием".repeat(2);
+  const targetName="Накопительный счёт для большой финансовой цели и резервного фонда".repeat(3);
+  const fixture={...seedState,accounts:seedState.accounts.map(account=>account.id==="card"?{...account,name:sourceName}:account.id==="cash"?{...account,name:targetName}:account),transactions:[{id:"long-account-transfer",type:"transfer" as const,amount:500,baseAmount:500,accountId:"card",destinationAccountId:"cash",date:"2026-09-01",parts:[{id:"long-transfer-out",operationGroupId:"long-transfer",accountId:"card",currency:"RUB",amount:500,exchangeRate:1,baseAmount:500,direction:"out" as const},{id:"long-transfer-in",operationGroupId:"long-transfer",accountId:"cash",currency:"RUB",amount:500,exchangeRate:1,baseAmount:500,direction:"in" as const}]}]};
+  await installFinokDeviceState(page,fixture);
+  await go(page,"Деньги");
+  const accountCard=page.locator('[data-account-id="card"]'),accountName=accountCard.locator(".account-card-main strong");
+  await expect(accountCard).toBeVisible();await expect(accountName).toHaveCSS("-webkit-line-clamp","2");
+  expect(await accountCard.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(0);
+  await go(page,"Операции");
+  const transfer=page.locator(".transfer-transaction").filter({hasText:"Перевод между счетами"});
+  await expect(transfer).toBeVisible();await expectNoPageOverflow(page);
+  const labels=transfer.locator(".transfer-details span");
+  await expect(labels.first()).toHaveAttribute("aria-label",new RegExp(sourceName));
+  expect(await labels.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining("…")]));
+});
+
 test("sheet вклада имеет независимые header, body и footer без horizontal overflow",async({page},testInfo)=>{
   test.skip(!mobileProjects.has(testInfo.project.name),"Мобильный bottom sheet");
   const content=page.locator(".content");
