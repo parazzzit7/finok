@@ -1,4 +1,25 @@
 import { PendingOperation, PendingOperationFields } from "../types/operations";
+import type { Account } from "../lib/types";
+
+type PaymentValidationPart = { accountId?: string; currency?: string; amount: number; baseAmount?: number; direction?: "in" | "out"; exchangeRate?: number };
+
+/** Validates physical payments only. Category allocations never enter this check. */
+export function paymentPartsError(parts: PaymentValidationPart[], total: number, options: { accounts?: Account[]; currency?: string } = {}): string | undefined {
+  if (!parts.length || !Number.isFinite(total) || total <= 0) return "Укажите положительную сумму операции и оплаты.";
+  for (const part of parts) {
+    if (!part.accountId || !part.currency || !Number.isFinite(part.amount) || part.amount <= 0 || (part.direction && part.direction !== "out")) return "У каждой оплаты должны быть счёт, валюта и положительная сумма.";
+    if (options.currency && part.currency !== options.currency) return "Валюта оплаты не совпадает с валютой операции.";
+    if (options.accounts) {
+      const account = options.accounts.find(item => item.id === part.accountId);
+      if (!account || account.archived) return "Выберите существующий активный счёт для каждой оплаты.";
+      if (account.currency !== part.currency) return "Валюта оплаты не совпадает с валютой счёта.";
+    }
+    if (part.baseAmount !== undefined && (!Number.isFinite(part.baseAmount) || part.baseAmount <= 0)) return "Проверьте эквивалент каждой оплаты.";
+    if (part.exchangeRate !== undefined && (!Number.isFinite(part.exchangeRate) || part.exchangeRate <= 0)) return "Проверьте курс каждой оплаты.";
+  }
+  const paid = parts.reduce((sum, part) => sum + (part.baseAmount ?? part.amount), 0);
+  if (Math.abs(paid - total) > 0.005) return "Сумма оплат должна совпадать с общей суммой операции.";
+}
 
 const REQUIRED_FIELDS: Record<PendingOperation["operationType"], Array<keyof PendingOperationFields>> = {
   expense: ["amount", "currency", "accountId", "operationDate"],
@@ -34,9 +55,7 @@ export function validatePendingOperation(operation: PendingOperation) {
 
   if (hasPaymentParts) {
     const parts = fields.paymentParts ?? [];
-    const resolved = parts.every(part => Boolean(part.accountId) && Number.isFinite(part.amount) && part.amount > 0 && (!part.currency || !fields.currency || part.currency === fields.currency));
-    const allocated = parts.reduce((sum, part) => sum + part.amount, 0);
-    if (!resolved || fields.amount === undefined || Math.abs(allocated - fields.amount) > 0.005) missingFields.push("paymentParts");
+    if (paymentPartsError(parts.map(part => ({ ...part, currency: part.currency ?? fields.currency })), fields.amount ?? NaN, { currency: fields.currency })) missingFields.push("paymentParts");
   }
 
   return {

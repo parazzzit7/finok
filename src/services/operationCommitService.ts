@@ -1,6 +1,7 @@
 import { OperationPart } from "../lib/types";
 import { OperationCommitActions, PendingOperation } from "../types/operations";
 import { createRepository, hasCommittedOperation, markOperationCommitted } from "../repositories/operationsRepository";
+import { validatePendingOperation } from "./operationValidator";
 
 export type CommitResult =
   | { ok: true; message: string; operation: PendingOperation }
@@ -12,6 +13,9 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
   }
   if (operation.status !== "awaiting_confirmation") {
     return { ok: false, message: "Операция ещё не заполнена полностью.", operation };
+  }
+  if (operation.operationType === "expense" && validatePendingOperation(operation).status !== "awaiting_confirmation") {
+    return { ok: false, message: "Проверьте сумму и распределение оплаты.", operation };
   }
 
   const repository = createRepository(actions);
@@ -62,7 +66,7 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
         return { ok: false, message: "Не хватает данных для сохранения операции.", operation };
       }
 
-      repository.addTransaction({
+      const saved = repository.addTransaction({
         type: operation.operationType === "income" ? "income" : operation.operationType === "reimbursement"?"reimbursement":operation.operationType === "transfer" ? "transfer" : "expense",
         amount: fields.amount,
         baseAmount: fields.amount,
@@ -79,6 +83,7 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
         comment: fields.comment,
         parts: buildMoneyParts(operation)
       });
+      if (typeof saved !== "string" && !saved.ok) return { ok: false, message: saved.error ?? "Не удалось сохранить операцию.", operation };
     }
 
     markOperationCommitted(operation);

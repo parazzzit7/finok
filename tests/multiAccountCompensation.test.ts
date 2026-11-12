@@ -7,6 +7,7 @@ import { accountBalanceFromLedger, buildLedgerEntries } from "../src/lib/ledger"
 import { expenseCompensationSummary } from "../src/lib/money";
 import { FinanceState, Transaction } from "../src/lib/types";
 import { ChatContext } from "../src/types/operations";
+import { paymentPartsError } from "../src/services/operationValidator";
 
 const accounts = [
   { id: "alpha", name: "Кредитка Альфа", type: "credit" as const, currency: "RUB", initialBalance: 0, icon: "💳" },
@@ -64,4 +65,52 @@ test("compensation summary always keeps the original gross amount", () => {
   const expense: Transaction = { id: "expense", type: "expense", amount: 1600, baseAmount: 1600, accountId: "alpha", date: "2026-09-03" };
   const reimbursements: Transaction[] = [300, 500].map((baseAmount, index) => ({ id: `refund-${index}`, type: "reimbursement", amount: baseAmount, baseAmount, accountId: "cash", linkedExpenseId: "expense", date: "2026-09-03" }));
   assert.deepEqual(expenseCompensationSummary(expense, [expense, ...reimbursements]), { gross: 1600, compensated: 800, net: 800, isFullyCompensated: false });
+});
+
+test("payment validation rejects invalid accounts, currencies and amounts before any movement", () => {
+  const valid = [{ accountId: "alpha", currency: "RUB", amount: 500 }, { accountId: "cash", currency: "RUB", amount: 300 }];
+  assert.equal(paymentPartsError(valid, 800, { accounts }), undefined);
+  for (const patch of [{ accountId: "missing" }, { currency: "USD" }, { amount: 0 }, { amount: -300 }, { amount: NaN }, { amount: Infinity }, { baseAmount: NaN }, { exchangeRate: 0 }, { direction: "in" as const }]) {
+    assert.ok(paymentPartsError([valid[0], { ...valid[1], ...patch }], 800, { accounts }), JSON.stringify(patch));
+  }
+  assert.ok(paymentPartsError(valid, 800, { accounts: accounts.map(account => account.id === "cash" ? { ...account, archived: true } : account) }));
+  assert.ok(paymentPartsError(valid, 900, { accounts }));
+  assert.ok(paymentPartsError(valid, NaN, { accounts }));
+  assert.ok(paymentPartsError([], 800, { accounts }));
+});
+
+test("confirmation revalidates stale split and preserves retry after storage rejection", () => {
+  const pending = mergePendingOperation(null, parseChatOperationMessage("Ростикс 500 ₽ с Альфы 300 ₽ наличными", null, context));
+  const stale = { ...pending, fields: { ...pending.fields, amount: 900 } };
+  let calls = 0;
+  const reject = { addTransaction: () => { calls++; return { ok: false, error: "Счёт архивирован" }; }, addInvestmentAsset: () => "unused" };
+  assert.equal(commitPendingOperation(stale, reject).ok, false);
+  assert.equal(calls, 0);
+  assert.equal(commitPendingOperation(pending, reject).ok, false);
+  assert.equal(calls, 1);
+  const created: Array<Omit<Transaction, "id">> = [];
+  const save = { ...reject, addTransaction: (tx: Omit<Transaction, "id">) => { created.push(tx); return "saved"; } };
+  assert.equal(commitPendingOperation(pending, save).ok, true);
+  assert.equal(commitPendingOperation(pending, save).ok, true);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].parts?.length, 2);
+});
+
+test("three payments and category allocations preserve one expense and its independent compensation", () => {
+  const expense: Transaction = { id: "three", type: "expense", amount: 800, baseAmount: 800, accountId: "alpha", date: "2026-11-11", parts: [
+    { id: "a", accountId: "alpha", amount: 400, baseAmount: 400, currency: "RUB", direction: "out", exchangeRate: 1 },
+    { id: "b", accountId: "cash", amount: 300, baseAmount: 300, currency: "RUB", direction: "out", exchangeRate: 1 },
+    { id: "c", accountId: "tg", amount: 1, baseAmount: 100, currency: "USD", direction: "out", exchangeRate: 100 }
+  ] };
+  assert.equal(paymentPartsError(expense.parts!, expense.baseAmount!, { accounts }), undefined);
+  const state: FinanceState = { accounts, categories: [], transactions: [expense], budgets: [], forecasts: [], products: [], portfolio: [], goals: [], hiddenDashboardWidgets: [], showArchivedData: true, baseCurrency: "RUB", exchangeRates: [], reserveAccountIds: [] };
+  const baseline = buildLedgerEntries(state);
+  const allocated = { ...expense, allocations: [{ id: "food", categoryId: "food", amount: 500, baseAmount: 500, currency: "RUB", exchangeRate: 1 }, { id: "home", categoryId: "home", amount: 300, baseAmount: 300, currency: "RUB", exchangeRate: 1 }] };
+  assert.deepEqual(buildLedgerEntries({ ...state, transactions: [allocated] }), baseline);
+  assert.equal(accountBalanceFromLedger(0, "alpha", baseline), -400);
+  assert.equal(accountBalanceFromLedger(0, "cash", baseline), -300);
+  assert.equal(accountBalanceFromLedger(100, "tg", baseline), 99);
+  const legacy: Transaction = { id: "legacy", type: "reimbursement", accountId: "tg", amount: 1, baseAmount: 100, linkedExpenseId: expense.id, date: expense.date };
+  assert.equal(accountBalanceFromLedger(100, "tg", buildLedgerEntries({ ...state, transactions: [allocated, legacy] })), 100);
+  assert.deepEqual(expenseCompensationSummary(allocated, [allocated, legacy]), { gross: 800, compensated: 100, net: 700, isFullyCompensated: false });
 });

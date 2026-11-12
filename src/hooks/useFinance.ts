@@ -30,6 +30,7 @@ import {applyCategorizationRuleToNewTransaction,applyCategorizationRuleToTransac
 import { accountTransactionIds, deactivateLinkedTransactions, productTransactionIds, restoreLinkedTransactions } from "@/lib/productLifecycle";
 import { isCreditCardCashWithdrawal, validateCreditCardOperation } from "@/lib/creditMath";
 import { isValidCategoryParent, normalizeCategoryHierarchy } from "@/lib/categoryHierarchy";
+import { paymentPartsError } from "@/services/operationValidator";
 import {todayDateOnly} from "@/lib/dateOnly";
 import {finokApiUrl} from "@/lib/apiUrl";
 
@@ -233,6 +234,8 @@ export function useFinance() {
   const accountBalanceAt=(accountId:string,date:string)=>{const account=state.accounts.find(item=>item.id===accountId);return account?accountBalanceFromLedger(account.initialBalance,accountId,ledgerEntries,date):0};
 
   const addTransaction = (tx: Omit<Transaction, "id">) => {
+    const paymentError=tx.type==="expense"&&tx.parts?.length?paymentPartsError(tx.parts,tx.baseAmount??tx.amount,{accounts:currentState.current.accounts}):undefined;
+    if(paymentError)return {ok:false as const,error:paymentError};
     const id = crypto.randomUUID();
     const validation=validateCreditCardOperation(currentState.current.accounts,currentState.current.transactions,{...tx,id});
     if(!validation.ok)return {ok:false as const,error:validation.error};
@@ -288,6 +291,8 @@ export function useFinance() {
   const refundTransaction=(id:string,date:string,reason:string)=>setState(s=>{const previous=s.transactions.find(item=>item.id===id);if(!previous||previous.type!=="expense"||previous.recordStatus==="cancelled"||previous.recordStatus==="refunded")return s;const refund={id:crypto.randomUUID(),refundedAt:new Date().toISOString(),effectiveDate:date,amount:previous.amount,reason:reason.trim()||"Возврат покупки"};const next={...previous,recordStatus:"refunded" as const,refund};return addAudit({...s,transactions:s.transactions.map(item=>item.id===id?next:item)},"transaction",id,"refund",previous,next,`Оформлен возврат: ${reason.trim()||"покупка возвращена"}`)});
 
   const updateTransaction = (id: string, tx: Omit<Transaction, "id" | "revisions">) => {
+    const paymentError=tx.type==="expense"&&tx.parts?.length?paymentPartsError(tx.parts,tx.baseAmount??tx.amount,{accounts:currentState.current.accounts}):undefined;
+    if(paymentError)return {ok:false as const,error:paymentError};
     const validation=validateCreditCardOperation(currentState.current.accounts,currentState.current.transactions.filter(item=>item.id!==id),{...tx,id});
     if(!validation.ok)return {ok:false as const,error:validation.error};
     setState(s => {
