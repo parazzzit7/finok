@@ -159,7 +159,10 @@ test("Кэш уточняет кредитный сценарий, сохран�
   await details.getByRole("button",{name:"Готово",exact:true}).click();
   await expect(details).toBeHidden();
   await expect(detailsButton).toBeFocused();
-  await expect(page.locator("body")).not.toHaveAttribute("data-scroll-locked");
+  // The assistant remains an open parent overlay; only its child sheet closed.
+  await expect(page.locator("[data-scroll-lock-overlay]")).toHaveCount(1);
+  await expect(page.locator("body")).toHaveAttribute("data-scroll-locked","true");
+  await expect(detailsButton).toBeEnabled();
   await expect.poll(()=>chatMessages.evaluate((node,before)=>Math.abs(node.scrollTop-before),chatScrollBeforeDetails)).toBeLessThanOrEqual(2);
 
   await card.getByRole("button",{name:"Сравнить",exact:true}).click();
@@ -254,7 +257,7 @@ test("Кэш уточняет кредитный сценарий, сохран�
   await expect(accountForm.getByLabel("Срок, мес.",{exact:true})).toHaveValue("36");
   await expect(accountForm.getByLabel("Ставка, %",{exact:true})).toHaveValue("24");
   await expect(accountForm.getByRole("combobox",{name:"Тип платежа",exact:true})).toHaveValue("annuity");
-  await expect(accountForm.getByLabel("Дата начала",{exact:true})).not.toHaveValue("");
+  await expect(accountForm.getByRole("button",{name:"Дата начала",exact:true})).toContainText(/\d+ .+ \d{4}/);
   await expect(accountForm).toContainText("Комиссия в сценарии принята равной нулю и не создаётся отдельной операцией автоматически");
   await expect(page.locator("body")).toHaveCSS("position","fixed");
   expect(realFinancialData(await persistedState(page))).toEqual(expectedRealDataAfterBalanceUpdate);

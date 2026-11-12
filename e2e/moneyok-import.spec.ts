@@ -42,8 +42,11 @@ test("Money OK автоматически использует специаль�
   const ozon=state.accounts.find(account=>account.name==="Озон Рассрочка")!;
   expect(storeBalances.get(ozon.id)).toBe(3623);
   expect(normalizedMoney(rendered.get(ozon.id)?.text??"")).toBe(normalizedMoney(formatMoney(3623,"RUB")));
-  await page.getByRole("button",{name:"Вклады",exact:true}).click();
-  await expect(page.getByText("Сбер Вклад",{exact:true})).toBeVisible();
+  const deposit=state.accounts.find(account=>account.name==="Сбер Вклад")!;
+  expect(canonicalAccountType(deposit.type)).toBe("deposit");
+  expect(deposit.initialBalance).toBe(0);
+  // A snapshot account is preserved even without fabricated product terms.
+  expect(normalizedMoney(rendered.get(deposit.id)?.text??"")).toBe(normalizedMoney(formatMoney(0,"RUB")));
 
   await page.getByRole("button",{name:"Настройки",exact:true}).click({force:true});
   await page.getByRole("button",{name:/Мои данные/}).click();

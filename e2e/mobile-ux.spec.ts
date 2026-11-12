@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import {readFinokDeviceState} from "./finokDeviceState";
+
 type PrimarySection="Сегодня"|"Операции"|"План"|"Деньги"|"Настройки";
 
 async function ready(page:Page){
@@ -7,6 +9,7 @@ async function ready(page:Page){
   const onboarding=page.getByRole("heading",{name:"Начните со своих денег"});
   if(await onboarding.isVisible().catch(()=>false))await page.getByRole("button",{name:/Посмотреть демо/}).click();
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
+  await expect.poll(async()=>(await readFinokDeviceState(page))?.dataMode).toBe("demo");
 }
 
 async function section(page:Page,name:PrimarySection){
@@ -21,17 +24,17 @@ async function openSettings(page:Page){
 }
 
 async function quickOperation(page:Page,type:"Добавить расход"|"Добавить доход"|"Перевод"){
+  await section(page,"Операции");
   await page.locator(".quick-add-accessory").click();
-  await expect(page.getByRole("heading",{name:"Добавить операцию"})).toBeVisible();
-  await page.getByRole("button",{name:type,exact:true}).click();
+  await page.locator(".operation-type-segment").getByRole("button",{name:type==="Добавить расход"?"Расход":type==="Добавить доход"?"Доход":"Перевод",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();
 }
 
 async function createOperation(page:Page,type:"Добавить расход"|"Добавить доход"|"Перевод",amount:string){
   await quickOperation(page,type);
-  await page.locator(".amount-first input").fill(amount);
-  if(type!=="Перевод")await page.locator('label:has-text("Категория") select').first().selectOption(type==="Добавить доход"?"salary":"food");
-  await page.getByRole("button",{name:"Сохранить операцию"}).click();
+  await page.locator(".operation-amount input").fill(amount);
+  if(type!=="Перевод")await page.locator(".quick-categories").getByRole("button",{name:type==="Добавить доход"?/Зарплата/:/Еда/}).click();
+  await page.locator(".operation-save").click();
   await expect(page.getByRole("heading",{name:"Новая операция"})).toBeHidden();
 }
 
@@ -108,12 +111,14 @@ test.describe("daily mobile flows",()=>{
   });
 
   test("открывает и закрывает одноручный bottom sheet жестом",async({page})=>{
+    await section(page,"Операции");
     await page.locator(".quick-add-accessory").click();
     const sheet=page.locator(".bottom-sheet");await expect(sheet).toBeVisible();
     const handle=page.locator(".bottom-sheet-handle");
-    await handle.dispatchEvent("pointerdown",{pointerId:1,clientY:100});await handle.dispatchEvent("pointermove",{pointerId:1,clientY:142});await handle.dispatchEvent("pointerup",{pointerId:1,clientY:142});
-    await expect(sheet).toBeVisible();
-    await handle.dispatchEvent("pointerdown",{pointerId:2,clientY:100});await handle.dispatchEvent("pointermove",{pointerId:2,clientY:230});await handle.dispatchEvent("pointerup",{pointerId:2,clientY:230});
+    const drag=async(distance:number)=>{const box=(await handle.boundingBox())!;const x=box.x+box.width/2,y=box.y+box.height/2;await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+distance,{steps:6});await page.mouse.up()};
+    await drag(42);await expect(sheet).toBeVisible();
+    await expect.poll(()=>sheet.evaluate(node=>node.style.getPropertyValue("--sheet-drag"))).toBe("");
+    await drag(130);
     await expect(sheet).toBeHidden();
   });
 
@@ -138,8 +143,8 @@ test.describe("daily mobile flows",()=>{
 
   test("не создаёт дубль при двойном нажатии",async({page})=>{
     await quickOperation(page,"Добавить расход");
-    await page.locator(".amount-first input").fill("777");await page.locator('label:has-text("Категория") select').first().selectOption("food");
-    await page.getByRole("button",{name:"Сохранить операцию"}).dblclick();await section(page,"Операции");
+    await page.locator(".operation-amount input").fill("777");await page.locator(".quick-categories").getByRole("button",{name:/Еда/}).click();
+    await page.locator(".operation-save").dblclick();await section(page,"Операции");
     await expect(page.locator(".transaction").filter({hasText:"777"})).toHaveCount(1);
   });
 
@@ -150,7 +155,7 @@ test.describe("daily mobile flows",()=>{
   });
 
   test("защищает несохранённую форму",async({page})=>{
-    await quickOperation(page,"Добавить расход");await page.locator(".amount-first input").fill("123");
+    await quickOperation(page,"Добавить расход");await page.locator(".operation-amount input").fill("123");
     await page.getByRole("button",{name:"Закрыть форму"}).click();
     await expect(page.getByRole("heading",{name:"Сохранить как черновик?"})).toBeVisible();
     await page.getByRole("button",{name:"Продолжить редактирование"}).click();
@@ -186,8 +191,11 @@ test.describe("daily mobile flows",()=>{
   });
 
   test("создаёт прогноз и подтверждает ожидаемое событие",async({page})=>{
-    await openForecast(page);await page.getByRole("button",{name:/Создать/}).first().click();await page.getByLabel(/Сумма/).fill("1200");await page.getByRole("button",{name:"Сохранить прогноз"}).click();
-    await page.locator(".plan-tabs").getByRole("button",{name:"Ближайшее"}).click();const confirm=page.getByRole("button",{name:"Подтвердить"}).first();await expect(confirm).toBeVisible();await confirm.click();await expect(page.getByText("Подтверждено").first()).toBeVisible();
+    await openForecast(page);await page.getByRole("button",{name:/Создать/}).first().click();await page.getByLabel(/Сумма/).fill("1200");
+    await page.getByRole("button",{name:/Показать дополнительные/}).click();await page.getByLabel("Комментарий").fill("E2E подтверждение прогноза");await page.getByRole("button",{name:"Сохранить прогноз"}).click();
+    const event=page.locator(".forecast-event").filter({hasText:"E2E подтверждение прогноза"});await event.getByRole("button",{name:/Подтвердить/}).click();
+    await expect.poll(async()=>{const state=(await readFinokDeviceState(page))!;const forecast=state.forecasts.find(f=>f.comment==="E2E подтверждение прогноза");const action=forecast?.occurrenceActions?.find(a=>a.action==="completed");return state.transactions.filter(t=>t.id===action?.transactionId&&t.amount===1200).length}).toBe(1);
+    await expect(event.getByRole("button",{name:/Подтвердить/})).toHaveCount(0);
   });
 
   test("показывает и редактирует подписку прямо в Плане",async({page})=>{
@@ -228,13 +236,13 @@ test.describe("daily mobile flows",()=>{
 });
 
 test("уважает reduced motion",async({page},testInfo)=>{
-  test.skip(testInfo.project.name!=="iphone-393","Каноническая мобильная проверка");await page.emulateMedia({reducedMotion:"reduce"});await ready(page);await page.locator(".quick-add-accessory").click();
+  test.skip(testInfo.project.name!=="iphone-393","Каноническая мобильная проверка");await page.emulateMedia({reducedMotion:"reduce"});await ready(page);await section(page,"Операции");await page.locator(".quick-add-accessory").click();
   const duration=await page.locator(".bottom-sheet").evaluate(element=>Number.parseFloat(getComputedStyle(element).transitionDuration));expect(duration).toBeLessThanOrEqual(.001);
 });
 
 test("снимает новую IA и ключевые формы",async({page},testInfo)=>{
   test.skip(testInfo.project.name!=="iphone-393","Один канонический набор");await ready(page);const shot=async(name:string)=>{await page.evaluate(()=>{window.scrollTo(0,0);document.querySelector<HTMLElement>(".content")?.scrollTo(0,0)});await page.screenshot({path:`artifacts/mobile-ux/after/${name}.png`,fullPage:false})};
-  await shot("today-393");await section(page,"Операции");await shot("operations-393");await page.locator(".quick-add-accessory").click();await shot("quick-add-393");await page.getByRole("button",{name:"Добавить расход",exact:true}).click();await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();await shot("transaction-form-393");await page.getByRole("button",{name:"Закрыть форму"}).click();
+  await shot("today-393");await section(page,"Операции");await shot("operations-393");await page.locator(".quick-add-accessory").click();await shot("quick-add-393");await expect(page.getByRole("heading",{name:"Новая операция"})).toBeVisible();await shot("transaction-form-393");await page.getByRole("button",{name:"Закрыть форму"}).click();
   await section(page,"План");await shot("plan-393");await page.locator(".plan-tabs").getByRole("button",{name:"Подписки"}).click();await shot("subscriptions-393");await page.locator(".plan-tabs").getByRole("button",{name:"Прогноз"}).click();await shot("forecast-393");
   await section(page,"Деньги");await shot("money-accounts-393");await page.locator(".money-tabs").getByRole("button",{name:"Долги"}).click();await shot("money-debts-393");await page.locator(".money-tabs").getByRole("button",{name:"Инвестиции"}).click();await shot("investments-393");
   await openSettings(page);await shot("more-393");await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();await shot("assistant-393");await page.getByRole("button",{name:/Назад/}).first().click();await page.getByRole("button",{name:/^Мои данные/}).click();await shot("data-393");
