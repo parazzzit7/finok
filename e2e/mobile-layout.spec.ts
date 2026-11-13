@@ -431,11 +431,27 @@ test("чат изолирует header и подтверждает удален�
 
 test("desktop 1280 и 1440 сохраняют layout без переполнения",async({page},testInfo)=>{
   test.skip(!testInfo.project.name.startsWith("desktop-"),"Desktop regression");
-  await expect(page.locator(".desktop-nav")).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);
+  const expectDesktopWidth = async () => {
+    await expectNoPageOverflow(page);
+    const layout = await page.locator(".app-shell").evaluate(root => ({
+      availableWidth: document.documentElement.clientWidth,
+      left: root.getBoundingClientRect().left,
+      right: root.getBoundingClientRect().right,
+      scrollWidth: root.scrollWidth,
+      clientWidth: root.clientWidth
+    }));
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(layout.availableWidth);
+    expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+  };
+  await expect(page.locator(".desktop-nav")).toBeVisible();
+  await expectDesktopWidth();
   await page.locator(".desktop-nav").getByRole("button",{name:"Деньги",exact:true}).click();await page.locator(".money-tabs").getByRole("button",{name:"Вклады",exact:true}).click();
   const opener=page.locator(".panel").filter({has:page.getByRole("heading",{name:"Вклады",exact:true})}).last().getByRole("button",{name:"Создать",exact:true});
   await opener.click();
-  await expect(page.locator(".product-sheet")).toBeVisible();expect((await page.locator(".product-sheet").boundingBox())?.width).toBeLessThanOrEqual(620);expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);
+  await expect(page.locator(".product-sheet")).toBeVisible();
+  expect((await page.locator(".product-sheet").boundingBox())?.width).toBeLessThanOrEqual(620);
+  await expectDesktopWidth();
   await page.keyboard.press("Escape");await expect(page.locator(".product-sheet")).toBeHidden();await expect(opener).toBeFocused();
 });
 
