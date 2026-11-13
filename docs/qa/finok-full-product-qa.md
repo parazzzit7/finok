@@ -1,5 +1,7 @@
 # FinOK — full product QA / stress-test
 
+> Исторический QA-отчёт. Его отдельные статусы receipt/orientation и прежние тестовые числа не являются текущим baseline. Актуальные проверки 11–13 ноября 2026, инварианты, полный E2E, iOS и npm audit: [протокол preflight PR №5](telegram-preflight-verification.md). Stage 01 не начат.
+
 Дата: 2026-08-31
 Режим: исследовательский QA без изменений кода, конфигурации, Git или деплоя.
 
