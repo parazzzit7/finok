@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { normalizeParsedReceipt, RECEIPT_SCHEMA } from "@/lib/receiptDraft";
+import { isSupportedReceiptImage } from "@/lib/receiptValidation";
 
 export const runtime = "nodejs";
 
@@ -49,7 +50,9 @@ export async function POST(request: Request) {
     const context = parseContext(contextRaw);
     const mime = image.type || "image/jpeg";
     if (!ACCEPTED_MIME_TYPES.has(mime)) return NextResponse.json({ ok: false, error: "Поддерживаются JPEG, PNG, WEBP и GIF. HEIC будет преобразован на устройстве, если это возможно." }, { status: 400 });
-    const dataUrl = `data:${mime};base64,${Buffer.from(await image.arrayBuffer()).toString("base64")}`;
+    const imageBytes = new Uint8Array(await image.arrayBuffer());
+    if (!isSupportedReceiptImage(mime, imageBytes)) return NextResponse.json({ ok: false, error: "Файл не похож на поддерживаемое изображение чека" }, { status: 400 });
+    const dataUrl = `data:${mime};base64,${Buffer.from(imageBytes).toString("base64")}`;
     const economyModel = process.env.OPENAI_ECONOMY_MODEL || process.env.OPENAI_CHAT_MODEL || "gpt-5.6-luna";
     const premiumModel = process.env.OPENAI_PREMIUM_MODEL || "gpt-5.6-sol";
     const models = [...new Set([context.tier === "premium" ? premiumModel : economyModel, economyModel, process.env.OPENAI_FALLBACK_MODEL || "gpt-4o-mini"])];

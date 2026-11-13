@@ -3,7 +3,7 @@
 import { FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, Download, Trash2, WalletCards, SlidersHorizontal, SendHorizontal, Cloud, CloudOff, ArrowLeftRight, CalendarClock, ArrowLeft, ChevronRight, Mic, Square, LoaderCircle, Camera, Paperclip, Search, X, House, List, ListChecks, MoreHorizontal, Settings, Bell } from "lucide-react";
 import { useFinance } from "@/hooks/useFinance";
-import { applyEventAccounting, formatCompactMoney, formatMoney, investmentPurchaseDebit, investmentSaleCredit, isActiveAnalyticsTransaction, isEffectiveOperation, isPlannedOperation, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
+import { applyEventAccounting, expenseCompensationSummary, formatCompactMoney, formatMoney, investmentPurchaseDebit, investmentSaleCredit, isActiveAnalyticsTransaction, isEffectiveOperation, isPlannedOperation, netExpenseTransactions, transactionBaseAmount, transactionScopedBaseAmount } from "@/lib/money";
 import { TransactionForm } from "@/components/TransactionForm";
 import { TransactionEditor } from "@/components/TransactionEditor";
 import { Analytics } from "@/components/Analytics";
@@ -39,7 +39,7 @@ import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { forecastAmountInCurrency, forecastCurrency } from "@/lib/forecastCurrency";
 import { Account, AccountReconciliation, AuditEvent, CategorizationRule, Category, CategoryLearningRule, ChatMessage, DashboardWidgetId, FinancialProduct, FinancialProductType, FinancialScenario, Forecast, InterestFrequency, InvestmentAsset, PortfolioAssetType, ScenarioInput, Transaction, TransactionType } from "@/lib/types";
 import { PendingOperation, PendingOperationFields } from "@/types/operations";
-import { parseChatOperationMessage } from "@/services/chatOperationParser";
+import { parseChatOperationBatchMessage, parseChatOperationMessage } from "@/services/chatOperationParser";
 import { CategoryMatcher } from "@/services/categoryMatcher";
 import { draftFromPendingOperation, mergePendingOperation } from "@/services/pendingOperationService";
 import { MISSING_FIELD_LABELS } from "@/services/operationValidator";
@@ -67,6 +67,8 @@ import { OperationDrafts } from "@/components/OperationDrafts";
 import {ChangeDigest} from "@/components/ChangeDigest";
 import {generateChangeDigest,unreadActiveChangeDigest} from "@/lib/changeDigest";
 import {forecastMonthlyAmount,forecastOccurrences} from "@/lib/forecastOccurrences";
+import {forecastCashFlows} from "@/lib/forecastProjection";
+import {compactText} from "@/lib/compactText";
 import {buildScenarioBaseline,createFinancialScenario,parseFinancialScenarioMessage,recalculateFinancialScenario} from "@/lib/financialScenarios";
 import {FinancialScenarioCard} from "@/components/FinancialScenarioCard";
 import { ChatTimeline } from "@/components/ChatTimeline";
@@ -856,7 +858,7 @@ function AccountDetail({account,balance,transactions,reconciliations,auditEvents
     {card&&<section className="panel account-terms-card"><div className="panel-title"><div><h2>Условия</h2><small>Текущая версия на {formatDate(today)}</small></div></div><div className="asset-detail-metrics"><div><span>Кредитный лимит</span><b>{card.creditLimit?formatMoney(card.creditLimit,account.currency):"Не настроен"}</b></div><div><span>Доступно</span><b>{card.creditLimit===0?"Не настроен":formatMoney(card.availableCredit,account.currency)}</b></div><div><span>Ставка</span><b>{terms.creditCard?.annualRate===undefined?"Не задана":`${terms.creditCard.annualRate}%`}</b></div><div><span>Мин. платёж</span><b>{card.minimumPayment?`${formatMoney(card.minimumPayment,account.currency)}${card.nextPaymentDate?` до ${formatDate(card.nextPaymentDate)}`:""}`:"Не настроен"}</b></div><div><span>Льготный период</span><b>{grace?`до ${formatDate(grace.endDate)} · ${grace.daysRemaining} дн.`:"Не настроен"}</b></div>{withdrawal?.map(({rule,usage},index)=><div key={index}><span>Лимит наличных</span><b>{formatMoney(usage.remaining,account.currency)} из {formatMoney(rule.limitAmount,account.currency)}</b></div>)}</div></section>}
     <div className="account-daily-actions"><button onClick={()=>onQuickTransaction("income")}>＋ Доход</button><button onClick={()=>onQuickTransaction("expense")}>− Расход</button><button onClick={()=>onQuickTransaction("transfer")}>⇄ Перевод</button></div>
     <section className="panel account-action-list"><button onClick={onEdit}><span><b>Редактировать данные и условия</b><small>Название, тип, валюта, иконка и действующие условия</small></span><ChevronRight size={18}/></button><button onClick={onReconcile}><span><b>Сверить баланс</b><small>Сравнить расчётный остаток с фактическим</small></span><ChevronRight size={18}/></button></section>
-    {recentOperationsLimit>0&&<section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>{recentOperationsLimit===1?"Одно последнее движение":`Последние ${recentOperationsLimit} движений`}</small></div></div><div className="account-recent-transactions">{recent.map(transaction=><button type="button" key={transaction.id} onClick={()=>onOpenTransaction(transaction.id)}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><span><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}{transaction.recordStatus==="archived"?" · В архиве":""}</small></span><b className={transaction.type==="reimbursement"?"income":transaction.type}>{transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"}{formatMoney(transactionScopedBaseAmount(transaction,account.id),account.currency)}</b></button>)}{!recent.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section>}
+    {recentOperationsLimit>0&&<section className="panel"><div className="panel-title"><div><h2>Последние операции</h2><small>{recentOperationsLimit===1?"Одно последнее движение":`Последние ${recentOperationsLimit} движений`}</small></div></div><div className="account-recent-transactions">{recent.map(transaction=>{const part=transaction.parts?.find(item=>item.accountId===account.id),amount=part?.amount??transactionScopedBaseAmount(transaction,account.id),sign=part?.direction===undefined?(transaction.type==="income"||transaction.type==="reimbursement"?"+":"−"):(part.direction==="in"?"+":"−");return <button type="button" key={transaction.id} onClick={()=>onOpenTransaction(transaction.id)}><span>{transaction.type==="income"?"💰":transaction.type==="reimbursement"?"↩️":transaction.type==="transfer"?"⇄":"🧾"}</span><span><strong>{transaction.title||transaction.comment||transactionTypeLabel(transaction.type)}</strong><small>{formatDate(transaction.date)}{transaction.recordStatus==="archived"?" · В архиве":""}</small></span><b className={sign==="+"?"income":"expense"}>{sign}{formatMoney(amount,part?.currency??account.currency)}</b></button>})}{!recent.length&&<div className="empty">Операций по счёту пока нет.</div>}</div></section>}
     <CombinedAccountHistory account={account} auditEvents={auditEvents}/>
     <ReconciliationHistory account={account} reconciliations={reconciliations}/>
     <div className="account-danger-action"><span><b>Удаление счёта</b><small>Доступно только если нет связанных данных</small></span><button className="danger" onClick={onDelete}>Удалить</button></div>
@@ -891,12 +893,9 @@ function Forecasts({ finance, onAdd, fixedTab,fullEventsOpen,onFullEventsChange 
     () => forecastOccurrences(finance.state.forecasts, today, horizon, {applyOccurrenceActions:true}).sort((a, b) => a.date.localeCompare(b.date)),
     [finance.state.forecasts, today, horizon]
   );
-  const forecastIncome = occurrences
-    .filter(item => item.forecast.type === "income")
-    .reduce((sum, item) => {const account=finance.state.accounts.find(account=>account.id===item.forecast.accountId);return sum+(forecastAmountInCurrency(item.forecast,finance.state.baseCurrency,item.date,finance.state.exchangeRates,account,finance.state.baseCurrency)??0)}, 0);
-  const forecastExpense = occurrences
-    .filter(item => item.forecast.type === "expense")
-    .reduce((sum, item) => {const account=finance.state.accounts.find(account=>account.id===item.forecast.accountId);return sum+(forecastAmountInCurrency(item.forecast,finance.state.baseCurrency,item.date,finance.state.exchangeRates,account,finance.state.baseCurrency)??0)}, 0);
+  const cashFlows = useMemo(() => forecastCashFlows({forecasts:finance.state.forecasts,transactions:finance.state.transactions,accounts:finance.state.accounts.filter(account=>!account.archived),from:addDays(today,1),to:horizon,baseCurrency:finance.state.baseCurrency,rates:finance.state.exchangeRates}), [finance.state.accounts, finance.state.baseCurrency, finance.state.exchangeRates, finance.state.forecasts, finance.state.transactions, horizon, today]);
+  const forecastIncome = cashFlows.filter(item => item.type === "income").reduce((sum, item) => sum + item.baseAmount, 0);
+  const forecastExpense = cashFlows.filter(item => item.type === "expense").reduce((sum, item) => sum + item.baseAmount, 0);
   const currentForecastBalance=finance.state.accounts.filter(account=>!account.archived).reduce((sum,account)=>sum+(convertCurrency(finance.balances[account.id]??0,account.currency,finance.state.baseCurrency,today,finance.state.exchangeRates)??0),0);
   const endingForecastBalance=currentForecastBalance+forecastIncome-forecastExpense;
   const subscriptions=finance.state.forecasts.filter(item=>item.isSubscription&&item.type==="expense");
@@ -935,7 +934,7 @@ function Forecasts({ finance, onAdd, fixedTab,fullEventsOpen,onFullEventsChange 
         </article>
       </div>
 
-      <ForecastBalanceChart accounts={finance.state.accounts.filter(account => !account.archived)} balances={finance.balances} forecasts={occurrences} days={forecastDays} rates={finance.state.exchangeRates} baseCurrency={finance.state.baseCurrency} />
+      <ForecastBalanceChart accounts={finance.state.accounts.filter(account => !account.archived)} balances={finance.balances} forecasts={occurrences} transactions={finance.state.transactions} days={forecastDays} rates={finance.state.exchangeRates} baseCurrency={finance.state.baseCurrency} />
 
       <section className="panel forecast-events-panel">
           <div className="panel-title"><div><h2>Плановые события</h2><small>{forecastDays} дн.</small></div><button className="small-button" onClick={()=>setShowAllEvents(true)}>Показать все</button></div>
@@ -1667,6 +1666,8 @@ function Chat({ finance,initialAction,initialRuleDraft,onRuleDraftConsumed,onCre
     setPendingDraftSource("cash_chat");const context = chatContext();
     const localParsed = parseChatOperationMessage(text, pendingOperation, context);
     if(localParsed.action==="confirm_operation"||localParsed.action==="cancel_operation")return handleParsedOperation(localParsed,userMessage);
+    const localBatch = !pendingOperation ? parseChatOperationBatchMessage(text, context) : [localParsed];
+    if(localBatch.length>1){const batch=localBatch.map(result=>({operation:mergePendingOperation(null,result),confidence:result.confidence}));setMessage("");setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Локально распознано операций: ${batch.length}. Проверьте поля и подтвердите пакет.`}]);return}
     const automaticRoute=chooseChatRoute(text,localParsed,pendingOperation);
     const route:ChatRoute=chatMode==="auto"?automaticRoute:chatMode;
     setMessage("");
@@ -1678,8 +1679,8 @@ function Chat({ finance,initialAction,initialRuleDraft,onRuleDraftConsumed,onCre
       if(parsedOperations.length>1){const batch=parsedOperations.map(result=>({operation:mergePendingOperation(null,result),confidence:result.confidence}));setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`ИИ распознал связанных операций: ${batch.length}. Проверьте поля ниже и подтвердите пакет.`}]);return}
       handleParsedOperation(parsedOperations[0]??localParsed,userMessage,route);
     } catch {
-      const clauses=splitChatOperations(text);
-      if(clauses.length>1){const batch=clauses.map(clause=>{const result=parseChatOperationMessage(clause,null,context);return{operation:mergePendingOperation(null,result),confidence:result.confidence}});setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Облачный ИИ недоступен — локально распознано операций: ${batch.length}. Проверьте поля.`}]);return}
+      const fallbackBatch=parseChatOperationBatchMessage(text,context);
+      if(fallbackBatch.length>1){const batch=fallbackBatch.map(result=>({operation:mergePendingOperation(null,result),confidence:result.confidence}));setPendingBatch(batch);setMessages(items=>[...items,userMessage,{id:crypto.randomUUID(),author:"system",status:"success",text:`Облачный ИИ недоступен — локально распознано операций: ${batch.length}. Проверьте поля.`}]);return}
       handleParsedOperation(localParsed,userMessage,"local");
     } finally {setIsUnderstanding(false)}
   }
@@ -1849,7 +1850,6 @@ function Chat({ finance,initialAction,initialRuleDraft,onRuleDraftConsumed,onCre
 function missingEntityForOperation(operation:PendingOperation):ChatEntityCommand|null{const fields=operation.fields;if(!fields.accountId&&fields.accountName)return{kind:"account",name:fields.accountName,currency:fields.currency??fields.paymentCurrency??"RUB",accountType:/налич/i.test(fields.accountName)?"cash":"debit_card"};if(!fields.categoryId&&fields.categoryName&&(operation.operationType==="income"||operation.operationType==="expense"))return{kind:"category",name:fields.categoryName,categoryType:operation.operationType};return null}
 function resolveRefundExpense(parsed:ReturnType<typeof parseChatOperationMessage>,transactions:Transaction[]){const amount=parsed.extractedFields.amount;const expense=transactions.filter(item=>item.type==="expense"&&item.recordStatus!=="cancelled"&&item.recordStatus!=="refunded").find(item=>!amount||Math.abs(item.amount-amount)<0.01);return expense?{...parsed,correctedFields:{...parsed.correctedFields,linkedExpenseId:expense.id,accountId:expense.accountId,categoryId:expense.categoryId}}:parsed}
 
-function splitChatOperations(text:string){return text.split(/\s*;\s*|\s*,\s*(?=(?:затем\s+)?(?:получ|потрат|куп|прод|перев|заплат|оплат|внес|снял))|\s+затем\s+|\s+потом\s+|\s+и после этого\s+/i).map(item=>item.trim()).filter(Boolean)}
 function resolveAiNames(result:ReturnType<typeof parseChatOperationMessage>,context:{accounts:Account[];categories:Category[];categoryLearning?:CategoryLearningRule[];currentDate:Date;defaultAccountId?:string;defaultCurrency?:string}){const normalized=(value?:string)=>value?.trim().toLocaleLowerCase("ru-RU");const fallbackAccount=context.accounts.find(item=>item.id===context.defaultAccountId&&!item.archived);const fields={...result.extractedFields,operationDate:result.extractedFields.operationDate??`${context.currentDate.getFullYear()}-${String(context.currentDate.getMonth()+1).padStart(2,"0")}-${String(context.currentDate.getDate()).padStart(2,"0")}`,currency:result.extractedFields.currency??context.defaultCurrency,accountName:result.extractedFields.accountName??fallbackAccount?.name};const account=context.accounts.find(item=>normalized(item.name)===normalized(fields.accountName));const destination=context.accounts.find(item=>normalized(item.name)===normalized(fields.destinationAccountName));const categoryType=["income","refund","dividend","coupon"].includes(String(result.intent))?"income":"expense";const categoryResult=fields.categoryName?new CategoryMatcher(context.categories,{learning:context.categoryLearning}).match({name:String(fields.categoryName),type:categoryType}):undefined;const category=categoryResult?.matchConfidence&&categoryResult.matchConfidence>=.68?categoryResult.match:undefined;return{...result,extractedFields:fields,confidence:{...result.confidence,...(categoryResult?{categoryName:categoryResult.matchConfidence}:{})},correctedFields:{...result.correctedFields,...(account?{accountId:account.id}:{}),...(destination?{destinationAccountId:destination.id}:{}),...(category?{categoryId:category.id}:{})}}}
 function chatOperationLabel(operation:PendingOperation){return operation.operationType==="income"?"Доход":operation.operationType==="expense"?"Расход":operation.operationType==="transfer"?"Перевод":operation.operationType==="investment_buy"?"Покупка актива":operation.operationType==="investment_sell"?"Продажа актива":"Финансовая операция"}
 type ChatBatchItem={operation:PendingOperation;confidence:Record<string,number>};
@@ -1895,6 +1895,7 @@ function formatPendingOperationSummary(operation: PendingOperation, finance: Ret
     fields.totalAmount !== undefined ? `Сумма: ${formatMoney(fields.totalAmount, fields.paymentCurrency ?? fields.currency ?? "RUB")}` : undefined,
     fields.amount !== undefined ? `Сумма: ${formatMoney(fields.amount, fields.currency ?? "RUB")}` : undefined,
     account ? `Счёт: ${account.name}` : undefined,
+    formatPendingPaymentParts(operation, finance),
     category ? `Категория: ${category.name}${operation.categorySource==="rule"?"\nПо правилу":""}` : undefined,
     fields.operationDate ? `Дата: ${formatDate(fields.operationDate)}` : undefined
   ].filter(Boolean).join("\n");
@@ -1920,10 +1921,19 @@ function formatPendingOperationConfirmation(operation: PendingOperation, finance
     operation.operationType === "income" ? "Доход" : operation.operationType === "transfer" ? "Перевод" : "Расход",
     `Сумма: ${formatMoney(fields.amount ?? 0, fields.currency ?? "RUB")}`,
     `Счёт: ${account?.name ?? "не указан"}`,
+    formatPendingPaymentParts(operation, finance),
     category ? `Категория: ${category.name}${operation.categorySource==="rule"?"\nПо правилу":""}` : undefined,
     `Дата: ${fields.operationDate ? formatDate(fields.operationDate) : "не указана"}`,
     fields.comment ? `Комментарий: ${fields.comment}` : undefined
   ].filter(Boolean).join("\n");
+}
+
+function formatPendingPaymentParts(operation: PendingOperation, finance: ReturnType<typeof useFinance>) {
+  if (operation.operationType !== "expense" || (operation.fields.paymentParts?.length ?? 0) < 2) return undefined;
+  return `Оплачено:\n${operation.fields.paymentParts!.map(part => {
+    const account = finance.state.accounts.find(item => item.id === part.accountId);
+    return `${account?.name ?? part.accountName}: ${formatMoney(part.amount, part.currency ?? operation.fields.currency ?? "RUB")}`;
+  }).join("\n")}`;
 }
 
 function formatMissingFields(fields: string[]) {
@@ -2466,7 +2476,9 @@ function TransactionDetails({
   const primaryAccount=finance.state.accounts.find(item=>item.id===(primaryPart?.accountId??transaction.accountId));
   const destinationAccount=finance.state.accounts.find(item=>item.id===(transferIn?.accountId??transaction.destinationAccountId));
   const operationCurrency=primaryPart?.currency??primaryAccount?.currency??finance.state.baseCurrency;
-  const displayAmount=primaryPart?.amount??transaction.amount;
+  const displayAmount=transaction.type==="expense"?transaction.amount:primaryPart?.amount??transaction.amount;
+  const compensation=transaction.type==="expense"?expenseCompensationSummary(transaction,finance.state.transactions):undefined;
+  const linkedCompensations=transaction.type==="expense"?finance.state.transactions.filter(item=>item.type==="reimbursement"&&item.linkedExpenseId===transaction.id&&item.recordStatus!=="cancelled"&&item.recordStatus!=="refunded"):[];
   const accountLine=transaction.type==="transfer"
     ? `${primaryAccount?.name??"Счёт списания не найден"} → ${destinationAccount?.name??transaction.legacyCounterparty??"Счёт получения не найден"}`
     : primaryAccount?.name;
@@ -2505,7 +2517,7 @@ function TransactionDetails({
         </section>
 
         {(transaction.type==="transfer"||parts.length>1)&&<section className="detail-section detail-movement-section">
-          <h2>{transaction.type==="transfer"?"Перевод":"Состав операции"}</h2>
+          <h2>{transaction.type==="transfer"?"Перевод":transaction.type==="expense"?"Оплачено":"Состав операции"}</h2>
           {transaction.type==="transfer"&&<div className="transfer-route">{accountLine}</div>}
           <div className="movement-list">
             {parts.map(part => {
@@ -2530,6 +2542,8 @@ function TransactionDetails({
             </div>
           )}
         </section>}
+
+        {transaction.type==="expense"&&<section className="detail-section detail-movement-section"><h2>Компенсации</h2>{linkedCompensations.length?<div className="movement-list">{linkedCompensations.map(item=>{const part=item.parts?.find(value=>value.direction==="in")??item.parts?.[0],account=finance.state.accounts.find(value=>value.id===(part?.accountId??item.accountId));return <div className="movement-row" key={item.id}><span>{account?.icon} {account?.name??"Счёт"}{item.compensation?.rate&&<small>1 {item.compensation.rate.toCurrency} = {item.compensation.rate.value} {item.compensation.rate.fromCurrency}</small>}<small>Уменьшило расход на {formatMoney(item.baseAmount??item.amount,operationCurrency)}</small></span><b className="income">+ {formatMoney(part?.amount??item.amount,part?.currency??account?.currency)}</b></div>})}</div>:<div className="empty">Пока нет компенсаций.</div>}{compensation?.compensated&&<div className="detail-financial-result"><DetailRow label="Стоимость покупки" value={formatMoney(compensation.gross,operationCurrency)}/><DetailRow label="Компенсировано" value={formatMoney(compensation.compensated,operationCurrency)}/><DetailRow label="Ваш расход" value={formatMoney(compensation.net,operationCurrency)}/></div>}</section>}
 
         <details className="detail-more">
           <summary>Дополнительная информация <ChevronRight size={18}/></summary>
@@ -2624,6 +2638,9 @@ function Transactions({
       {showDrafts?draftsContent:<div className="transactions">
         {transactions.map(tx => {
           const category = finance.state.categories.find(c => c.id === tx.categoryId);
+          const allocationCategories=(tx.allocations??[]).map(allocation=>finance.state.categories.find(item=>item.id===allocation.categoryId)).filter((item):item is Category=>Boolean(item));
+          const categoryLabel=allocationCategories.length>1?`${allocationCategories.length} категории`:category?.name??"Без категории";
+          const categoryIcon=allocationCategories.length>1?"✂️":category?.icon??"💰";
           const account = finance.state.accounts.find(a => a.id === tx.accountId);
           const destination = finance.state.accounts.find(a => a.id === tx.destinationAccountId);
           const sign = tx.type === "income" || tx.type === "reimbursement" ? "+" : tx.type === "expense" ? "−" : "→";
@@ -2634,8 +2651,9 @@ function Transactions({
           const transferInAccount = finance.state.accounts.find(a => a.id === transferIn?.accountId);
           const isCurrencyExchange = tx.type === "transfer" && transferOut && transferIn && transferOut.currency !== transferIn.currency;
           const scopedPart = accountContextId === "all" ? undefined : tx.parts?.find(part => part.accountId === accountContextId);
-          const displayAmount = scopedPart?.amount ?? transactionBaseAmount(tx);
-          const displayCurrency = scopedPart?.currency ?? "RUB";
+          const compensation = tx.type === "expense" && accountContextId === "all" ? expenseCompensationSummary(tx,finance.state.transactions) : undefined;
+          const displayAmount = scopedPart?.amount ?? (compensation?.compensated ? compensation.net : transactionBaseAmount(tx));
+          const displayCurrency = scopedPart?.currency ?? tx.parts?.find(part=>part.direction==="out")?.currency ?? "RUB";
           const displaySign = scopedPart ? (scopedPart.direction === "in" ? "+" : "−") : sign;
           const entryLabel = scopedPart ? ` · запись: ${formatMoney(scopedPart.amount, scopedPart.currency)}` : "";
 
@@ -2652,8 +2670,8 @@ function Transactions({
                   {tx.recordStatus==="refunded"&&<small className="refunded-label">Возврат {tx.refund?.effectiveDate} · {tx.refund?.reason}</small>}
                   {tx.recordStatus==="archived"&&<small className="archived-label">В архиве</small>}
                   <div className="transfer-details">
-                    <span>Списано: {transferOutAccount?.icon} {transferOutAccount?.name} · {formatMoney(transferOut.amount, transferOut.currency)}</span>
-                    <span>Получено: {transferInAccount?.icon} {transferInAccount?.name} · {formatMoney(transferIn.amount, transferIn.currency)}</span>
+                    <span aria-label={`Списано: ${transferOutAccount?.name ?? "Счёт"} · ${formatMoney(transferOut.amount, transferOut.currency)}`}>Списано: {transferOutAccount?.icon} {compactText(transferOutAccount?.name ?? "Счёт", 24)} · {formatMoney(transferOut.amount, transferOut.currency)}</span>
+                    <span aria-label={`Получено: ${transferInAccount?.name ?? "Счёт"} · ${formatMoney(transferIn.amount, transferIn.currency)}`}>Получено: {transferInAccount?.icon} {compactText(transferInAccount?.name ?? "Счёт", 24)} · {formatMoney(transferIn.amount, transferIn.currency)}</span>
                     {isCurrencyExchange && rate && <span>Курс: 1 {transferIn.currency} = {formatTransferRate(rate)} {transferOut.currency}</span>}
                   </div>
                 </div>
@@ -2666,17 +2684,20 @@ function Transactions({
 
           return (
             <div className={`transaction clickable${tx.recordStatus==="cancelled"?" cancelled-record":tx.recordStatus==="refunded"?" refunded-record":tx.recordStatus==="archived"?" archived-record":""}`} key={tx.id} onClick={() => onOpen?.(tx.id, scopedPart?.accountId)}>
-              <span className="transaction-icon" style={category?.color?{background:`${category.color}20`,color:category.color}:undefined}>{tx.type === "transfer" ? "↔️" : tx.type==="reimbursement"?"↩️":category?.icon ?? "💰"}</span>
+              <span className="transaction-icon" style={category?.color?{background:`${category.color}20`,color:category.color}:undefined}>{tx.type === "transfer" ? "↔️" : tx.type==="reimbursement"?"↩️":categoryIcon}</span>
               <div className="transaction-main">
-                <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : tx.type==="reimbursement"?"Возмещение расхода":category?.name ?? "Без категории")}</strong>
+                <strong>{tx.title || (tx.type === "transfer" ? `${account?.name} → ${destination?.name}` : tx.type==="reimbursement"?"Возмещение расхода":categoryLabel)}</strong>
                 <small>{tx.date}{view==="planned"?" · План": ""}{partsLabel}{entryLabel}{tx.comment ? ` · ${tx.comment}` : ""}</small>
+                {tx.type==="expense"&&tx.parts&&tx.parts.filter(part=>part.direction==="out").length>1&&<small className="transaction-payment-summary">{formatPaymentSummary(tx,finance.state.accounts)}</small>}
+                {compensation?.compensated&&<small className="transaction-compensation-summary">{compensation.isFullyCompensated?"Полностью компенсировано":`Компенсировано ${formatMoney(compensation.compensated,displayCurrency)}`}</small>}
                 {tx.type==="reimbursement"&&<small className="reimbursement-label">Уменьшает связанный расход</small>}
                 {tx.recordStatus==="cancelled"&&<small className="cancelled-label">Отменена {tx.cancellation?.effectiveDate} · {tx.cancellation?.reason}</small>}
                 {tx.recordStatus==="refunded"&&<small className="refunded-label">Возврат {tx.refund?.effectiveDate} · {tx.refund?.reason}</small>}
                 {tx.recordStatus==="archived"&&<small className="archived-label">В архиве</small>}
               </div>
-              <b className={scopedPart?.direction === "in" || tx.type==="reimbursement" ? "income" : scopedPart?.direction === "out" ? "expense" : tx.type}>
-                {displaySign} {formatMoney(displayAmount, displayCurrency)}
+              <b className={`${scopedPart?.direction === "in" || tx.type==="reimbursement" ? "income" : scopedPart?.direction === "out" ? "expense" : tx.type}${compensation?.compensated?" transaction-net-amount":""}`}>
+                {compensation?.compensated&&<small className="transaction-gross-amount">{displaySign} {formatMoney(compensation.gross, displayCurrency)}</small>}
+                <span>{displaySign} {formatMoney(displayAmount, displayCurrency)}</span>
               </b>
             </div>
           );
@@ -2686,3 +2707,5 @@ function Transactions({
     </section>
   );
 }
+
+function formatPaymentSummary(transaction:Transaction,accounts:Account[]){const parts=transaction.parts?.filter(part=>part.direction==="out")??[];return parts.map(part=>{const account=accounts.find(item=>item.id===part.accountId);return `${account?.name??"Счёт"} ${formatMoney(part.amount,part.currency)}`}).join(" + ")}

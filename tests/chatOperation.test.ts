@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseChatOperationMessage } from "../src/services/chatOperationParser";
+import { parseChatOperationBatchMessage, parseChatOperationMessage } from "../src/services/chatOperationParser";
 import { mergePendingOperation } from "../src/services/pendingOperationService";
 import { commitPendingOperation } from "../src/services/operationCommitService";
 import { ChatContext, PendingOperation } from "../src/types/operations";
@@ -81,6 +81,24 @@ test("scenario 5: correction changes only date", () => {
   assert.equal(corrected.fields.totalAmount, 150);
   assert.equal(corrected.fields.accountId, "card");
   assert.equal(corrected.fields.operationDate, "2026-07-06");
+});
+
+test("explicit correction updates a pending amount without replacing the comment", () => {
+  const pending = mergePendingOperation(null, parseChatOperationMessage("вчера потратил 850 рублей на продукты с Основной карты", null, context));
+  const corrected = mergePendingOperation(pending, parseChatOperationMessage("ой, не 850, а 950", pending, context));
+  assert.equal(corrected.fields.amount, 950);
+  assert.equal(corrected.fields.comment, pending.fields.comment);
+  assert.equal(corrected.fields.categoryId, pending.fields.categoryId);
+  assert.equal(corrected.fields.accountId, pending.fields.accountId);
+});
+
+test("local batch keeps both expenses and inherits the explicit date and account", () => {
+  const batch = parseChatOperationBatchMessage("вчера 500 рублей на продукты и 1200 на такси с Основной карты", context);
+  assert.equal(batch.length, 2);
+  const operations = batch.map(item => mergePendingOperation(null, item));
+  assert.deepEqual(operations.map(item => item.fields.amount), [500, 1200]);
+  assert.deepEqual(operations.map(item => item.fields.operationDate), [operations[0].fields.operationDate, operations[0].fields.operationDate]);
+  assert.deepEqual(operations.map(item => item.fields.accountId), ["card", "card"]);
 });
 
 test("scenario 6: cancellation marks pending operation as cancelled", () => {

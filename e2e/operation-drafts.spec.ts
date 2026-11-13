@@ -1,9 +1,10 @@
 import {expect,test,type Page} from "@playwright/test";
 import {seedState} from "../src/lib/seed";
+import {installFinokDeviceState,readFinokDeviceState} from "./finokDeviceState";
 import {expectClickable,expectNoPageOverflow,expectOverlayReleased,expectSheetLayout} from "./mobileAssertions";
 
-async function install(page:Page,overrides:Record<string,unknown>={}){await page.goto("/");const state={...seedState,chatDefaults:{currency:"RUB",mode:"local" as const},chatMessages:[],operationDrafts:[],transactions:[...seedState.transactions],...overrides};await page.evaluate(async next=>{localStorage.clear();await new Promise<void>(resolve=>{const request=indexedDB.deleteDatabase("finok-device-v1");request.onsuccess=()=>resolve();request.onerror=()=>resolve();request.onblocked=()=>resolve()});localStorage.setItem("finok-state-v1",JSON.stringify(next))},state);await page.reload();await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible()}
-async function persisted(page:Page){return page.evaluate(async()=>new Promise<any>((resolve,reject)=>{const request=indexedDB.open("finok-device-v1",1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const read=request.result.transaction("state","readonly").objectStore("state").get("finance-state");read.onsuccess=()=>resolve(read.result);read.onerror=()=>reject(read.error)}}))}
+async function install(page:Page,overrides:Record<string,unknown>={}){const state={...seedState,chatDefaults:{currency:"RUB",mode:"local" as const},chatMessages:[],operationDrafts:[],transactions:[...seedState.transactions],...overrides};await installFinokDeviceState(page,state);await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible()}
+async function persisted(page:Page):Promise<any>{const state=await readFinokDeviceState(page);if(!state)throw new Error("FinOK device state is missing");return state}
 
 test.beforeEach(async({page},testInfo)=>{test.skip(!["iphone-390","iphone-393"].includes(testInfo.project.name),"Operation drafts target iPhones");await install(page)});
 

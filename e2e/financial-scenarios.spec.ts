@@ -1,6 +1,7 @@
 import {expect, test, type Locator, type Page} from "@playwright/test";
 import {seedState} from "../src/lib/seed";
 import type {FinanceState} from "../src/lib/types";
+import {installFinokDeviceState,readFinokDeviceState,saveFinokDeviceState} from "./finokDeviceState";
 import {expectNoPageOverflow, expectSheetLayout} from "./mobileAssertions";
 
 const targetProjects=new Set(["iphone-390","iphone-393"]);
@@ -48,54 +49,19 @@ function scenarioFixture():FinanceState{
 }
 
 async function installState(page:Page,state:FinanceState){
-  await page.goto("/");
-  await expect(page.locator("main.loading")).toBeHidden();
-  await page.evaluate(async next=>{
-    localStorage.clear();
-    const database=await new Promise<IDBDatabase>((resolve,reject)=>{
-      const request=indexedDB.open("finok-device-v1",1);
-      request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("state"))request.result.createObjectStore("state")};
-      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-    });
-    await new Promise<void>((resolve,reject)=>{
-      const transaction=database.transaction("state","readwrite");
-      transaction.objectStore("state").put(next,"finance-state");
-      transaction.oncomplete=()=>resolve();transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error);
-    });
-    database.close();
-  },state);
-  await page.reload();
+  await installFinokDeviceState(page,state);
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
 }
 
 async function persistedState(page:Page):Promise<FinanceState>{
-  return page.evaluate(async()=>{
-    const database=await new Promise<IDBDatabase>((resolve,reject)=>{
-      const request=indexedDB.open("finok-device-v1",1);
-      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-    });
-    const state=await new Promise<FinanceState>((resolve,reject)=>{
-      const request=database.transaction("state","readonly").objectStore("state").get("finance-state");
-      request.onsuccess=()=>resolve(request.result as FinanceState);request.onerror=()=>reject(request.error);
-    });
-    database.close();return state;
-  });
+  const state=await readFinokDeviceState(page);
+  if(!state)throw new Error("FinOK device state is missing");
+  return state;
 }
 
 async function increasePersistedBalance(page:Page,accountId:string,delta:number){
-  await page.evaluate(async({accountId,delta})=>{
-    const database=await new Promise<IDBDatabase>((resolve,reject)=>{
-      const request=indexedDB.open("finok-device-v1",1);
-      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-    });
-    const transaction=database.transaction("state","readwrite"),store=transaction.objectStore("state");
-    const current=await new Promise<FinanceState>((resolve,reject)=>{
-      const request=store.get("finance-state");request.onsuccess=()=>resolve(request.result as FinanceState);request.onerror=()=>reject(request.error);
-    });
-    store.put({...current,accounts:current.accounts.map(account=>account.id===accountId?{...account,initialBalance:account.initialBalance+delta}:account)},"finance-state");
-    await new Promise<void>((resolve,reject)=>{transaction.oncomplete=()=>resolve();transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error)});
-    database.close();
-  },{accountId,delta});
+  const current=await persistedState(page);
+  await saveFinokDeviceState(page,{...current,accounts:current.accounts.map(account=>account.id===accountId?{...account,initialBalance:account.initialBalance+delta}:account)});
 }
 
 async function openAssistant(page:Page){
@@ -193,7 +159,10 @@ test("Кэш уточняет кредитный сценарий, сохран�
   await details.getByRole("button",{name:"Готово",exact:true}).click();
   await expect(details).toBeHidden();
   await expect(detailsButton).toBeFocused();
-  await expect(page.locator("body")).not.toHaveAttribute("data-scroll-locked");
+  // The assistant remains an open parent overlay; only its child sheet closed.
+  await expect(page.locator("[data-scroll-lock-overlay]")).toHaveCount(1);
+  await expect(page.locator("body")).toHaveAttribute("data-scroll-locked","true");
+  await expect(detailsButton).toBeEnabled();
   await expect.poll(()=>chatMessages.evaluate((node,before)=>Math.abs(node.scrollTop-before),chatScrollBeforeDetails)).toBeLessThanOrEqual(2);
 
   await card.getByRole("button",{name:"Сравнить",exact:true}).click();
@@ -288,7 +257,7 @@ test("Кэш уточняет кредитный сценарий, сохран�
   await expect(accountForm.getByLabel("Срок, мес.",{exact:true})).toHaveValue("36");
   await expect(accountForm.getByLabel("Ставка, %",{exact:true})).toHaveValue("24");
   await expect(accountForm.getByRole("combobox",{name:"Тип платежа",exact:true})).toHaveValue("annuity");
-  await expect(accountForm.getByLabel("Дата начала",{exact:true})).not.toHaveValue("");
+  await expect(accountForm.getByRole("button",{name:"Дата начала",exact:true})).toContainText(/\d+ .+ \d{4}/);
   await expect(accountForm).toContainText("Комиссия в сценарии принята равной нулю и не создаётся отдельной операцией автоматически");
   await expect(page.locator("body")).toHaveCSS("position","fixed");
   expect(realFinancialData(await persistedState(page))).toEqual(expectedRealDataAfterBalanceUpdate);
