@@ -115,7 +115,9 @@ test.describe("daily mobile flows",()=>{
     await page.locator(".quick-add-accessory").click();
     const sheet=page.locator(".bottom-sheet");await expect(sheet).toBeVisible();
     const handle=page.locator(".bottom-sheet-handle");
-    const drag=async(distance:number)=>{const box=(await handle.boundingBox())!;const x=box.x+box.width/2,y=box.y+box.height/2;await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+distance,{steps:6});await page.mouse.up()};
+    // The handle moves during opening and snap-back. Await its real hit target
+    // before reading coordinates; clearing --sheet-drag does not end CSS motion.
+    const drag=async(distance:number)=>{await handle.click({trial:true});const box=(await handle.boundingBox())!;const x=box.x+box.width/2,y=box.y+box.height/2;await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+distance,{steps:6});await page.mouse.up()};
     await drag(42);await expect(sheet).toBeVisible();
     await expect.poll(()=>sheet.evaluate(node=>node.style.getPropertyValue("--sheet-drag"))).toBe("");
     await drag(130);
