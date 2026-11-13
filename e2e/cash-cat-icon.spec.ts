@@ -1,4 +1,5 @@
 import {expect, test, type Page} from "@playwright/test";
+import {expectNoPageOverflow} from "./mobileAssertions";
 
 const supportedProjects=new Set(["iphone-390","iphone-393","desktop-1440"]);
 
@@ -26,8 +27,17 @@ test("Настройки используют стандартную gear-ико
     const after=await gear.boundingBox();expect(after).toEqual(before);
     await page.locator(".settings-section-list").getByRole("button",{name:/^Помощник/}).click();await expect(page.getByRole("heading",{name:"Помощник",exact:true})).toBeVisible();
     expect(await page.locator(".assistant-screen .cash-cat-icon").count()).toBe(0);
-    const widths=await page.evaluate(()=>({document:[document.documentElement.scrollWidth,document.documentElement.clientWidth],screen:[document.querySelector<HTMLElement>(".assistant-screen")!.scrollWidth,document.querySelector<HTMLElement>(".assistant-screen")!.clientWidth]}));
-    expect(widths.document[0]).toBe(widths.document[1]);expect(widths.screen[0]).toBe(widths.screen[1]);
+    await expectNoPageOverflow(page);
+    const layout = await page.locator(".assistant-screen").evaluate(screen => ({
+      availableWidth: document.documentElement.clientWidth,
+      left: screen.getBoundingClientRect().left,
+      right: screen.getBoundingClientRect().right,
+      scrollWidth: screen.scrollWidth,
+      clientWidth: screen.clientWidth
+    }));
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(layout.availableWidth);
+    expect(layout.scrollWidth).toBe(layout.clientWidth);
     await page.getByRole("button",{name:/Назад/}).first().click();
   }
 });
