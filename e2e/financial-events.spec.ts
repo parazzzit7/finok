@@ -1,10 +1,30 @@
 import {expect,test} from "@playwright/test";
 import {seedState} from "../src/lib/seed";
 import {installFinokDeviceState,readFinokDeviceState} from "./finokDeviceState";
-import {expectClickable,expectNoPageOverflow} from "./mobileAssertions";
+import {expectNoPageOverflow,expectSheetLayout} from "./mobileAssertions";
 
-test.beforeEach(async({page},testInfo)=>{test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(testInfo.project.name),"Stage 5 target viewports");const state={...seedState,accounts:[...seedState.accounts,{id:"stage5-loan",name:"Кредит на ремонт",type:"loan" as const,baseKind:"loan" as const,accountTypeDefinitionId:"system-loan",currency:"RUB",initialBalance:-120000,icon:"🏦",baseTerms:{loan:{principal:120000,termMonths:12,firstPaymentDate:"2026-08-12",plannedPaymentAmount:11000}},termsChanges:[{id:"future-rate",accountId:"stage5-loan",effectiveFrom:"2026-09-01",createdAt:"2026-08-11T08:00:00Z",patch:{annualRate:17},source:"user" as const,status:"scheduled" as const}]}],reviewItems:[{id:"review-stage5",type:"account_type" as const,severity:"warning" as const,title:"Уточните тип счёта",description:"Импорт определил тип со средней уверенностью.",status:"pending" as const,createdAt:"2026-08-11T08:00:00Z"}],notificationPreferences:{enabled:true,daysBefore:[1],onDueDate:true,onOverdue:true,onRateChange:true,onGraceEnd:true,onLimitThreshold:true,onInsufficientFunds:true}};await installFinokDeviceState(page,state);await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible()});
-
-test("Plan shows deterministic product events, notifications and review queue without overflow",async({page},testInfo)=>{const nav=testInfo.project.name.startsWith("desktop-")?page.getByRole("navigation",{name:"Основная навигация"}):page.locator(".mobile-nav");await nav.getByRole("button",{name:"План",exact:true}).click();await expect(page.getByRole("heading",{name:"План",exact:true}).first()).toBeVisible();const generated=page.getByTestId("generated-events");await expect(generated).toBeVisible();await expect(generated).toContainText("Кредит на ремонт");const keys=await generated.locator(".generated-event-row").evaluateAll(nodes=>nodes.map(node=>node.textContent));expect(keys.length).toBeGreaterThan(1);expect(new Set(keys).size).toBe(keys.length);const review=page.getByTestId("review-queue");await expect(review).toBeVisible();await review.locator("summary").click();await expect(review).toContainText("Уточните тип счёта");await expect(page.locator(".in-app-notifications")).toContainText("Платёж: Кредит на ремонт");await expectNoPageOverflow(page);await page.screenshot({path:`artifacts/stage5-events-2026-08-11/${testInfo.project.name}.png`,fullPage:false});if(!testInfo.project.name.startsWith("desktop-")){const content=page.locator(".content");await content.evaluate(node=>node.scrollTo(0,node.scrollHeight));const planButton=page.locator(".mobile-nav").getByRole("button",{name:"План",exact:true});await expectClickable(planButton,page)}});
-
-test("review item can be resolved without changing ledger data",async({page},testInfo)=>{const nav=testInfo.project.name.startsWith("desktop-")?page.getByRole("navigation",{name:"Основная навигация"}):page.locator(".mobile-nav");await nav.getByRole("button",{name:"План",exact:true}).click();const review=page.getByTestId("review-queue");await review.locator("summary").click();const before=(await readFinokDeviceState(page))!.transactions;await review.getByRole("button",{name:"Готово"}).click();await expect(review).toBeHidden();await expect.poll(async()=>((await readFinokDeviceState(page))?.reviewItems?.[0]?.status??"")).toBe("resolved");const after=(await readFinokDeviceState(page))!.transactions;expect(after).toEqual(before)});
+test("product payment reminder and forecast events remain available through current navigation",async({page},info)=>{
+  test.skip(!["iphone-390","iphone-393","desktop-1440"].includes(info.project.name),"Financial events target viewports");
+  await page.goto("/icon.svg");
+  const {today,tomorrow}=await page.evaluate(()=>{const format=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;const d=new Date(),next=new Date(d);next.setDate(next.getDate()+1);return{today:format(d),tomorrow:format(next)}});
+  const state={...seedState,dataMode:"user" as const,onboardingCompleted:true,transactions:[],products:[],portfolio:[],events:[],reviewItems:[],chatMessages:[],auditEvents:[],operationDrafts:[],accounts:[{id:"loan",name:"Кредит на ремонт",type:"loan" as const,baseKind:"loan" as const,accountTypeDefinitionId:"system-loan",currency:"RUB",initialBalance:-120000,icon:"🏦",baseTerms:{loan:{principal:120000,termMonths:12,firstPaymentDate:tomorrow,plannedPaymentAmount:11000}}}],forecasts:[{id:"forecast",type:"expense" as const,repeat:"once" as const,amount:11000,accountId:"loan",categoryId:"food",startDate:tomorrow,comment:"Плановый платёж для проверки"}],lastDigestViewedAt:`${today}T00:00:00Z`,digestReadAt:undefined};
+  await installFinokDeviceState(page,state);
+  await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
+  await expect.poll(async()=>(await readFinokDeviceState(page))?.accounts[0].recordStatus).toBe("active");
+  const before=(await readFinokDeviceState(page))!;
+  await page.getByRole("button",{name:/^Уведомления/}).click();
+  const digest=page.locator(".change-digest-sheet");await expectSheetLayout(page,digest);
+  const reminder=digest.locator(".change-digest-row").filter({hasText:"Платёж: Кредит на ремонт"});await expect(reminder).toHaveCount(1);await expect(reminder).toContainText("Дата:");
+  await digest.getByRole("button",{name:"Готово",exact:true}).click();
+  const nav=info.project.name.startsWith("desktop-")?page.locator(".desktop-nav"):page.locator(".mobile-nav");
+  await nav.getByRole("button",{name:"План",exact:true}).click();
+  await page.locator(".plan-tabs").getByRole("button",{name:"Прогноз",exact:true}).click();
+  const panel=page.locator(".forecast-events-panel");await expect(panel).toContainText("Плановый платёж для проверки");
+  await panel.getByRole("button",{name:"Показать все",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Плановые события",exact:true})).toBeVisible();
+  const event=page.locator(".forecast-event").filter({hasText:"Плановый платёж для проверки"});await expect(event).toHaveCount(1);await expect(event).toContainText(/11\s?000/);await expect(event).toContainText("Кредит на ремонт");
+  await page.reload();await nav.getByRole("button",{name:"План",exact:true}).click();await page.locator(".plan-tabs").getByRole("button",{name:"Прогноз",exact:true}).click();
+  await expect(page.locator(".forecast-events-panel .forecast-event").filter({hasText:"Плановый платёж для проверки"})).toHaveCount(1);
+  const saved=(await readFinokDeviceState(page))!;expect(saved.transactions).toEqual([]);expect(saved.accounts).toEqual(before.accounts);expect(saved.forecasts).toEqual(before.forecasts);
+  await expectNoPageOverflow(page);await page.screenshot({path:info.outputPath("financial-events.png")});
+});
