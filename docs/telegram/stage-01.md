@@ -4,11 +4,11 @@
 
 Реализованы `POST /api/telegram/webhook` и `GET /api/telegram/health`, server-only конфигурация, небольшой Bot API adapter и PostgREST store. Основная финансовая база, UI и iOS остаются вне scope. Webhook проверяет secret через timingSafeEqual SHA-256 digests, JSON Content-Type, потоковый лимит 64 KiB и минимальную структуру update. Лимит выбран для текстового webhook, raw media bytes Telegram здесь не присылает.
 
-Миграция `supabase/telegram-ingestion/migrations/202611130001_foundation.sql` создаёт telegram_users, telegram_updates, telegram_sessions, telegram_drafts, telegram_outbox и три атомарных RPC. Она обёрнута в транзакцию, использует IF NOT EXISTS/CREATE OR REPLACE и предназначена исключительно для отдельного нового проекта. Применение и повторное применение на живом PostgreSQL ещё не проверены. PostgreSQL/docker/Supabase CLI в рабочем окружении отсутствуют. Основная БД не использовалась как замена.
+Миграция `supabase/telegram-ingestion/migrations/202611130001_foundation.sql` создаёт telegram_users, telegram_updates, telegram_sessions, telegram_drafts, telegram_outbox и три атомарных RPC. Она обёрнута в транзакцию, использует IF NOT EXISTS/CREATE OR REPLACE и предназначена исключительно для отдельного нового проекта. По сведениям владельца для Prompt №3.2 отдельный проект `finok-telegram-ingestion` создан, reference `kynrprensefwamxjldoy`, регион `eu-west-1`. Foundation-миграция применена и проверена, concurrency/deduplication RPC проверены, синтетические данные удалены. В рамках кодовой задачи №3.2 удалённые DB-проверки повторно не выполнялись.
 
 ## Проверки
 
-- `npm run test:telegram` — 15 targeted tests PASS, реальные Telegram API и БД заменены fake adapter/store. Дополнительно проверен настоящий PostgREST adapter с mock transport.
+- `npm run test:telegram` — 22 targeted tests PASS, реальные Telegram API и БД заменены fake adapter/store. Дополнительно проверен настоящий PostgREST adapter с mock transport.
 - `npm run typecheck`, `npm run lint`, `git diff --check` — PASS.
 - `npm run build` — PASS без Telegram production secrets и внешних запросов к Telegram.
 - Локальный production-server API smoke — health 200/not_ready, POST webhook без secret и с неверным secret 401, GET webhook 405, главная/manifest/service worker 200.
@@ -20,11 +20,19 @@
 
 Проверены три способа ошибиться. При повторе/concurrent update fake-store тест подтверждает единственный outbox/send, SQL обеспечивает транзакционную сериализацию. При потере ответа Telegram запись сохраняется для сверки, автоматический retry отключён из-за риска повторной доставки. При ошибочной основной Supabase URL конфигурация отклоняет совпадение с основной средой, отдельный ingestion store использует только dedicated переменные. Тестовые фикстуры содержат синтетические IDs без финансовых записей.
 
-Ограничения DB integration остаются явными. Fake-store тест не доказывает выполнение SQL на Supabase. Нужны проверка миграции дважды, grants/RLS и конкурентный RPC на новом проекте перед live activation. Нужен отдельный recovery worker для автоматической доставки pending после прерывания процесса. Callback help отправляет краткое дополнительное сообщение, acknowledgement callback spinner пока не реализован.
+Локальные fake-store тесты проверяют код. Сведения о выполнении foundation-миграции и реальных DB-проверках предоставлены владельцем отдельно. Нужен отдельный recovery worker для автоматической доставки pending после прерывания процесса. Callback help отправляет краткое дополнительное сообщение, acknowledgement callback spinner пока не реализован.
 
-## Одна ручная процедура активации инфраструктуры
+## Prompt №3.2 — независимый database health
 
-Подключите Supabase plugin в Codex. После этого поручите агенту определить регион существующего FinOK-проекта, проверить free quota, создать отдельный `finok-telegram-ingestion`, применить и повторно проверить указанную миграцию и безопасно настроить шесть переменных из `.env.example` через secret manager/Vercel. Секреты в чат не передаются. Если Bot token ещё отсутствует, его получает владелец непосредственно в Telegram и сохраняет в secret manager. Регистрация живого webhook и Production release требуют следующего явного разрешения.
+Причина ошибки — health вызывал общий telegramConfig до DB probe. Выделен ingestionConfig с общей проверкой HTTPS URL и запретом повторного использования основной БД. Health проверяет DB независимо от Telegram. Успешная связь обозначается прежним значением connection=ok, общий status остаётся not_ready до полной корректной конфигурации Telegram. При false/исключении DB probe connection=unavailable. URL и секреты в ответ не включаются.
+
+Добавлены семь regression tests, покрывающих пять требуемых состояний, повторное использование основной БД и некорректную Telegram-конфигурацию. Assertions проверяют реальное число вызовов probe и независимые статусы, чтобы поймать исходную регрессию.
+
+Новая миграция `202611130002_telegram_updates_user_index.sql` добавляет IF NOT EXISTS индекс telegram_updates_user для FK telegram_updates.telegram_user_id. Она подготовлена для отдельного применения. Уже применённая foundation-миграция сохранена побайтно.
+
+При self-review проверены три риска — отсутствие Telegram снова блокирует DB probe, исключение probe раскрывает секрет либо превращается в not_configured, выделение конфигурации теряет защиту основной БД. Эти случаи покрыты targeted tests.
+
+Vercel secrets и live webhook пока ожидают отдельной настройки. Действия с Vercel environment и удалёнными миграциями в Prompt №3.2 не выполнялись.
 
 ## Rollback
 

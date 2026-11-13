@@ -76,3 +76,97 @@ test('storage errors and health failure reveal no provider details', async () =>
     await assert.rejects(store.claim('id'), { message: 'TELEGRAM_STORAGE_UNAVAILABLE' });
     assert.equal(await store.health(), false);
 });
+
+const ingestionEnv = {
+    TELEGRAM_INGEST_SUPABASE_URL: config.databaseUrl,
+    TELEGRAM_INGEST_SUPABASE_SERVICE_ROLE_KEY: config.databaseKey
+};
+const telegramEnv = {
+    TELEGRAM_BOT_TOKEN: config.token,
+    TELEGRAM_WEBHOOK_SECRET: config.secret,
+    TELEGRAM_BOT_USERNAME: config.username,
+    TELEGRAM_MINI_APP_URL: config.miniAppUrl
+};
+
+test('health without configuration skips database probe', async () => {
+    let calls = 0;
+    const response = await telegramHealth({}, async () => { calls++; return true; });
+    const body = await response.json();
+    assert.equal(calls, 0);
+    assert.equal(body.ingestionConfigured, false);
+    assert.equal(body.telegramConfigured, false);
+    assert.equal(body.connection, 'not_configured');
+    assert.equal(body.status, 'not_ready');
+});
+
+test('health probes configured database without Telegram and remains not ready', async () => {
+    let calls = 0;
+    const response = await telegramHealth(ingestionEnv, async () => { calls++; return true; });
+    const body = await response.json();
+    assert.equal(calls, 1);
+    assert.equal(body.ingestionConfigured, true);
+    assert.equal(body.telegramConfigured, false);
+    assert.equal(body.connection, 'ok');
+    assert.equal(body.status, 'not_ready');
+    const serialized = JSON.stringify(body);
+    assert.equal(serialized.includes(config.databaseUrl), false);
+    assert.equal(serialized.includes(config.databaseKey), false);
+});
+
+test('health reports unavailable for failed or throwing database probe without Telegram', async () => {
+    for (const failsByThrowing of [false, true]) {
+        let calls = 0;
+        const response = await telegramHealth(ingestionEnv, async () => {
+            calls++;
+            if (failsByThrowing) throw new Error(config.databaseKey);
+            return false;
+        });
+        const body = await response.json();
+        assert.equal(calls, 1);
+        assert.equal(body.ingestionConfigured, true);
+        assert.equal(body.telegramConfigured, false);
+        assert.equal(body.connection, 'unavailable');
+        assert.equal(body.status, 'not_ready');
+        assert.equal(JSON.stringify(body).includes(config.databaseKey), false);
+    }
+});
+
+test('health with only Telegram configured skips database probe', async () => {
+    let calls = 0;
+    const response = await telegramHealth(telegramEnv, async () => { calls++; return true; });
+    const body = await response.json();
+    assert.equal(calls, 0);
+    assert.equal(body.telegramConfigured, true);
+    assert.equal(body.ingestionConfigured, false);
+    assert.equal(body.connection, 'not_configured');
+    assert.equal(body.status, 'not_ready');
+});
+
+test('health is ready when both configurations and database probe succeed', async () => {
+    let calls = 0;
+    const response = await telegramHealth({ ...ingestionEnv, ...telegramEnv }, async () => { calls++; return true; });
+    const body = await response.json();
+    assert.equal(calls, 1);
+    assert.equal(body.ingestionConfigured, true);
+    assert.equal(body.telegramConfigured, true);
+    assert.equal(body.connection, 'ok');
+    assert.equal(body.status, 'ok');
+});
+
+test('health rejects reused financial database before probing without Telegram', async () => {
+    let calls = 0;
+    const response = await telegramHealth({ ...ingestionEnv, SUPABASE_URL: config.databaseUrl }, async () => { calls++; return true; });
+    const body = await response.json();
+    assert.equal(calls, 0);
+    assert.equal(body.connection, 'unavailable');
+    assert.equal(body.status, 'not_ready');
+});
+
+test('invalid Telegram configuration does not block database probe or report service ready', async () => {
+    let calls = 0;
+    const response = await telegramHealth({ ...ingestionEnv, ...telegramEnv, TELEGRAM_WEBHOOK_SECRET: 'invalid' }, async () => { calls++; return true; });
+    const body = await response.json();
+    assert.equal(calls, 1);
+    assert.equal(body.connection, 'ok');
+    assert.equal(body.status, 'not_ready');
+});
