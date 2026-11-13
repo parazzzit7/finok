@@ -1,0 +1,10 @@
+"today_title" = "Сегодня";
+"today_empty" = "Сегодня расходов пока нет";
+"today_widget_name" = "FinOK — Сегодня";
+"today_widget_description" = "Три последних фактических расхода за сегодня.";
+"accounts_empty" = "Выберите счета";
+"accounts_widget_name" = "FinOK — Счета";
+"accounts_widget_description" = "Баланс трёх выбранных счетов.";
+"account_1" = "Счёт 1";
+"account_2" = "Счёт 2";
+"account_3" = "Счёт 3";

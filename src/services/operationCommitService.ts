@@ -1,6 +1,7 @@
 import { OperationPart } from "../lib/types";
 import { OperationCommitActions, PendingOperation } from "../types/operations";
 import { createRepository, hasCommittedOperation, markOperationCommitted } from "../repositories/operationsRepository";
+import { validatePendingOperation } from "./operationValidator";
 
 export type CommitResult =
   | { ok: true; message: string; operation: PendingOperation }
@@ -12,6 +13,9 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
   }
   if (operation.status !== "awaiting_confirmation") {
     return { ok: false, message: "Операция ещё не заполнена полностью.", operation };
+  }
+  if (operation.operationType === "expense" && validatePendingOperation(operation).status !== "awaiting_confirmation") {
+    return { ok: false, message: "Проверьте сумму и распределение оплаты.", operation };
   }
 
   const repository = createRepository(actions);
@@ -62,7 +66,7 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
         return { ok: false, message: "Не хватает данных для сохранения операции.", operation };
       }
 
-      repository.addTransaction({
+      const saved = repository.addTransaction({
         type: operation.operationType === "income" ? "income" : operation.operationType === "reimbursement"?"reimbursement":operation.operationType === "transfer" ? "transfer" : "expense",
         amount: fields.amount,
         baseAmount: fields.amount,
@@ -70,11 +74,16 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
         destinationAccountId: fields.destinationAccountId,
         categoryId: fields.categoryId,
         linkedExpenseId:fields.linkedExpenseId,
+        receiptFingerprint: fields.receiptFingerprint,
+        receiptFingerprintV2: fields.receiptFingerprintV2,
+        receiptSourceHash: fields.receiptSourceHash,
+        receiptGroupId: fields.receiptGroupId,
         title: fields.comment,
         date: fields.operationDate,
         comment: fields.comment,
         parts: buildMoneyParts(operation)
       });
+      if (typeof saved !== "string" && !saved.ok) return { ok: false, message: saved.error ?? "Не удалось сохранить операцию.", operation };
     }
 
     markOperationCommitted(operation);
@@ -86,6 +95,18 @@ export function commitPendingOperation(operation: PendingOperation, actions: Ope
 
 function buildMoneyParts(operation: PendingOperation) {
   const fields = operation.fields;
+  if (operation.operationType === "expense" && fields.paymentParts?.length) {
+    return fields.paymentParts.map(part => ({
+      id: crypto.randomUUID(),
+      operationGroupId: operation.id,
+      accountId: part.accountId!,
+      currency: fields.currency ?? part.currency ?? "RUB",
+      amount: part.amount,
+      exchangeRate: 1,
+      baseAmount: part.amount,
+      direction: "out" as const
+    }));
+  }
   const direction: OperationPart["direction"] = operation.operationType === "income"||operation.operationType==="reimbursement" ? "in" : "out";
   const parts: OperationPart[] = [{
     id: crypto.randomUUID(),

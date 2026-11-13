@@ -5,6 +5,9 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Res
 import { Plus, Trash2 } from "lucide-react";
 import { Account, Budget, Category, DashboardWidgetId, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
 import { formatMoney, transactionBaseAmount } from "@/lib/money";
+import { groupTransactionsByAnalyticsCategory } from "@/lib/categoryHierarchy";
+import { FinokDateField } from "@/components/FinokDateWheelPicker";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 type Props = {
   accounts: Account[];
@@ -71,7 +74,7 @@ function CashFlowChart({ transactions }: { transactions: Transaction[] }) {
       const date = new Date();
       date.setDate(1);
       date.setMonth(date.getMonth() - (5 - offset));
-      const key = date.toISOString().slice(0, 7);
+      const key = todayDateOnly(date).slice(0, 7);
       const monthTransactions = transactions.filter(tx => tx.date.startsWith(key));
       const income = monthTransactions.filter(tx => tx.type === "income").reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
       const expense = monthTransactions.filter(tx => tx.type === "expense").reduce((sum, tx) => sum + transactionBaseAmount(tx), 0);
@@ -99,12 +102,7 @@ function CashFlowChart({ transactions }: { transactions: Transaction[] }) {
 }
 
 function ExpenseKindChart({ categories, transactions, onSetKind }: { categories: Category[]; transactions: Transaction[]; onSetKind: Props["onSetExpenseKind"] }) {
-  const expenseCategories = categories.filter(category => category.type === "expense");
-  const totals = expenseCategories.map(category => ({
-    category,
-    kind: category.expenseKind ?? inferredExpenseKind(category.name),
-    value: transactions.filter(tx => tx.type === "expense" && tx.categoryId === category.id).reduce((sum, tx) => sum + transactionBaseAmount(tx), 0)
-  }));
+  const totals = groupTransactionsByAnalyticsCategory(categories,transactions,"expense",transactionBaseAmount).map(item => ({ category:item.category,kind:item.category.expenseKind ?? inferredExpenseKind(item.category.name),value:item.value }));
   const data = [
     { name: "Постоянные", value: totals.filter(item => item.kind === "fixed").reduce((sum, item) => sum + item.value, 0), color: "#6d5dfc" },
     { name: "Переменные", value: totals.filter(item => item.kind === "variable").reduce((sum, item) => sum + item.value, 0), color: "#ff9f43" }
@@ -160,7 +158,7 @@ function GoalsChart({ accounts, balances, goals, onAdd, onDelete }: { accounts: 
   return (
     <section className="panel insight-panel insight-wide">
       <div className="panel-title"><div><h2>Финансовые цели</h2><small>Прогресс считается по выбранному счёту</small></div><button className="small-button" onClick={() => setShowForm(value => !value)}><Plus size={16} /> Цель</button></div>
-      {showForm && <form className="goal-form expanded" onSubmit={submit}><input value={name} onChange={e => setName(e.target.value)} placeholder="Название цели" /><select value={accountId} onChange={e => setAccountId(e.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select><input inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="Целевая сумма" /><input inputMode="decimal" value={currentAmount} onChange={e=>setCurrentAmount(e.target.value)} placeholder="Уже накоплено отдельно"/><input inputMode="decimal" value={monthly} onChange={e=>setMonthly(e.target.value)} placeholder="Пополнение в месяц"/><input type="date" value={targetDate} onChange={e=>setTargetDate(e.target.value)}/><input inputMode="decimal" value={expectedReturn} onChange={e=>setExpectedReturn(e.target.value)} placeholder="Доходность, %"/><input inputMode="decimal" value={inflation} onChange={e=>setInflation(e.target.value)} placeholder="Инфляция, %"/><select value={priority} onChange={e=>setPriority(e.target.value as typeof priority)}><option value="high">Высокий приоритет</option><option value="medium">Средний приоритет</option><option value="low">Низкий приоритет</option></select><button className="primary">Добавить</button></form>}
+      {showForm && <form className="goal-form expanded" onSubmit={submit}><input value={name} onChange={e => setName(e.target.value)} placeholder="Название цели" /><select value={accountId} onChange={e => setAccountId(e.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select><input inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="Целевая сумма" /><input inputMode="decimal" value={currentAmount} onChange={e=>setCurrentAmount(e.target.value)} placeholder="Уже накоплено отдельно"/><input inputMode="decimal" value={monthly} onChange={e=>setMonthly(e.target.value)} placeholder="Пополнение в месяц"/><FinokDateField value={targetDate} onChange={setTargetDate} label="Дата цели"/><input inputMode="decimal" value={expectedReturn} onChange={e=>setExpectedReturn(e.target.value)} placeholder="Доходность, %"/><input inputMode="decimal" value={inflation} onChange={e=>setInflation(e.target.value)} placeholder="Инфляция, %"/><select value={priority} onChange={e=>setPriority(e.target.value as typeof priority)}><option value="high">Высокий приоритет</option><option value="medium">Средний приоритет</option><option value="low">Низкий приоритет</option></select><button className="primary">Добавить</button></form>}
       <div className="goals-list">{goals.map(goal => {
         const account = accounts.find(item => item.id === goal.accountId);
         const linked=goal.linkedAccountIds?.length?goal.linkedAccountIds:[goal.accountId];const current = Math.max(0,(goal.currentAmount??0)+linked.reduce((sum,id)=>sum+(balances[id]??0),0));

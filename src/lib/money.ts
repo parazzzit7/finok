@@ -1,5 +1,6 @@
-import { Account, EventAccountingMode, FinancialEvent, InvestmentAsset, Transaction } from "./types";
+import { Account, EventAccountingMode, UserFinancialEvent, InvestmentAsset, Transaction } from "./types";
 import { accountBalanceFromLedger, buildLedgerEntries } from "./ledger";
+import {isDateOnlyAfter,isDateOnlyOnOrBefore,todayDateOnly} from "./dateOnly";
 
 export const normalizeMoneyZero = (value: number) => Math.abs(value) < 1e-9 ? 0 : value;
 
@@ -10,21 +11,46 @@ export const formatMoney = (value: number, currency = "RUB") =>
     maximumFractionDigits: 2
   }).format(normalizeMoneyZero(value));
 
+/** Presentation-only compact notation for constrained mobile summary/chart labels. */
+export function formatCompactNumber(value:number){
+  return new Intl.NumberFormat("ru-RU",{notation:"compact",compactDisplay:"short",maximumFractionDigits:Math.abs(value)>=100?0:1}).format(normalizeMoneyZero(value));
+}
+
+export function formatCompactMoney(value:number,currency="RUB"){
+  const amount=formatCompactNumber(value);
+  const symbol=new Intl.NumberFormat("ru-RU",{style:"currency",currency,currencyDisplay:"narrowSymbol",maximumFractionDigits:0}).format(0).replace(/[\d\s .,-]/g,"").trim();
+  return symbol?`${amount} ${symbol}`:amount;
+}
+
 export const transactionBaseAmount = (tx: Transaction) => tx.baseAmount ?? tx.amount;
 
-export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&tx.recordStatus!=="cancelled").reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}
+/** Archived operations stay in the ledger/history but are excluded from analytics. */
+export const isActiveAnalyticsTransaction=(tx:Transaction)=>tx.recordStatus!="cancelled"&&tx.recordStatus!=="refunded"&&tx.recordStatus!=="archived"&&tx.recordStatus!=="deleted";
+
+/** A confirmed future transaction remains one entity, but is a plan until its calendar date arrives. */
+export const isEffectiveOperation=(tx:Transaction,on=todayDateOnly())=>isActiveAnalyticsTransaction(tx)&&isDateOnlyOnOrBefore(tx.date,on);
+export const isPlannedOperation=(tx:Transaction,on=todayDateOnly())=>isActiveAnalyticsTransaction(tx)&&isDateOnlyAfter(tx.date,on);
+
+export function reimbursedExpenseAmount(expenseId:string,transactions:Transaction[]){return transactions.filter(tx=>tx.type==="reimbursement"&&tx.linkedExpenseId===expenseId&&isActiveAnalyticsTransaction(tx)).reduce((sum,tx)=>sum+transactionBaseAmount(tx),0)}
+
+/** One source of truth for compensated expense presentation and analytics. */
+export function expenseCompensationSummary(expense: Transaction, transactions: Transaction[]) {
+  const gross = transactionBaseAmount(expense);
+  const compensated = reimbursedExpenseAmount(expense.id, transactions);
+  return { gross, compensated, net: Math.max(0, gross - compensated), isFullyCompensated: compensated >= gross - 0.000001 };
+}
 
 export function remainingExpenseAmount(expense:Transaction,transactions:Transaction[]){return Math.max(0,transactionBaseAmount(expense)-reimbursedExpenseAmount(expense.id,transactions))}
 
 export function netExpenseTransactions(transactions:Transaction[]){return transactions.map(tx=>{if(tx.type!=="expense")return tx;const original=transactionBaseAmount(tx);const remaining=remainingExpenseAmount(tx,transactions);if(remaining===original)return tx;const ratio=original>0?remaining/original:0;return{...tx,amount:tx.amount*ratio,baseAmount:remaining,parts:tx.parts?.map(part=>({...part,amount:part.amount*ratio,inputAmount:part.inputAmount===undefined?undefined:part.inputAmount*ratio,baseAmount:part.baseAmount*ratio}))}})}
 
-export function applyEventAccounting(transactions:Transaction[],events:FinancialEvent[],mode:EventAccountingMode){
+export function applyEventAccounting(transactions:Transaction[],events:UserFinancialEvent[],mode:EventAccountingMode){
   if(mode==="by_operations")return transactions;
   const eventMap=new Map(events.map(event=>[event.id,event]));
   const linked=transactions.filter(tx=>tx.eventId&&eventMap.has(tx.eventId)&&(tx.type==="income"||tx.type==="expense"));
   const result=transactions.filter(tx=>!linked.includes(tx));
   for(const event of events){
-    const operations=linked.filter(tx=>tx.eventId===event.id&&tx.recordStatus!=="cancelled"&&tx.recordStatus!=="refunded");
+    const operations=linked.filter(tx=>tx.eventId===event.id&&isActiveAnalyticsTransaction(tx));
     if(!operations.length)continue;
     const net=operations.reduce((sum,tx)=>sum+(tx.type==="income"?transactionBaseAmount(tx):-transactionBaseAmount(tx)),0);
     if(Math.abs(net)<0.000001)continue;

@@ -6,6 +6,7 @@ import { ImportIssue, TransactionImportPlan, UnknownCategoryMode, normalizeDate,
 import { CategoryIconSuggestion, CategoryMatcher, CATEGORY_ICON_CONFIDENCE_THRESHOLD, categorySourceKey, normalizeCategoryText } from "../services/categoryMatcher";
 import type { CategoryLearningDecision } from "../services/categoryLearningService";
 import { confidenceDecision, confidenceFactor } from "../services/confidence";
+import { todayDateOnly } from "./dateOnly";
 
 export type MoneyOkSnapshot={recordIndex:number;date:string;amount:number;currency:string;accountName:string;comment?:string};
 export type MoneyOkOperation={recordIndex:number;semanticId:string;date:string;amount:number;currency:string;accountName:string;article:string;group?:string;comment?:string};
@@ -227,7 +228,7 @@ export function normalizeMoneyOkImport(model:MoneyOkImportModel,state:FinanceSta
   const currencies=[...new Set([...accountSpecs.values()].map(item=>item.currency))];
   for(const currency of currencies){
     if(currency==="RUB")continue;
-    const date=snapshotByKey.values().next().value?.date??new Date().toISOString().slice(0,10);
+    const date=snapshotByKey.values().next().value?.date??todayDateOnly();
     if(rateToRub(currency,date,state.exchangeRates)===undefined)warnings.add(`Курс ${currency} отсутствует: общий баланс не может быть рассчитан полностью`);
   }
   const decisions:MoneyOkDecision[]=[...previewAccounts.flatMap(account=>[

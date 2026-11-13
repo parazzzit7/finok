@@ -1,9 +1,11 @@
 import { FinanceState } from "./types";
 import { defaultDashboardSections } from "./dashboardSections";
 import { DEFAULT_CALENDAR_SETTINGS } from "./calendarSettings";
+import { DEFAULT_ACCOUNT_TYPE_DEFINITIONS } from "./accountTypes";
+import { todayDateOnly } from "./dateOnly";
 
-const month = new Date().toISOString().slice(0, 7);
-const today = new Date().toISOString().slice(0, 10);
+const today = todayDateOnly();
+const month = today.slice(0, 7);
 
 export const defaultCategories: FinanceState["categories"] = [
   { id: "salary", name: "Зарплата", type: "income", icon: "💼", color: "#00A884" },
@@ -14,10 +16,12 @@ export const defaultCategories: FinanceState["categories"] = [
 ];
 
 export const emptyState: FinanceState = {
-  stateSchemaVersion: 4,
+  stateSchemaVersion: 13,
   dataMode: "uninitialized",
   onboardingCompleted: false,
   accounts: [],
+  accountTypeDefinitions: DEFAULT_ACCOUNT_TYPE_DEFINITIONS,
+  simplifiedAccountTypes: false,
   categories: defaultCategories,
   transactions: [],
   budgets: [],
@@ -27,6 +31,7 @@ export const emptyState: FinanceState = {
   goals: [],
   hiddenDashboardWidgets: [],
   showArchivedData: true,
+  accountRecentOperationsLimit: 3,
   baseCurrency: "RUB",
   exchangeRates: [],
   reserveAccountIds: [],
@@ -35,6 +40,7 @@ export const emptyState: FinanceState = {
   reconciliations: [],
   categorizationRules: [],
   scenarios: [],
+  financialScenarios: [],
   chatMessages: [],
   chatDefaults: { currency: "RUB", mode: "auto" },
   events: [],
@@ -44,17 +50,26 @@ export const emptyState: FinanceState = {
   importBatches: [],
   localPatterns: [],
   aiSettings: { plan: "free", localPatternLearning: true, cloudProcessingConsent: false }
+  ,reviewItems: []
+  ,notificationPreferences: {enabled:true,daysBefore:[1,3],onDueDate:true,onOverdue:true,onRateChange:true,onGraceEnd:true,onLimitThreshold:true,onInsufficientFunds:true}
+  ,productNotificationPreferences: {}
+  ,operationDrafts: []
+  ,draftReminderDays: 1
+  ,seenDigestItemIds: []
+  ,changeDigestPreferences: {minimumAmount:5000,showRegularOperations:true,importantOnly:false,hiddenAccountIds:[]}
 };
 
 /** Isolated sample workspace. It is never merged into user data. */
 export const seedState: FinanceState = {
-  stateSchemaVersion: 4,
+  stateSchemaVersion: 13,
   dataMode: "demo",
   onboardingCompleted: true,
   accounts: [
     { id: "cash", name: "Наличные", type: "cash", currency: "RUB", initialBalance: 12000, icon: "💵" },
     { id: "card", name: "Основная карта", type: "debit_card", purpose:"everyday", currency: "RUB", initialBalance: 68000, icon: "💳" }
   ],
+  accountTypeDefinitions: DEFAULT_ACCOUNT_TYPE_DEFINITIONS,
+  simplifiedAccountTypes: false,
   categories: defaultCategories,
   transactions: [
     {
@@ -104,6 +119,7 @@ export const seedState: FinanceState = {
   goals: [],
   hiddenDashboardWidgets: [],
   showArchivedData: true,
+  accountRecentOperationsLimit: 3,
   baseCurrency: "RUB",
   exchangeRates: [],
   reserveAccountIds: [],
@@ -112,6 +128,7 @@ export const seedState: FinanceState = {
   ,reconciliations: []
   ,categorizationRules: []
   ,scenarios: []
+  ,financialScenarios: []
   ,chatMessages: [{id:"hello",author:"system",text:"Напишите операцию одной фразой. Например: потратил 500 руб. с банковской карты на еду 20 июля",createdAt:new Date().toISOString()}]
   ,chatDefaults: { accountId: "card", currency: "RUB", mode:"auto" }
   ,events: []
@@ -121,4 +138,8 @@ export const seedState: FinanceState = {
   ,importBatches:[]
   ,localPatterns:[]
   ,aiSettings:{plan:"free",localPatternLearning:true,cloudProcessingConsent:false}
+  ,operationDrafts: []
+  ,draftReminderDays: 1
+  ,seenDigestItemIds: []
+  ,changeDigestPreferences: {minimumAmount:5000,showRegularOperations:true,importantOnly:false,hiddenAccountIds:[]}
 };

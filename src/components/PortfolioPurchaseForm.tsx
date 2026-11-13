@@ -6,6 +6,9 @@ import { convertViaRub, formatMoney } from "@/lib/money";
 import { EXCHANGES } from "@/lib/quotes";
 import { nameSuggestions } from "@/lib/suggestions";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
+import {MobileSheet} from "@/components/MobileSheet";
+import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 const ASSET_TYPES: Array<{ value: PortfolioAssetType; label: string; icon: string }> = [
   { value: "stock", label: "Акции", icon: "📈" },
@@ -63,7 +66,7 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
   const [purchaseRate, setPurchaseRate] = useState("1");
   const [commissionRate, setCommissionRate] = useState("1");
   const [accountRate, setAccountRate] = useState(accounts[0]?.currency === "RUB" ? "1" : "");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayDateOnly());
   const [comment, setComment] = useState("");
   const [exchangeId,setExchangeId]=useState<ExchangeId|"">("");
   const [ticker,setTicker]=useState("");
@@ -118,14 +121,10 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
   const debitPreview = previewAccountRate
     ? convertViaRub(numericAmount, previewPurchaseRate, previewAccountRate) + convertViaRub(numericCommission, previewCommissionRate, previewAccountRate)
     : 0;
+  const formId="portfolio-purchase-form";
 
   return (
-    <div className="modal-backdrop" onMouseDown={requestClose}>
-      <form className="modal" onSubmit={submit} onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2>Купить актив</h2>
-          <button type="button" className="icon-button" aria-label="Закрыть форму" onClick={requestClose}>×</button>
-        </div>
+    <MobileSheet open title="Купить актив" onClose={requestClose} formId={formId} onSubmit={submit} className="wide-form-sheet" footer={<button className="primary" type="submit" form={formId}>Сохранить покупку</button>}>
 
         <div className="asset-type-grid">
           {ASSET_TYPES.map(item => (
@@ -219,15 +218,13 @@ export function PortfolioPurchaseForm({ accounts,portfolio, onSubmit, onClose }:
         </div>
 
         <label>Дата покупки
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+          <FinokDateField value={date} onChange={setDate} label="Дата покупки" />
         </label>
 
         <label>Комментарий
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
         </label>
 
-        <div className="modal-save-dock"><button className="primary" type="submit">Сохранить покупку</button></div>
-      </form>
-    </div>
+    </MobileSheet>
   );
 }

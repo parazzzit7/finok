@@ -1,4 +1,11 @@
-import { Account, Category, InvestmentAsset, PortfolioAssetType, Transaction } from "../lib/types";
+import { Account, Category, CategorySource, InvestmentAsset, PortfolioAssetType, Transaction } from "../lib/types";
+
+export type PendingPaymentPart = {
+  accountId?: string;
+  accountName: string;
+  amount: number;
+  currency?: string;
+};
 
 export type OperationIntent =
   | "expense"
@@ -54,6 +61,12 @@ export type PendingOperationFields = {
   feeCurrency?: string;
   comment?: string;
   linkedExpenseId?:string;
+  receiptFingerprint?: string;
+  receiptFingerprintV2?: string;
+  receiptSourceHash?: string;
+  receiptGroupId?: string;
+  /** Multiple physical account debits for one logical operation. */
+  paymentParts?: PendingPaymentPart[];
 };
 
 export type PendingOperation = {
@@ -66,6 +79,8 @@ export type PendingOperation = {
   createdAt: string;
   updatedAt: string;
   idempotencyKey: string;
+  /** A rule may suggest a category, but an explicit user choice must always win. */
+  categorySource?: CategorySource;
 };
 
 export type ChatParseResult = {
@@ -94,6 +109,7 @@ export type ChatParseResult = {
     feeAmount?: number;
     feeCurrency?: string;
     comment?: string;
+    paymentParts?: PendingPaymentPart[];
   };
   correctedFields?: Record<string, unknown>;
   explicitlyMentionedFields: string[];
@@ -112,7 +128,7 @@ export type ChatContext = {
 };
 
 export type OperationCommitActions = {
-  addTransaction: (tx: Omit<Transaction, "id">) => string;
+  addTransaction: (tx: Omit<Transaction, "id">) => string | {ok:boolean;error?:string};
   addInvestmentAsset: (asset: Omit<InvestmentAsset, "id" | "status">) => string;
   sellInvestmentAsset?: (id:string,sale:{saleAmount:number;saleCommission:number;saleCurrency:string;saleCommissionCurrency:string;saleExchangeRate:number;saleCommissionExchangeRate:number;saleAccountExchangeRate:number;saleAccountAmount:number;saleBaseAmount:number;saleAccountId:string;saleDate:string;saleComment?:string;saleQuantity?:number})=>void;
 };

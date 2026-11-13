@@ -4,8 +4,9 @@ import { buildLedgerEntries, accountBalanceFromLedger } from "../src/lib/ledger"
 import { canonicalAccountType, isCreditAccount } from "../src/lib/accountTypes";
 import { formatMoney } from "../src/lib/money";
 import type { FinanceState } from "../src/lib/types";
+import {readFinokDeviceState} from "./finokDeviceState";
 
-async function readPersistedState(page:Page){return page.evaluate(async()=>new Promise<FinanceState|null>((resolve,reject)=>{const request=indexedDB.open("finok-device-v1",1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const transaction=db.transaction("state","readonly");const get=transaction.objectStore("state").get("finance-state");get.onsuccess=()=>resolve((get.result as FinanceState|undefined)??null);get.onerror=()=>reject(get.error)}}))}
+async function readPersistedState(page:Page){return readFinokDeviceState(page)}
 function normalizedMoney(value:string){return value.replace(/\s/g," ").trim()}
 
 test("Money OK автоматически использует специальный импорт и повтор не меняет данные",async({page},testInfo)=>{
@@ -35,16 +36,19 @@ test("Money OK автоматически использует специаль�
   const storeBalances=new Map(state.accounts.map(account=>[account.id,accountBalanceFromLedger(account.initialBalance,account.id,entries)]));
   const rendered=new Map<string,{text:string;kind:string|null}>();
   for(const tab of ["Счета","Долги","Вклады"]){await page.getByRole("button",{name:tab,exact:true}).click();const cards=page.locator(".account-card[data-account-id]");for(let index=0;index<await cards.count();index++){const card=cards.nth(index);const id=await card.getAttribute("data-account-id");if(id)rendered.set(id,{text:await card.locator(".compact-account-balance").innerText(),kind:await card.getAttribute("data-balance-kind")})}}
-  const visibleAccounts=state.accounts.filter(account=>!account.archived&&(["deposit"].includes(canonicalAccountType(account.type))||isCreditAccount(account)||["cash","debit_card","bank_account","savings_account"].includes(canonicalAccountType(account.type))));
+  const visibleAccounts=state.accounts.filter(account=>!account.archived);
   expect(rendered.size).toBe(visibleAccounts.length);
   for(const account of visibleAccounts){const balance=storeBalances.get(account.id)??0;const expectedAmount=isCreditAccount(account)?Math.abs(balance):balance;expect(normalizedMoney(rendered.get(account.id)?.text??""),`${account.name}: UI должен совпадать с рассчитанным Store`).toBe(normalizedMoney(formatMoney(expectedAmount,account.currency)));if(isCreditAccount(account))expect(rendered.get(account.id)?.kind).toBe(balance<0?"debt":balance>0?"positive":"zero")}
   const ozon=state.accounts.find(account=>account.name==="Озон Рассрочка")!;
   expect(storeBalances.get(ozon.id)).toBe(3623);
   expect(normalizedMoney(rendered.get(ozon.id)?.text??"")).toBe(normalizedMoney(formatMoney(3623,"RUB")));
-  await page.getByRole("button",{name:"Вклады",exact:true}).click();
-  await expect(page.getByText("Сбер Вклад",{exact:true})).toBeVisible();
+  const deposit=state.accounts.find(account=>account.name==="Сбер Вклад")!;
+  expect(canonicalAccountType(deposit.type)).toBe("deposit");
+  expect(deposit.initialBalance).toBe(0);
+  // A snapshot account is preserved even without fabricated product terms.
+  expect(normalizedMoney(rendered.get(deposit.id)?.text??"")).toBe(normalizedMoney(formatMoney(0,"RUB")));
 
-  await page.getByRole("button",{name:"Ещё",exact:true}).click({force:true});
+  await page.getByRole("button",{name:"Настройки",exact:true}).click({force:true});
   await page.getByRole("button",{name:/Мои данные/}).click();
   const wizard=page.locator('[data-testid="smart-import-wizard"]');
   await wizard.locator('input[type="file"]').setInputFiles(path.join(process.cwd(),"tests/fixtures/moneyok-sanitized.tsv"));

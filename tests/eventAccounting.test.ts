@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyEventAccounting } from "../src/lib/money";
-import { FinancialEvent, Transaction } from "../src/lib/types";
+import { UserFinancialEvent, Transaction } from "../src/lib/types";
 
-const event:FinancialEvent={id:"trip",name:"Поездка",categoryId:"events",date:"2026-07-01",status:"active",createdAt:"2026-06-01T00:00:00Z"};
+const event:UserFinancialEvent={id:"trip",name:"Поездка",categoryId:"events",date:"2026-07-01",status:"active",createdAt:"2026-06-01T00:00:00Z"};
 const operations:Transaction[]=[
   {id:"income",type:"income",amount:1000,accountId:"card",eventId:event.id,date:"2026-07-01"},
   {id:"expense",type:"expense",amount:700,accountId:"cash",eventId:event.id,date:"2026-07-02"},

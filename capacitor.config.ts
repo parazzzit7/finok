@@ -4,10 +4,9 @@ const config: CapacitorConfig = {
   appId: "app.finok.mobile",
   appName: "FinOK",
   webDir: "out",
-  server: {
-    url: "https://money-ok-clone.vercel.app",
-    cleartext: false
-  },
+  ...(process.env.CAPACITOR_SERVER_URL ? {
+    server: { url: process.env.CAPACITOR_SERVER_URL, cleartext: false }
+  } : {}),
   ios: {
     contentInset: "always",
     preferredContentMode: "mobile"

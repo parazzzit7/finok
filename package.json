@@ -5,21 +5,22 @@
   "scripts": {
     "dev": "NEXT_PUBLIC_SYNC_ENABLED=true next dev",
     "build": "next build",
+    "build:ios": "NEXT_OUTPUT=export NEXT_PUBLIC_API_BASE_URL=https://money-ok-clone.vercel.app next build && cap sync ios",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test:e2e": "playwright test",
-    "test": "tsc --outDir .test-build --module commonjs --target ES2021 --lib ES2021,DOM --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false tests/*.test.ts src/services/*.ts src/types/operations.ts src/lib/types.ts src/lib/money.ts src/lib/currency.ts src/lib/ledger.ts src/lib/backup.ts src/lib/seed.ts src/lib/productMath.ts src/lib/investmentMath.ts src/repositories/operationsRepository.ts && node --test .test-build/tests/*.test.js",
+    "test": "tsc --outDir .test-build --module commonjs --target ES2021 --lib ES2021,DOM --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false tests/*.test.ts src/services/*.ts src/types/operations.ts src/lib/types.ts src/lib/money.ts src/lib/currency.ts src/lib/ledger.ts src/lib/backup.ts src/lib/seed.ts src/lib/productMath.ts src/lib/investmentMath.ts src/lib/iosWidgetSnapshot.ts src/lib/finokDeepLinks.ts src/lib/receiptDraft.ts src/repositories/operationsRepository.ts && node --test .test-build/tests/*.test.js",
     "ios:sync": "cap sync ios",
     "ios:open": "cap open ios"
   },
   "dependencies": {
-    "@capacitor/cli": "^8.4.2",
-    "@capacitor/core": "^8.4.2",
-    "@capacitor/ios": "^8.4.2",
+    "@capacitor/cli": "8.4.3",
+    "@capacitor/core": "8.4.3",
+    "@capacitor/ios": "8.4.3",
     "@capacitor/local-notifications": "^8.2.1",
     "lucide-react": "0.468.0",
-    "next": "^15.5.13",
+    "next": "15.5.28",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "recharts": "2.15.1"
@@ -30,5 +31,10 @@
     "@types/react": "19.0.3",
     "@types/react-dom": "19.0.2",
     "typescript": "5.7.2"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "8.5.23"
+    }
   }
 }

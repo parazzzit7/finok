@@ -4,6 +4,8 @@ import { FormEvent, useId, useRef, useState } from "react";
 import { Account, FinancialProductType, InterestCapitalization, InterestFrequency } from "@/lib/types";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import { BottomSheet } from "@/components/BottomSheet";
+import {FinokDateField} from "@/components/FinokDateWheelPicker";
+import {todayDateOnly} from "@/lib/dateOnly";
 
 const CURRENCIES = ["RUB", "USD", "EUR", "KZT", "CNY"];
 
@@ -48,7 +50,7 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
   const [annualRate, setAnnualRate] = useState("");
   const [interestFrequency, setInterestFrequency] = useState<InterestFrequency>("monthly");
   const [capitalization, setCapitalization] = useState<InterestCapitalization>("capitalized");
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(todayDateOnly());
   const [endDate, setEndDate] = useState("");
   const [comment, setComment] = useState("");
   const formId=useId();
@@ -127,25 +129,25 @@ export function ProductForm({ initialType = "deposit", accounts, onSubmit, onClo
             <input inputMode="decimal" required value={annualRate} onChange={e => setAnnualRate(e.target.value)} placeholder="Например, 12,5" />
           </label>
           <label>Дата начала
-            <input type="date" required value={startDate} onChange={e => setStartDate(e.target.value)} />
+            <FinokDateField value={startDate} onChange={setStartDate} label="Дата начала" />
           </label>
         </div>
 
         <details ref={disclosureRef} className="form-disclosure" onToggle={event=>{if(event.currentTarget.open)requestAnimationFrame(()=>disclosureRef.current?.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}))}}>
-          <summary>Дополнительные параметры <span>Начисление, капитализация и срок</span></summary>
-          <div className="disclosure-fields"><label>Капитализация процентов
+          <summary>Дополнительные параметры <span>{type === "deposit" ? "Начисление, капитализация и срок" : "Начисление, срок и комментарий"}</span></summary>
+          <div className="disclosure-fields">{type === "deposit" && <label>Капитализация процентов
           <select value={capitalization} onChange={e => setCapitalization(e.target.value as InterestCapitalization)}>
             <option value="capitalized">С капитализацией</option>
             <option value="simple">Без капитализации</option>
           </select>
-        </label>
+        </label>}
           <label>Начисление процентов
             <select value={interestFrequency} onChange={e => setInterestFrequency(e.target.value as InterestFrequency)}>
               {FREQUENCIES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
           <label>Дата окончания
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
+            <FinokDateField value={endDate} onChange={setEndDate} label="Дата окончания" />
           </label>
           <label>Комментарий
           <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Необязательно" />
