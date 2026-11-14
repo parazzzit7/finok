@@ -10,9 +10,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test:e2e": "playwright test",
-    "test": "tsc --outDir .test-build --module commonjs --target ES2021 --lib ES2021,DOM --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false tests/*.test.ts src/services/*.ts src/types/operations.ts src/lib/types.ts src/lib/money.ts src/lib/currency.ts src/lib/ledger.ts src/lib/backup.ts src/lib/seed.ts src/lib/productMath.ts src/lib/investmentMath.ts src/lib/iosWidgetSnapshot.ts src/lib/finokDeepLinks.ts src/lib/receiptDraft.ts src/repositories/operationsRepository.ts && node --test .test-build/tests/*.test.js",
+    "test": "tsc --outDir .test-build --module commonjs --target ES2021 --lib ES2021,DOM --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false tests/*.test.ts src/services/*.ts src/types/operations.ts src/lib/types.ts src/lib/money.ts src/lib/currency.ts src/lib/ledger.ts src/lib/backup.ts src/lib/seed.ts src/lib/productMath.ts src/lib/investmentMath.ts src/lib/iosWidgetSnapshot.ts src/lib/finokDeepLinks.ts src/lib/receiptDraft.ts src/repositories/operationsRepository.ts && node --conditions=react-server --test .test-build/tests/*.test.js",
     "ios:sync": "cap sync ios",
-    "ios:open": "cap open ios"
+    "ios:open": "cap open ios",
+    "test:telegram": "tsc --outDir .test-build --module commonjs --target ES2021 --lib ES2021,DOM --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false tests/telegramFoundation.test.ts && node --conditions=react-server --test .test-build/tests/telegramFoundation.test.js"
   },
   "dependencies": {
     "@capacitor/cli": "8.4.3",
@@ -23,7 +24,8 @@
     "next": "15.5.28",
     "react": "19.0.0",
     "react-dom": "19.0.0",
-    "recharts": "2.15.1"
+    "recharts": "2.15.1",
+    "server-only": "0.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.0",
