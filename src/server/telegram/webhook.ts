@@ -39,7 +39,7 @@ function parseUpdate(value: unknown, config: TelegramConfig): IngestItem {
         item.userId = user.id;
         item.chatId = message.chat.id;
         item.language = typeof user.language_code === 'string' ? user.language_code.slice(0, 16) : null;
-        item.payload = { chat_id: item.chatId, text, reply_markup: { inline_keyboard: [[{ text: 'Открыть FinOK', url: config.miniAppUrl }], [{ text: 'Как это работает', callback_data: 'finok_help' }]] } };
+        item.payload = { chat_id: item.chatId, text, reply_markup: { inline_keyboard: [[{ text: 'Открыть FinOK', web_app: { url: `${config.miniAppUrl.replace(/\/$/, '')}/telegram` } }], [{ text: 'Как это работает', callback_data: 'finok_help' }]] } };
     }
     return item;
 }
