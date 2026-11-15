@@ -27,6 +27,8 @@ test('signed session renders Lavi and leaves financial APIs untouched', async ({
   await page.goto('/telegram');
   await expect(page.getByText('Подключено к Telegram')).toBeVisible();
   await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await page.evaluate(() => document.documentElement.style.setProperty('--tg-safe-area-inset-top', '50px'));
+  await expect(page.locator('main')).toHaveCSS('padding-top', '50px');
   for (const name of ['Счета', 'Операции', 'Аналитика']) await expect(page.getByRole('heading', { name })).toBeVisible();
   await expect(page.getByText('Аккаунт FinOK пока не привязан.')).toBeVisible();
   expect(requests).toEqual(['/api/telegram/mini-app/session']);

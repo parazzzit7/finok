@@ -3,7 +3,7 @@
   background: var(--lavi-bg, #f7f7fb);
   color: var(--lavi-text, #20222b);
   font-family: 'Inter', system-ui, sans-serif;
-  padding: max(24px, env(safe-area-inset-top), var(--tg-content-safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right), var(--tg-content-safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom), var(--tg-content-safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left), var(--tg-content-safe-area-inset-left, 0px));
+  padding: max(24px, env(safe-area-inset-top), var(--tg-safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right), var(--tg-safe-area-inset-right, 0px), var(--tg-content-safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left), var(--tg-safe-area-inset-left, 0px), var(--tg-content-safe-area-inset-left, 0px));
 }
 .content { max-width: 600px; margin: 0 auto; }
 .header { display: flex; align-items: center; gap: 11px; margin-bottom: 38px; }
