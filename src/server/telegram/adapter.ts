@@ -6,6 +6,7 @@ export type SendMessage = {
         inline_keyboard: Array<Array<{
             text: string;
             url?: string;
+            web_app?: { url: string };
             callback_data?: string;
         }>>;
     };

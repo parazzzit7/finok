@@ -1,0 +1,21 @@
+.screen {
+  min-height: var(--tg-viewport-stable-height, 100dvh);
+  background: var(--lavi-bg, #f7f7fb);
+  color: var(--lavi-text, #20222b);
+  font-family: 'Inter', system-ui, sans-serif;
+  padding: max(24px, env(safe-area-inset-top), var(--tg-safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right), var(--tg-safe-area-inset-right, 0px), var(--tg-content-safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left), var(--tg-safe-area-inset-left, 0px), var(--tg-content-safe-area-inset-left, 0px));
+}
+.content { max-width: 600px; margin: 0 auto; }
+.header { display: flex; align-items: center; gap: 11px; margin-bottom: 38px; }
+.header h1 { font-size: 25px; margin: 0; letter-spacing: -.04em; }
+.mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--lavi-accent, #6958df); color: var(--lavi-accent-text, #fff); font-weight: 800; font-size: 20px; }
+.hero { padding: 24px; border-radius: 24px; background: var(--lavi-card, #fff); }
+.hero h2 { margin: 14px 0 10px; font-size: 28px; line-height: 1.15; letter-spacing: -.04em; }
+.hero p, .card p, .note { color: var(--lavi-hint, #6d7280); font-size: 15px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.status { color: var(--lavi-accent, #6958df); font-weight: 700; font-size: 13px; }
+.sections { display: grid; gap: 10px; margin-top: 14px; }
+.card { display: grid; grid-template-columns: 42px 1fr; column-gap: 12px; padding: 17px; background: var(--lavi-card, #fff); border-radius: 18px; min-width: 0; }
+.card span { grid-row: span 2; display: grid; place-items: center; border-radius: 13px; background: var(--lavi-bg, #f7f7fb); color: var(--lavi-accent, #6958df); font-size: 22px; }
+.card h2 { margin: 0; font-size: 16px; }
+.card p { font-size: 13px; }
+.note { margin: 22px 4px; }

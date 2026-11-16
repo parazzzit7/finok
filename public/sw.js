@@ -40,6 +40,9 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
+  // Telegram must never overwrite or fall back to the FinOK root shell.
+  if (request.mode === "navigate" && url.pathname === "/telegram") return;
+
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).then(response => {
       if (response.ok) caches.open(CACHE).then(cache => cache.put("/", response.clone()));
