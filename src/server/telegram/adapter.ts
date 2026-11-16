@@ -1,15 +1,23 @@
 import 'server-only';
+export type ReplyKeyboard = {
+    keyboard: Array<Array<{ text: string }>>;
+    inline_keyboard?: never;
+    resize_keyboard?: boolean;
+    one_time_keyboard?: boolean;
+};
+export type InlineKeyboard = {
+    keyboard?: never;
+    inline_keyboard: Array<Array<{
+        text: string;
+        url?: string;
+        web_app?: { url: string };
+        callback_data?: string;
+    }>>;
+};
 export type SendMessage = {
     chat_id: number;
     text: string;
-    reply_markup?: {
-        inline_keyboard: Array<Array<{
-            text: string;
-            url?: string;
-            web_app?: { url: string };
-            callback_data?: string;
-        }>>;
-    };
+    reply_markup?: InlineKeyboard | ReplyKeyboard;
 };
 export interface TelegramAdapter {
     sendMessage(message: SendMessage): Promise<void>;
