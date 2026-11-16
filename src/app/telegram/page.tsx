@@ -1,10 +1,12 @@
 'use client';
 
 import Script from 'next/script';
+import Finance from './Finance';
 import { useEffect, useState } from 'react';
 import styles from './telegram.module.css';
 
 type TelegramWebApp = {
+  BackButton?: { show():void; hide():void; onClick(fn:()=>void):void; offClick(fn:()=>void):void };
   initData: string;
   themeParams: { bg_color?: string; text_color?: string; hint_color?: string; button_color?: string; button_text_color?: string; secondary_bg_color?: string };
   ready(): void;
@@ -20,7 +22,7 @@ type Screen = 'loading' | 'outside' | 'error' | 'connected';
 export default function TelegramPage() {
   const [sdkLoaded, setSdkLoaded] = useState(false);
   const [screen, setScreen] = useState<Screen>('loading');
-  const [linked, setLinked] = useState(false);
+
 
   useEffect(() => {
     if (!sdkLoaded) return;
@@ -58,7 +60,7 @@ export default function TelegramPage() {
       if (!response.ok) throw new Error('Session unavailable');
       const result = await response.json() as { ok: boolean; authenticated: boolean; linked: boolean };
       if (!result.ok || !result.authenticated) throw new Error('Invalid session');
-      setLinked(result.linked);
+
       setScreen('connected');
     };
     void connect().catch(() => { if (!controller.signal.aborted) setScreen('error'); });
@@ -75,13 +77,11 @@ export default function TelegramPage() {
       <header className={styles.header}><span className={styles.mark} aria-hidden="true">L</span><h1>Lavi</h1></header>
       {screen === 'loading' && <section className={styles.hero} role="status"><h2>Подключаемся к Telegram</h2><p>Проверяем подключение…</p></section>}
       {screen === 'outside' && <section className={styles.hero}><h2>Откройте Lavi в Telegram</h2><p>Перейдите в бот Lavi и нажмите «Открыть FinOK».</p></section>}
-      {screen === 'error' && <section className={styles.hero} role="alert"><h2>Не удалось подключиться</h2><p>Откройте приложение заново из Telegram и попробуйте ещё раз.</p></section>}
+      {screen === 'error' && <section className={styles.hero} role="alert"><h2>Не удалось подключиться</h2><p>Откройте приложение заново из Telegram и попробуйте ещё раз.</p><button onClick={() => {setScreen('loading');setSdkLoaded(false);setTimeout(()=>setSdkLoaded(true),0);}}>Попробовать снова</button></section>}
       {screen === 'connected' && <>
-        <section className={styles.hero}><span className={styles.status}>● Подключено к Telegram</span><h2>Ваши финансы под рукой</h2><p>Данные Telegram хранятся отдельно. {linked ? 'Аккаунт FinOK привязан.' : 'Аккаунт FinOK пока не привязан.'}</p></section>
-        <section className={styles.sections} aria-label="Разделы Lavi">
-          {['Счета', 'Операции', 'Аналитика'].map((name, index) => <div className={styles.card} key={name}><span aria-hidden="true">{['◈', '↔', '◔'][index]}</span><h2>{name}</h2><p>Скоро в Lavi</p></div>)}
-        </section>
-        <p className={styles.note}>Синхронизация с FinOK будет подключена следующим этапом.</p>
+        <span className={styles.status}>● Подключено к Telegram</span>
+        <Finance reauthorize={() => {setScreen('loading');setSdkLoaded(false);setTimeout(()=>setSdkLoaded(true),0);}} />
+        <p className={styles.note}>Данные Lavi хранятся отдельно. Синхронизация с FinOK будет подключена следующим этапом.</p>
       </>}
     </div>
   </main>;

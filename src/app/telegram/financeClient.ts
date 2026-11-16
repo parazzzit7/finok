@@ -1,0 +1,11 @@
+export type Account={id:string;name:string;type:string;status:string;currency:string;opening_balance:string;balance:string;version:string};
+export type Category={id:string;name:string;kind:string;version:string};
+export type Operation={id:string;type:string;description:string|null;occurred_at:string;version:string;category:Category|null;parts:{account_id:string;direction:string;amount:string;currency:string;account:{name:string}}[]};
+export type Analytics={operation_count:number;totals:{type:string;currency:string;amount:string}[];categories:{name:string;type:string;currency:string;amount:string}[];total_balance:{currency:string;amount:string}[]};
+export type Bootstrap={accounts:Account[];categories:Category[];operations:Operation[];analytics:Analytics};
+export class FinanceError extends Error {constructor(public status:number){super(status===409?'Данные изменились. Обновите страницу и повторите.':status===401?'Сессия истекла. Подключитесь снова.':status===422?'Проверьте поля. Валюту счёта с историей менять нельзя.':'Не удалось загрузить данные. Попробуйте снова.');}}
+export async function api<T>(path:string,method='GET',body?:unknown,signal?:AbortSignal):Promise<T>{const response=await fetch('/api/telegram/mini-app/'+path,{method,credentials:'same-origin',cache:'no-store',signal,...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});if(!response.ok)throw new FinanceError(response.status);return response.json();}
+export function money(value:string,currency:string){if(!/^-?\d+(\.\d{1,4})?$/.test(value))return '—';const [whole,fraction='']=value.split('.');return whole.replace(/\B(?=(\d{3})+(?!\d))/g,' ')+(fraction?','+fraction:'')+' '+currency;}
+export function positive(value:string){return /^\d{1,16}([.,]\d{1,4})?$/.test(value)&&BigInt(value.replace(',','.').replace('.','').replace(/^0+/, '')||'0')>BigInt(0);}
+export function sameMoney(a:string,b:string){const scaled=(s:string)=>{const[w,f='']=s.replace(',','.').split('.');return BigInt(w)*BigInt(10000)+BigInt(f.padEnd(4,'0'));};return positive(a)&&positive(b)&&scaled(a)===scaled(b);}
+export const kindLabel:Record<string,string>={expense:'Расход',income:'Доход',transfer:'Перевод',cash:'Наличные',bank:'Банк',card:'Карта',other:'Другой'};

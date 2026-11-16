@@ -19,3 +19,5 @@
 .card h2 { margin: 0; font-size: 16px; }
 .card p { font-size: 13px; }
 .note { margin: 22px 4px; }
+
+.note{color:var(--lavi-text, #20222b);opacity:.75}.status{color:var(--lavi-text,#20222b)}
