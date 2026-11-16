@@ -7,6 +7,7 @@ import styles from './telegram.module.css';
 
 type TelegramWebApp = {
   BackButton?: { show():void; hide():void; onClick(fn:()=>void):void; offClick(fn:()=>void):void };
+  colorScheme?: 'light' | 'dark';
   initData: string;
   themeParams: { bg_color?: string; text_color?: string; hint_color?: string; button_color?: string; button_text_color?: string; secondary_bg_color?: string };
   ready(): void;
@@ -37,6 +38,9 @@ export default function TelegramPage() {
         '--lavi-accent-text': theme.button_text_color, '--lavi-card': theme.secondary_bg_color
       };
       for (const [key, value] of Object.entries(colors)) if (value && /^#[\da-f]{6}$/i.test(value)) root.style.setProperty(key, value);
+      const bg=theme.bg_color;
+      const dark=app.colorScheme==='dark'||(!app.colorScheme&&bg&&/^#[\da-f]{6}$/i.test(bg)&&(parseInt(bg.slice(1,3),16)*299+parseInt(bg.slice(3,5),16)*587+parseInt(bg.slice(5,7),16)*114)<128000);
+      root.style.setProperty('--lavi-color-scheme',dark?'dark':'light');
       try {
         if (theme.bg_color && /^#[\da-f]{6}$/i.test(theme.bg_color)) {
           app.setHeaderColor?.(theme.bg_color);
@@ -67,21 +71,21 @@ export default function TelegramPage() {
     return () => {
       controller.abort();
       app.offEvent?.('themeChanged', updateTheme);
-      for (const key of ['--lavi-bg', '--lavi-text', '--lavi-hint', '--lavi-accent', '--lavi-accent-text', '--lavi-card']) root.style.removeProperty(key);
+      for (const key of ['--lavi-color-scheme', '--lavi-bg', '--lavi-text', '--lavi-hint', '--lavi-accent', '--lavi-accent-text', '--lavi-card']) root.style.removeProperty(key);
     };
   }, [sdkLoaded]);
 
   return <main className={styles.screen}>
     <Script src="https://telegram.org/js/telegram-web-app.js" strategy="afterInteractive" onLoad={() => setSdkLoaded(true)} onError={() => setScreen('outside')} />
     <div className={styles.content}>
-      <header className={styles.header}><span className={styles.mark} aria-hidden="true">L</span><h1>Lavi</h1></header>
+      <header className={styles.header}><span className={styles.mark} aria-hidden="true">L</span><div><h1>Lavi</h1><span className={styles.subtitle}>Ваш финансовый помощник</span></div></header>
       {screen === 'loading' && <section className={styles.hero} role="status"><h2>Подключаемся к Telegram</h2><p>Проверяем подключение…</p></section>}
       {screen === 'outside' && <section className={styles.hero}><h2>Откройте Lavi в Telegram</h2><p>Перейдите в бот Lavi и нажмите «Открыть FinOK».</p></section>}
       {screen === 'error' && <section className={styles.hero} role="alert"><h2>Не удалось подключиться</h2><p>Откройте приложение заново из Telegram и попробуйте ещё раз.</p><button onClick={() => {setScreen('loading');setSdkLoaded(false);setTimeout(()=>setSdkLoaded(true),0);}}>Попробовать снова</button></section>}
       {screen === 'connected' && <>
-        <span className={styles.status}>● Подключено к Telegram</span>
+        <span className={styles.status} aria-label="Подключено к Telegram" title="Подключено к Telegram">●</span>
         <Finance reauthorize={() => {setScreen('loading');setSdkLoaded(false);setTimeout(()=>setSdkLoaded(true),0);}} />
-        <p className={styles.note}>Данные Lavi хранятся отдельно. Синхронизация с FinOK будет подключена следующим этапом.</p>
+
       </>}
     </div>
   </main>;
