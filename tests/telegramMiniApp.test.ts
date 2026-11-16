@@ -6,7 +6,7 @@ import { handleMiniAppSession, verifyInitData } from '../src/server/telegram/min
 const token = 'synthetic-bot-token';
 const databaseUrl = 'https://ingestion.example.test';
 const databaseKey = 'synthetic-service-key';
-const env = { TELEGRAM_BOT_TOKEN: token, TELEGRAM_INGEST_SUPABASE_URL: databaseUrl, TELEGRAM_INGEST_SUPABASE_SERVICE_ROLE_KEY: databaseKey, SUPABASE_URL: 'https://financial.example.test' };
+const env = { TELEGRAM_BOT_TOKEN: token, TELEGRAM_INGEST_SUPABASE_URL: databaseUrl, TELEGRAM_INGEST_SUPABASE_SERVICE_ROLE_KEY: databaseKey, SUPABASE_URL: 'https://financial.example.test', TELEGRAM_MINI_APP_URL: 'https://example.test' };
 function signed(fields: Record<string, string>) {
   const params = new URLSearchParams(fields);
   const check = [...params.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, value]) => `${key}=${value}`).join('\n');
@@ -17,14 +17,14 @@ function signed(fields: Record<string, string>) {
 function raw(user = JSON.stringify({ id: 42, language_code: 'ru' }), seconds = Math.floor(Date.now() / 1000)) {
   return signed({ auth_date: String(seconds), user, query_id: 'synthetic' });
 }
-function request(body: string, type = 'text/plain') { return new Request('https://example.test/api/telegram/mini-app/session', { method: 'POST', headers: { 'content-type': type }, body }); }
+function request(body: string, type = 'application/json') { return new Request('https://example.test/api/telegram/mini-app/session', { method: 'POST', headers: { 'content-type': type, origin: 'https://example.test' }, body: JSON.stringify({ initData: body }) }); }
 
 test('valid signed initData returns minimal linked state from ingestion only', async () => {
   const calls: string[] = [];
-  const transport = (async (input: RequestInfo | URL) => { calls.push(String(input)); return Response.json([{ finok_user_id: 'synthetic-linked-id' }]); }) as typeof fetch;
+  const transport = (async (input: RequestInfo | URL) => { calls.push(String(input)); return Response.json({ id: 'session-id', telegram_user_id: '42', expires_at: new Date(Date.now() + 43200000).toISOString(), revoked_at: null, first_name: null, username: null, linked: true }); }) as typeof fetch;
   const response = await handleMiniAppSession(request(raw()), env, transport);
   const body = await response.text();
-  assert.deepEqual(JSON.parse(body), { ok: true, telegramUserId: 42, languageCode: 'ru', linked: true });
+  assert.deepEqual(JSON.parse(body), { ok: true, authenticated: true, user: { id: '42', firstName: null, username: null }, linked: true });
   assert.equal(calls.length, 1);
   assert.equal(new URL(calls[0]).origin, databaseUrl);
   assert.equal(body.includes(token), false);
@@ -47,7 +47,7 @@ test('bad signature, stale date, missing user and duplicate parameters are rejec
 
 test('rejects oversized body and wrong content type', async () => {
   assert.equal((await handleMiniAppSession(request('x'.repeat(8193)), env)).status, 413);
-  assert.equal((await handleMiniAppSession(request(raw(), 'application/json'), env)).status, 415);
+  assert.equal((await handleMiniAppSession(request(raw(), 'text/plain'), env)).status, 415);
 });
 
 test('database errors reveal no secrets and same financial project is rejected', async () => {
@@ -56,7 +56,7 @@ test('database errors reveal no secrets and same financial project is rejected',
   const transport = (async () => { calls++; throw new Error(token); }) as typeof fetch;
   const response = await handleMiniAppSession(request(raw()), sameDatabase, transport);
   const body = await response.text();
-  assert.equal(response.status, 503);
+  assert.equal(response.status, 500);
   assert.equal(calls, 0);
   assert.equal(body.includes(token), false);
   assert.equal(body.includes(databaseKey), false);

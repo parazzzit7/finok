@@ -11,3 +11,18 @@ MVP принимает одну out часть расхода, одну in ча�
 Самопроверка охватывает три риска — незаметное округление, подмена владельца и неверное движение перевода. Тесты проверяют точные decimal преобразования и overflow, owner injection и чужие сущности, направления частей и суммы перевода. SQL, API и UI в T-03.1B не изменяются.
 
 Проверки T-03.1B — 44 targeted domain tests, существующие Telegram tests, полный unit suite, typecheck, lint, production build и diff check. Фактические результаты приведены в отчёте подэтапа. E2E и iOS в этом подэтапе не запускаются. Rollback кода — revert commit подэтапа; пользовательские данные и схема не меняются.
+
+
+## T-03.2A — серверные web-сессии
+
+Миграция `20261116073524_telegram_web_sessions.sql` добавляет telegram_web_sessions и три service-role-only SECURITY DEFINER RPC с фиксированным search_path. Создание сериализовано по Telegram user ID и атомарно выполняет upsert пользователя, starter categories, отзыв прежней cookie того же владельца и ограничение пяти активных сессий. Шестая сессия отзывает старейшую. Профиль хранится только в минимальном виде first_name/username в сессии, полный initData не сохраняется.
+
+Opaque token создаётся из 32 random bytes и отправляется только в HttpOnly cookie lavi_tg_session. В БД поступает SHA-256 hash. Срок 12 часов проверяется в SQL и server-only helper requireTelegramSession. Cookie имеет Path=/, SameSite=Lax, Max-Age=43200 и Secure при NODE_ENV=production. В тестах допускается NODE_ENV=test для локального HTTP.
+
+POST session теперь принимает JSON с единственным initData. HMAC/600 секунд проверяются до DB. GET проверяет cookie/hash/expiry/revoke, DELETE идемпотентно отзывает текущий hash и очищает cookie. Все ответы no-store. Origin мутаций сопоставляется с TELEGRAM_MINI_APP_URL и доверенными Vercel environment URLs; Host и forwarded headers не используются как allowlist. На localhost есть явно ограниченный development path.
+
+Страница сохраняет SDK/theme/safe-area и сначала пробует GET, затем при 401 делает POST JSON. Browser E2E fixture обновлён под новый ответ, сами E2E по условиям подэтапа не запускались.
+
+Проверки — 8 новых session tests, 29 существующих Telegram tests, 6 структурных finance migration tests в полном suite; полный suite 383 passed. Typecheck/lint/build/diff check PASS. Исполняемая SQL-проверка tests/telegramWebSession.database.cjs использует внешний временный PGlite 0.3.14 через NODE_PATH, без добавления dependency в проект. Она проверила исполнение миграций, cap/rotation/revoke/rollback, seed idempotency и отказ anon/authenticated. Команда воспроизведения после установки PGlite в отдельный временный каталог — NODE_PATH=<temporary-prefix>/node_modules node tests/telegramWebSession.database.cjs. PGlite использует одно подключение, параллельные hosted-сессии Supabase здесь не проверялись.
+
+Для будущего release миграции finance и sessions должны быть применены по порядку до активации кода. Rollback — вернуть deployment на предыдущий проверенный код; сессии и migration history сохранять. В этом подэтапе миграции выполнялись только в локальной in-memory БД, удалённые базы и Production не менялись.

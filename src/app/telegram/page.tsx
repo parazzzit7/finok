@@ -47,15 +47,21 @@ export default function TelegramPage() {
     updateTheme();
     app.onEvent?.('themeChanged', updateTheme);
     const controller = new AbortController();
-    void fetch('/api/telegram/mini-app/session', {
-      method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: app.initData, signal: controller.signal, cache: 'no-store'
-    }).then(async response => {
+    const connect = async () => {
+      let response = await fetch('/api/telegram/mini-app/session', { signal: controller.signal, cache: 'no-store' });
+      if (response.status === 401) {
+        response = await fetch('/api/telegram/mini-app/session', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ initData: app.initData }), signal: controller.signal, cache: 'no-store'
+        });
+      }
       if (!response.ok) throw new Error('Session unavailable');
-      const result = await response.json() as { ok: boolean; linked: boolean };
-      if (!result.ok) throw new Error('Invalid session');
+      const result = await response.json() as { ok: boolean; authenticated: boolean; linked: boolean };
+      if (!result.ok || !result.authenticated) throw new Error('Invalid session');
       setLinked(result.linked);
       setScreen('connected');
-    }).catch(() => { if (!controller.signal.aborted) setScreen('error'); });
+    };
+    void connect().catch(() => { if (!controller.signal.aborted) setScreen('error'); });
     return () => {
       controller.abort();
       app.offEvent?.('themeChanged', updateTheme);

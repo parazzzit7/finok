@@ -11,7 +11,7 @@ test('outside Telegram shows an explanation without crashing', async ({ page }) 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-test('signed session renders Lavi and leaves financial APIs untouched', async ({ page }) => {
+test('authenticated session renders Lavi and leaves financial APIs untouched', async ({ page }) => {
   const requests: string[] = [];
   await page.addInitScript(() => {
     (window as any).Telegram = { WebApp: { initData: 'synthetic', themeParams: { bg_color: '#ffffff' }, ready() {}, expand() {} } };
@@ -20,7 +20,7 @@ test('signed session renders Lavi and leaves financial APIs untouched', async ({
   await page.route('**/api/**', async route => {
     requests.push(new URL(route.request().url()).pathname);
     if (route.request().url().endsWith('/api/telegram/mini-app/session')) {
-      return route.fulfill({ json: { ok: true, telegramUserId: 42, languageCode: 'ru', linked: false } });
+      return route.fulfill({ json: { ok: true, authenticated: true, user: { id: '42', firstName: 'Test', username: null }, linked: false } });
     }
     return route.abort();
   });
