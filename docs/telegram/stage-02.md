@@ -2,7 +2,7 @@
 
 Ветка основана на main `73ac7df4f6970ecb76e23fb539da40a3a66e07cb`. Кнопка /start использует `web_app.url` с маршрутом `/telegram`. Официальный SDK сообщает тему и viewport, приложение вызывает ready/expand и обрабатывает отсутствие Telegram. Клиент отправляет только raw initData на сервер и не обращается к IndexedDB или финансовой базе.
 
-`POST /api/telegram/mini-app/session` ограничивает тело 8192 байтами и принимает text/plain. HMAC-SHA-256 следует алгоритму Telegram, с `WebAppData`, проверкой подписи через timingSafeEqual, уникальными параметрами, положительным user id и сроком auth_date 24 часа. Выбор 24 часов ограничивает срок повторного использования подписанных данных. Возвращаются только ok, telegramUserId, languageCode и linked. Привязка читается server-side из отдельного ingestion store. Финансовые записи и пользовательские данные БД не изменяются.
+`POST /api/telegram/mini-app/session` ограничивает тело 8192 байтами и принимает text/plain. HMAC-SHA-256 следует алгоритму Telegram, с `WebAppData`, проверкой подписи через timingSafeEqual, уникальными параметрами, положительным user id и сроком auth_date 10 минут. Это ограничивает окно replay десятью минутами; повторное использование внутри этого окна остаётся возможным. Возвращаются только ok, telegramUserId, languageCode и linked. Привязка читается server-side из отдельного ingestion store. Финансовые записи и пользовательские данные БД не изменяются.
 
 Service worker пропускает навигацию `/telegram` без кэширования и fallback на корень, чтобы отдельный экран не перезаписал кэш FinOK. Фактически установленные старые версии service worker обновляются браузером в обычном режиме.
 

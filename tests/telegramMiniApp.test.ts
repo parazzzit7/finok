@@ -66,3 +66,23 @@ test('rejects invalid user id and future auth date', () => {
   assert.equal(verifyInitData(raw(JSON.stringify({ id: -1 })), token), null);
   assert.equal(verifyInitData(raw(undefined, Math.floor(Date.now() / 1000) + 60), token), null);
 });
+
+test('accepts initData at 599 and 600 seconds and rejects 601 seconds and future dates', () => {
+  const nowSeconds = 1_800_000_000;
+  const nowMilliseconds = nowSeconds * 1000;
+  const user = { id: 42, languageCode: 'ru' };
+  assert.deepEqual(verifyInitData(raw(undefined, nowSeconds - 599), token, nowMilliseconds), user);
+  assert.deepEqual(verifyInitData(raw(undefined, nowSeconds - 600), token, nowMilliseconds), user);
+  assert.equal(verifyInitData(raw(undefined, nowSeconds - 601), token, nowMilliseconds), null);
+  assert.equal(verifyInitData(raw(undefined, nowSeconds + 1), token, nowMilliseconds), null);
+});
+
+test('incorrect signature is rejected before any database request', async () => {
+  let calls = 0;
+  const transport = (async () => { calls++; return Response.json([]); }) as typeof fetch;
+  const params = new URLSearchParams(raw());
+  params.set('hash', '0'.repeat(64));
+  const response = await handleMiniAppSession(request(params.toString()), env, transport);
+  assert.equal(response.status, 401);
+  assert.equal(calls, 0);
+});

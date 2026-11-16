@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { ingestionConfig } from './config';
 
 const MAX_BODY_BYTES = 8192;
-const MAX_AUTH_AGE_SECONDS = 86400;
+const MAX_AUTH_AGE_SECONDS = 600;
 type VerifiedUser = { id: number; languageCode: string | null };
 
 export function verifyInitData(raw: string, token: string, now = Date.now()): VerifiedUser | null {
