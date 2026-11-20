@@ -5,7 +5,7 @@ import type { TelegramAdapter, SendMessage } from './adapter';
 import type { IngestionStore, IngestItem } from './store';
 import type { TextMessage, TextOperationFlow } from './text/flow';
 const MAX_BODY_BYTES = 64 * 1024;
-const welcome = 'Привет! Я помогу быстро записывать расходы, доходы и переводы в FinOK.\n\nМожно будет написать операцию текстом, отправить голосовое или сфотографировать чек.\n\nОткрой FinOK, чтобы посмотреть счета, историю и аналитику.';
+const welcome = 'Привет! Я Lavi. Помогу записывать расходы, доходы и переводы.\n\nНапишите операцию, например «Кофе 350». Я покажу черновик и попрошу подтверждение.\n\nОткройте Lavi, чтобы посмотреть счета, историю и аналитику.';
 const help = 'Напишите одну операцию, например «Кофе 350 с карты». Я покажу черновик. Нажмите «Подтвердить», чтобы сохранить, или «Отменить». Для изменения отправьте операцию заново. Счета, история и аналитика доступны в Mini App.';
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 function identifier(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0; }
@@ -41,7 +41,7 @@ function parseUpdate(value: unknown, config: TelegramConfig): IngestItem {
         item.userId = user.id;
         item.chatId = message.chat.id;
         item.language = typeof user.language_code === 'string' ? user.language_code.slice(0, 16) : null;
-        item.payload = { chat_id: item.chatId, text, reply_markup: { inline_keyboard: [[{ text: 'Открыть FinOK', web_app: { url: `${config.miniAppUrl.replace(/\/$/, '')}/telegram` } }], [{ text: 'Как это работает', callback_data: 'finok_help' }]] } };
+        item.payload = { chat_id: item.chatId, text, reply_markup: { inline_keyboard: [[{ text: 'Открыть Lavi', web_app: { url: `${config.miniAppUrl.replace(/\/$/, '')}/telegram` } }], [{ text: 'Как это работает', callback_data: 'finok_help' }]] } };
     }
     return item;
 }
