@@ -19,7 +19,9 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
  const delayed=await rpc('create',101);assert.equal(delayed.status,'superseded');assert.equal((await rpc('get')).id,second.id);
  assert.equal(await rpc('confirm',102,second.id,99),null);
  await assert.rejects(rpc('create',104));
- const confirmed=await rpc('confirm',102,second.id);assert.equal(confirmed.status,'confirmed');assert.ok(confirmed.confirmed_at);assert.equal((await rpc('confirm',102,second.id)).confirmed_at,confirmed.confirmed_at);
+ // T-05.2 requires an operation receipt for confirmed; generic transition is rejected.
+ await assert.rejects(rpc('confirm',102,second.id));
+ assert.equal((await rpc('cancel',102,second.id)).status,'cancelled');
  const third=await rpc('create',103);assert.equal((await rpc('cancel',103,third.id)).status,'cancelled');assert.ok((await rpc('cancel',103,third.id)).cancelled_at);
  const fourth=await rpc('create',105);assert.equal((await rpc('fail',105,fourth.id)).status,'failed');
  await db.exec("insert into telegram_updates(update_id,telegram_user_id,update_type) values(106,42,'text'),(107,42,'text')");

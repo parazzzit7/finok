@@ -99,7 +99,7 @@ export function parseTextOperation(raw: string, context: ParseContext): ParseRes
   return { status: 'parsed', input: validation.value, parserVersion: PARSER_VERSION, preview: { type, accounts: parts.map(p => accounts.find(a => a.id === p.account_id)!.name), amounts: parts.map(p => `${p.amount} ${p.currency}`), category: transfer ? null : category.name, date: `${localTime} (${zone})`, comment: transfer ? null : label } };
 }
 
-export const confirmationKeyboard = { keyboard: [[{ text: 'Подтвердить' }, { text: 'Отменить' }], [{ text: 'Изменить' }]], resize_keyboard: true, one_time_keyboard: true };
+export const confirmationKeyboard = { keyboard: [[{ text: 'Подтвердить' }], [{ text: 'Изменить' }, { text: 'Отменить' }]], resize_keyboard: true, one_time_keyboard: true };
 export function confirmationAction(text: string): 'confirm' | 'cancel' | 'edit' | null {
   return ({ подтвердить: 'confirm', отменить: 'cancel', изменить: 'edit' } as const)[normalize(text) as 'подтвердить'] ?? null;
 }

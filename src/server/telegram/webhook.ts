@@ -3,9 +3,10 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { TelegramConfig } from './config';
 import type { TelegramAdapter, SendMessage } from './adapter';
 import type { IngestionStore, IngestItem } from './store';
+import type { TextMessage, TextOperationFlow } from './text/flow';
 const MAX_BODY_BYTES = 64 * 1024;
 const welcome = 'Привет! Я помогу быстро записывать расходы, доходы и переводы в FinOK.\n\nМожно будет написать операцию текстом, отправить голосовое или сфотографировать чек.\n\nОткрой FinOK, чтобы посмотреть счета, историю и аналитику.';
-const help = 'Открой FinOK для просмотра счетов, истории и аналитики. Запись операций из Telegram появится на следующих этапах. Подключение и синхронизация будут доступны после настройки привязки.';
+const help = 'Напишите одну операцию, например «Кофе 350 с карты». Я покажу черновик. Нажмите «Подтвердить», чтобы сохранить, или «Отменить». Для изменения отправьте операцию заново. Счета, история и аналитика доступны в Mini App.';
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 function identifier(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0; }
 function parseUpdate(value: unknown, config: TelegramConfig): IngestItem {
@@ -19,6 +20,7 @@ function parseUpdate(value: unknown, config: TelegramConfig): IngestItem {
     if (!object(message.chat) || !identifier(message.chat.id) || message.chat.type !== 'private')
         return item;
     const user = callback?.from ?? message.from;
+    if (object(user) && user.is_bot === true) return item;
     if (!object(user) || !identifier(user.id) || user.is_bot !== false)
         throw new Error('INVALID_UPDATE');
     let text: string | null = null;
@@ -43,25 +45,38 @@ function parseUpdate(value: unknown, config: TelegramConfig): IngestItem {
     }
     return item;
 }
-export async function deliverOutbox(id: string, store: IngestionStore, adapter: TelegramAdapter): Promise<void> {
+function privateTextMessage(value: unknown): TextMessage | null {
+    if (!object(value) || value.callback_query || !object(value.message)) return null;
+    const message = value.message;
+    const media = ['photo','document','voice','audio','video','animation','sticker','contact','location','poll','new_chat_members'];
+    if (media.some(key => key in message) || !object(message.chat) || message.chat.type !== 'private'
+        || !object(message.from) || message.from.is_bot !== false || !identifier(message.from.id)
+        || message.chat.id !== message.from.id || typeof message.text !== 'string') return null;
+    if (!identifier(message.message_id) || typeof message.date !== 'number' || !Number.isSafeInteger(message.date)
+        || message.date <= 0 || !Number.isFinite(new Date(message.date * 1000).getTime())) throw new Error('INVALID_UPDATE');
+    return { updateId: value.update_id as number, userId: message.from.id, chatId: message.from.id,
+        messageId: message.message_id, date: message.date, text: message.text };
+}
+export async function deliverOutbox(id: string, store: IngestionStore, adapter: TelegramAdapter): Promise<boolean> {
     const payload: SendMessage | null = await store.claim(id);
     if (!payload)
-        return;
+        return false;
     try {
         await adapter.sendMessage(payload);
     }
     catch {
         await store.finish(id, 'TELEGRAM_SEND_FAILED');
-        return;
+        return false;
     }
     await store.finish(id, null);
+    return true;
 }
 export function validWebhookSecret(request: Request, expected: string | undefined): boolean {
     const actual = request.headers.get('x-telegram-bot-api-secret-token') ?? '';
     const digest = (value: string) => createHash('sha256').update(value).digest();
     return Boolean(expected && actual && timingSafeEqual(digest(actual), digest(expected)));
 }
-export async function handleWebhook(request: Request, config: TelegramConfig, store: IngestionStore, adapter: TelegramAdapter): Promise<Response> {
+export async function handleWebhook(request: Request, config: TelegramConfig, store: IngestionStore, adapter: TelegramAdapter, textFlow?: TextOperationFlow): Promise<Response> {
     if (request.method !== 'POST')
         return Response.json({ error: 'METHOD_NOT_ALLOWED' }, { status: 405 });
     if (!validWebhookSecret(request, config.secret))
@@ -85,8 +100,17 @@ export async function handleWebhook(request: Request, config: TelegramConfig, st
             }
             chunks.push(value);
         }
-        const item = parseUpdate(JSON.parse(Buffer.concat(chunks).toString('utf8')), config);
+        const update: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const item = parseUpdate(update, config);
         try {
+            const message = item.type === 'unsupported' ? privateTextMessage(update) : null;
+            if (textFlow && message) {
+                const ids = await textFlow.process(message);
+                for (const id of ids) {
+                    if (!await deliverOutbox(id, store, adapter)) break;
+                }
+                return Response.json({ ok: true });
+            }
             const id = await store.ingest(item);
             if (id)
                 await deliverOutbox(id, store, adapter);

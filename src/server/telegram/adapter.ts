@@ -14,10 +14,11 @@ export type InlineKeyboard = {
         callback_data?: string;
     }>>;
 };
+export type RemoveKeyboard = { remove_keyboard: true; inline_keyboard?: never; keyboard?: never };
 export type SendMessage = {
     chat_id: number;
     text: string;
-    reply_markup?: InlineKeyboard | ReplyKeyboard;
+    reply_markup?: InlineKeyboard | ReplyKeyboard | RemoveKeyboard;
 };
 export interface TelegramAdapter {
     sendMessage(message: SendMessage): Promise<void>;
