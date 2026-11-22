@@ -20,6 +20,23 @@ const categoryAliases: Record<string, string> = { кофе: 'кафе', кафе
 const amountPattern = String.raw`(-?\d[\d \u00a0]*(?:[,.]\d+)?)`;
 const currencyPattern = String.raw`(?:\s*(₽|[a-zA-Z]{3}))?`;
 
+export function resolveAccountHint(name: string | undefined, context: ValidationContext) {
+  const accounts = context.accounts.filter(a => a.telegram_user_id === context.ownerId && a.status === 'active' && a.deleted_at === null);
+  if (!name) return accounts.length === 1 ? accounts : [];
+  const normalized = normalize(name);
+  const exact = accounts.filter(a => normalize(a.name) === normalized);
+  if (exact.length) return exact;
+  const canonical = Object.entries(accountAliases).find(([key, aliases]) => key === normalized || aliases.includes(normalized))?.[0];
+  return canonical ? accounts.filter(a => normalize(a.name) === canonical || accountAliases[canonical].includes(normalize(a.name))) : [];
+}
+export function resolveCategoryHint(label: string, type: string, context: ValidationContext) {
+  const categories = context.categories.filter(c => c.telegram_user_id === context.ownerId && c.deleted_at === null && c.kind === type);
+  const exact = categories.filter(c => normalize(c.name) === normalize(label));
+  const alias = categoryAliases[normalize(label)];
+  const matched = exact.length ? exact : alias ? categories.filter(c => normalize(c.name) === alias) : [];
+  return matched.length ? matched : categories.filter(c => c.is_system && normalize(c.name) === 'другое');
+}
+
 export function parseTextOperation(raw: string, context: ParseContext): ParseResult {
   if (typeof raw !== 'string' || raw.length > MAX_TEXT_LENGTH || !raw.trim()) return failure('unsupported');
   // Identifier-like input is never interpreted as an account/owner reference.
@@ -35,14 +52,6 @@ export function parseTextOperation(raw: string, context: ParseContext): ParseRes
   const occurredAt = new Date(context.now.getTime() - (yesterday ? 86400000 : 0)).toISOString();
   const accounts = context.accounts.filter(a => a.telegram_user_id === context.ownerId && a.status === 'active' && a.deleted_at === null);
   if (!accounts.length) return failure('no_accounts');
-  const resolveAccount = (name?: string) => {
-    if (!name) return accounts.length === 1 ? accounts : [];
-    const normalized = normalize(name);
-    const exact = accounts.filter(a => normalize(a.name) === normalized);
-    if (exact.length) return exact;
-    const canonical = Object.entries(accountAliases).find(([key, aliases]) => key === normalized || aliases.includes(normalized))?.[0];
-    return canonical ? accounts.filter(a => normalize(a.name) === canonical || accountAliases[canonical].includes(normalize(a.name))) : [];
-  };
   const transfer = /^(перев[её]л|перевод)\s+/i.test(text);
   const income = /^(зарплата|получил|доход)(?:\s|$)/i.test(text);
   const type = transfer ? 'transfer' : income ? 'income' : 'expense';
@@ -59,11 +68,11 @@ export function parseTextOperation(raw: string, context: ParseContext): ParseRes
     [, label, first, firstCurrency, accountName] = match;
     label = label.trim();
   }
-  const sources = resolveAccount(accountName);
+  const sources = resolveAccountHint(accountName, context);
   if (sources.length > 1) return failure('ambiguous');
   if (!sources.length) return failure('needs_account');
   const source = sources[0];
-  const destinations = transfer ? resolveAccount(targetName) : [];
+  const destinations = transfer ? resolveAccountHint(targetName, context) : [];
   if (transfer && destinations.length > 1) return failure('ambiguous');
   if (transfer && destinations.length !== 1) return failure('needs_account');
   const destination = destinations[0];
@@ -80,12 +89,7 @@ export function parseTextOperation(raw: string, context: ParseContext): ParseRes
     if (receivedCurrency && normalizeCurrency(receivedCurrency === '₽' ? 'RUB' : receivedCurrency) !== destination?.currency) return failure('invalid_currency');
   } catch { return failure('invalid_currency'); }
   if (transfer && destination.currency !== source.currency && !received) return failure('invalid_transfer');
-  const categories = context.categories.filter(c => c.telegram_user_id === context.ownerId && c.deleted_at === null && c.kind === type);
-  const exact = categories.filter(c => normalize(c.name) === normalize(label));
-  const alias = categoryAliases[normalize(label)];
-  const matched = exact.length ? exact : alias ? categories.filter(c => normalize(c.name) === alias) : [];
-  const fallback = categories.filter(c => c.is_system && normalize(c.name) === 'другое');
-  const choices = matched.length ? matched : fallback;
+  const choices = resolveCategoryHint(label, type, context);
   if (!transfer && choices.length > 1) return failure('ambiguous');
   if (!transfer && !choices.length) return failure('needs_category');
   const category = choices[0];
