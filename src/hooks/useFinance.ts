@@ -493,6 +493,18 @@ export function useFinance() {
   const addGoal = (goal: Omit<FinancialGoal, "id">) =>
     setState(s => {const created={...goal,id:crypto.randomUUID()};return addAudit({...s,goals:[...s.goals,created]},"goal",created.id,"create",undefined,created)});
 
+  const setGoalSavedAmount = (id: string, amount: number) => {
+    if (!Number.isFinite(amount) || amount < 0) return;
+    setState(state => {
+      const previous = state.goals.find(goal => goal.id === id);
+      if (!previous || previous.manualSavedAmount === amount) return state;
+
+      const updated = { ...previous, manualSavedAmount: amount };
+      const goals = state.goals.map(goal => goal.id === id ? updated : goal);
+      return addAudit({ ...state, goals }, "goal", id, "update", previous, updated);
+    });
+  };
+
   const deleteGoal = (id: string) =>
     setState(s => ({ ...s, goals: s.goals.filter(goal => goal.id !== id) }));
 
@@ -809,6 +821,7 @@ export function useFinance() {
     setProductNotificationPreferences,
     setTransactionEvent,
     addGoal,
+    setGoalSavedAmount,
     deleteGoal,
     addScenario,
     deleteScenario,

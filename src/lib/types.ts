@@ -330,6 +330,7 @@ export type FinancialGoal = {
   targetAmount: number;
   accountId: string;
   currentAmount?: number;
+  manualSavedAmount?: number;
   monthlyContribution?: number;
   targetDate?: string;
   expectedReturn?: number;
