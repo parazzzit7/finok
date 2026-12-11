@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useId, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Plus, Trash2 } from "lucide-react";
 import { Account, Budget, Category, DashboardWidgetId, FinancialGoal, InvestmentAsset, Transaction } from "@/lib/types";
@@ -18,6 +18,7 @@ type Props = {
   transactions: Transaction[];
   periodTransactions: Transaction[];
   onAddGoal: (goal: Omit<FinancialGoal, "id">) => void;
+  onSetGoalSavedAmount: (id: string, amount: number) => void;
   onDeleteGoal: (id: string) => void;
   onSetExpenseKind: (id: string, kind: "fixed" | "variable") => void;
   visibleWidgets: DashboardWidgetId[];
@@ -31,7 +32,7 @@ export function OverviewInsights(props: Props) {
       {visible.has("cashflow") && <CashFlowChart transactions={props.transactions} />}
       {visible.has("expenseKinds") && <ExpenseKindChart categories={props.categories} transactions={props.periodTransactions} onSetKind={props.onSetExpenseKind} />}
       {visible.has("investments") && <InvestmentYieldChart portfolio={props.portfolio} />}
-      {visible.has("goals") && <GoalsChart accounts={props.accounts} balances={props.balances} goals={props.goals} onAdd={props.onAddGoal} onDelete={props.onDeleteGoal} />}
+      {visible.has("goals") && <GoalsChart accounts={props.accounts} balances={props.balances} goals={props.goals} onAdd={props.onAddGoal} onSetSavedAmount={props.onSetGoalSavedAmount} onDelete={props.onDeleteGoal} />}
     </div>
   );
 }
@@ -140,7 +141,14 @@ function InvestmentYieldChart({ portfolio }: { portfolio: InvestmentAsset[] }) {
   );
 }
 
-function GoalsChart({ accounts, balances, goals, onAdd, onDelete }: { accounts: Account[]; balances: Record<string, number>; goals: FinancialGoal[]; onAdd: Props["onAddGoal"]; onDelete: Props["onDeleteGoal"] }) {
+function GoalsChart({ accounts, balances, goals, onAdd, onSetSavedAmount, onDelete }: {
+  accounts: Account[];
+  balances: Record<string, number>;
+  goals: FinancialGoal[];
+  onAdd: Props["onAddGoal"];
+  onSetSavedAmount: Props["onSetGoalSavedAmount"];
+  onDelete: Props["onDeleteGoal"];
+}) {
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
@@ -157,16 +165,107 @@ function GoalsChart({ accounts, balances, goals, onAdd, onDelete }: { accounts: 
 
   return (
     <section className="panel insight-panel insight-wide">
-      <div className="panel-title"><div><h2>Финансовые цели</h2><small>Прогресс считается по выбранному счёту</small></div><button className="small-button" onClick={() => setShowForm(value => !value)}><Plus size={16} /> Цель</button></div>
+      <div className="panel-title"><div><h2>Финансовые цели</h2><small>Прогресс по счёту или по введённой сумме</small></div><button className="small-button" onClick={() => setShowForm(value => !value)}><Plus size={16} /> Цель</button></div>
       {showForm && <form className="goal-form expanded" onSubmit={submit}><input value={name} onChange={e => setName(e.target.value)} placeholder="Название цели" /><select value={accountId} onChange={e => setAccountId(e.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.icon} {account.name}</option>)}</select><input inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="Целевая сумма" /><input inputMode="decimal" value={currentAmount} onChange={e=>setCurrentAmount(e.target.value)} placeholder="Уже накоплено отдельно"/><input inputMode="decimal" value={monthly} onChange={e=>setMonthly(e.target.value)} placeholder="Пополнение в месяц"/><FinokDateField value={targetDate} onChange={setTargetDate} label="Дата цели"/><input inputMode="decimal" value={expectedReturn} onChange={e=>setExpectedReturn(e.target.value)} placeholder="Доходность, %"/><input inputMode="decimal" value={inflation} onChange={e=>setInflation(e.target.value)} placeholder="Инфляция, %"/><select value={priority} onChange={e=>setPriority(e.target.value as typeof priority)}><option value="high">Высокий приоритет</option><option value="medium">Средний приоритет</option><option value="low">Низкий приоритет</option></select><button className="primary">Добавить</button></form>}
       <div className="goals-list">{goals.map(goal => {
         const account = accounts.find(item => item.id === goal.accountId);
-        const linked=goal.linkedAccountIds?.length?goal.linkedAccountIds:[goal.accountId];const current = Math.max(0,(goal.currentAmount??0)+linked.reduce((sum,id)=>sum+(balances[id]??0),0));
+        const linked = goal.linkedAccountIds?.length ? goal.linkedAccountIds : [goal.accountId];
+        const automaticAmount = Math.max(0, (goal.currentAmount ?? 0) + linked.reduce((sum, id) => sum + (balances[id] ?? 0), 0));
+        const manualAmount = goal.manualSavedAmount;
+        const isManual = typeof manualAmount === "number" && Number.isFinite(manualAmount) && manualAmount >= 0;
+        const current = isManual ? manualAmount : automaticAmount;
         const progress = Math.min(100, current / goal.targetAmount * 100);
         const months=goal.targetDate?Math.max(1,monthsUntil(goal.targetDate)):undefined;const effectiveTarget=goal.targetAmount*(1+(goal.inflationRate??0)/100*(months??0)/12);const required=months?Math.max(0,(effectiveTarget-current)/months):0;const currentRate=goal.monthlyContribution??0;const projectedMonths=currentRate>0?Math.ceil(Math.max(0,effectiveTarget-current)/currentRate):Infinity;const delay=months&&Number.isFinite(projectedMonths)?Math.max(0,projectedMonths-months):undefined;
-        return <div className="goal-row" key={goal.id}><div className="goal-head"><span><b>{goal.name}</b><small>{account?.icon} {account?.name} · приоритет {goal.priority==="high"?"высокий":goal.priority==="low"?"низкий":"средний"}</small></span><strong>{Math.round(progress)}%</strong><button className="delete" onClick={() => onDelete(goal.id)} aria-label="Удалить цель"><Trash2 size={16} /></button></div><div className="goal-progress"><i style={{ width: `${progress}%` }} /></div><div className="goal-values"><span>{formatMoney(current, account?.currency)}</span><span>из {formatMoney(effectiveTarget, account?.currency)}</span></div>{months&&<div className="goal-forecast"><span>Нужно откладывать <b>{formatMoney(required,account?.currency)} в месяц</b></span><span>{currentRate<=0?"Регулярное пополнение не задано.":delay&&delay>0?`При текущем темпе цель будет достигнута на ${delay} мес. позже.`:"Текущий темп позволяет достигнуть цели вовремя."}</span><small>Доходность {goal.expectedReturn??0}% · инфляция {goal.inflationRate??0}%</small></div>}</div>;
+        return <div className="goal-row" key={goal.id}><div className="goal-head"><span><b>{goal.name}</b><small>{account?.icon} {account?.name} · приоритет {goal.priority==="high"?"высокий":goal.priority==="low"?"низкий":"средний"}</small></span><strong>{Math.round(progress)}%</strong><button className="delete" onClick={() => onDelete(goal.id)} aria-label="Удалить цель"><Trash2 size={16} /></button></div><div className="goal-progress"><i style={{ width: `${progress}%` }} /></div><div className="goal-values"><span>{formatMoney(current, account?.currency)}</span><span>из {formatMoney(effectiveTarget, account?.currency)}</span></div>
+          <GoalSavingsEditor
+            name={goal.name}
+            amount={current}
+            isManual={isManual}
+            onSave={amount => onSetSavedAmount(goal.id, amount)}
+          />
+          {months&&<div className="goal-forecast"><span>Нужно откладывать <b>{formatMoney(required,account?.currency)} в месяц</b></span><span>{currentRate<=0?"Регулярное пополнение не задано.":delay&&delay>0?`При текущем темпе цель будет достигнута на ${delay} мес. позже.`:"Текущий темп позволяет достигнуть цели вовремя."}</span><small>Доходность {goal.expectedReturn??0}% · инфляция {goal.inflationRate??0}%</small></div>}</div>;
       })}{!goals.length && !showForm && <div className="empty">Добавьте цель и выберите счёт для её накопления.</div>}</div>
     </section>
+  );
+}
+
+function GoalSavingsEditor({ name, amount, isManual, onSave }: {
+  name: string;
+  amount: number;
+  isManual: boolean;
+  onSave: (amount: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [showError, setShowError] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const formId = useId();
+  const errorId = `${formId}-error`;
+
+  function closeEditor() {
+    setDraft(null);
+    setShowError(false);
+    editButton.current?.focus();
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = draft?.trim() ?? "";
+    const validFormat = /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[,.]\d{1,2})?$/.test(text);
+    const value = Number(text.replace(/\s/g, "").replace(",", "."));
+    if (!validFormat || !Number.isSafeInteger(Math.round(value * 100))) {
+      setShowError(true);
+      return;
+    }
+    onSave(value);
+    closeEditor();
+  }
+
+  return (
+    <div className="goal-savings">
+      <div className="goal-savings-actions">
+        <button
+          type="button"
+          className="small-button"
+          ref={editButton}
+          aria-label={`Изменить накопления: ${name}`}
+          aria-expanded={draft !== null}
+          aria-controls={draft === null ? undefined : formId}
+          onClick={() => {
+            if (draft === null) {
+              setDraft(amount.toLocaleString("ru-RU", { useGrouping: false, maximumFractionDigits: 2 }));
+            } else {
+              closeEditor();
+            }
+          }}
+        >
+          Изменить накопления
+        </button>
+        {isManual && <small>Прогресс по введённой сумме</small>}
+      </div>
+      {draft !== null && (
+        <form id={formId} className="goal-savings-form" onSubmit={save}>
+          <label>
+            Накоплено по цели
+            <input
+              autoFocus
+              inputMode="decimal"
+              value={draft}
+              aria-invalid={showError}
+              aria-describedby={showError ? errorId : undefined}
+              onChange={event => {
+                setDraft(event.target.value);
+                setShowError(false);
+              }}
+            />
+          </label>
+          {showError && <p id={errorId} role="alert">Введите сумму от нуля, до двух знаков после запятой.</p>}
+          <div className="goal-savings-actions">
+            <button type="submit" className="primary">Сохранить</button>
+            <button type="button" className="small-button" onClick={closeEditor}>Отмена</button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 

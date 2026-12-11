@@ -373,6 +373,7 @@ export default function Home() {
               transactions={visibleTransactions}
               periodTransactions={overviewTransactions}
               onAddGoal={finance.addGoal}
+              onSetGoalSavedAmount={finance.setGoalSavedAmount}
               onDeleteGoal={finance.deleteGoal}
               onSetExpenseKind={finance.setCategoryExpenseKind}
               visibleWidgets={visibleDashboardWidgets}
@@ -661,7 +662,7 @@ function PlanWorkspace({finance,view,onView,onAddForecast,fullEventsOpen,onFullE
   const tabs=[['forecast','Прогноз'],['subscriptions','Подписки'],['goals','Цели']] as const;const active=finance.state.accounts.filter(item=>!item.archived);
   if(view==="forecast"&&fullEventsOpen)return <Forecasts finance={finance} onAdd={onAddForecast} fixedTab="events" fullEventsOpen onFullEventsChange={onFullEventsChange}/>;
   return <><div className="subtabs plan-tabs" aria-label="Разделы плана">{tabs.map(([id,label])=><button className={view===id?"active":""} onClick={()=>{onFullEventsChange(false);onView(id)}} key={id}>{label}</button>)}</div>
-    {view==="subscriptions"&&<Forecasts finance={finance} onAdd={onAddForecast} fixedTab="subscriptions"/>} {view==="goals"&&<OverviewInsights accounts={active} balances={finance.balances} categories={finance.state.categories} goals={finance.state.goals} portfolio={finance.state.portfolio} transactions={finance.state.transactions} periodTransactions={finance.state.transactions} onAddGoal={finance.addGoal} onDeleteGoal={finance.deleteGoal} onSetExpenseKind={finance.setCategoryExpenseKind} visibleWidgets={["goals"]}/>} {view==="forecast"&&<Forecasts finance={finance} onAdd={onAddForecast} fixedTab="events" onFullEventsChange={onFullEventsChange}/>}
+    {view==="subscriptions"&&<Forecasts finance={finance} onAdd={onAddForecast} fixedTab="subscriptions"/>} {view==="goals"&&<OverviewInsights accounts={active} balances={finance.balances} categories={finance.state.categories} goals={finance.state.goals} portfolio={finance.state.portfolio} transactions={finance.state.transactions} periodTransactions={finance.state.transactions} onAddGoal={finance.addGoal} onSetGoalSavedAmount={finance.setGoalSavedAmount} onDeleteGoal={finance.deleteGoal} onSetExpenseKind={finance.setCategoryExpenseKind} visibleWidgets={["goals"]}/>} {view==="forecast"&&<Forecasts finance={finance} onAdd={onAddForecast} fixedTab="events" onFullEventsChange={onFullEventsChange}/>}
   </>;
 }
 
